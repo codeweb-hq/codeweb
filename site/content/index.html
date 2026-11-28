@@ -16,7 +16,7 @@
     </div>
     <div class="cmd">
       <span class="l"><i></i><span><span class="p">$</span> npx -y @ghostlygawd/codeweb .</span></span>
-      <span class="r"><b>ready</b> · your repo in ~3 s</span>
+      <span class="r"><b>ready</b> · ~3 s for 3,000 symbols</span>
     </div>
     <div class="btn-row">
       <a class="btn btn-primary btn-lg" href="start.html">Map your repo</a>
@@ -69,7 +69,7 @@
       <div class="duo-side">
         <div class="duo-cap"><span class="duo-tag">For humans</span><h3>An interactive map</h3></div>
         <div class="duo-stage"><canvas id="cw-mini-map" aria-hidden="true"></canvas></div>
-        <p>One self-contained HTML report — the dependency web, duplication, hotspots, and ranked, cycle-safe consolidation. No CDN, no network, opens straight from disk.</p>
+        <p>One self-contained HTML report — the dependency web, duplication findings, and hotspots, with ranked, cycle-safe merge advice written beside it in <code>optimize.md</code>. No CDN, no network, opens straight from disk.</p>
       </div>
       <div class="duo-link" aria-hidden="true"><span>same graph</span></div>
       <div class="duo-side">
@@ -86,7 +86,7 @@
     <div class="section-head">
       <span class="eyebrow">How it works</span>
       <h2>A four-stage deterministic pipeline</h2>
-      <p class="lead">Parse-free extraction on the fast path for {{languages_inline}}, with an agent fallback for everything else.</p>
+      <p class="lead">A regex fast path plus optional tree-sitter parsers for {{languages_inline}}: deterministic, no LLM. Other languages can use a map your agent writes, which is not deterministic.</p>
     </div>
     <div class="flow" data-reveal>
       <div class="flow-stage">
@@ -102,7 +102,7 @@
           </svg>
         </div>
         <div class="flow-n">01</div><h4>extract</h4>
-        <p>Parse-free atomic nodes + edges, per language.</p>
+        <p>Atomic nodes + edges, per language.</p>
       </div>
       <div class="flow-stage">
         <div class="flow-viz">
@@ -163,7 +163,7 @@
       <p class="lead">Tested against independent checkers. The failures are published alongside the wins.</p>
     </div>
     <div class="grid cols-3" data-reveal>
-      <div class="card bench"><h3>44% → 74%</h3><p>of a function's callers found by AI agents: grep vs codeweb, same context budget, better in all 5 runs (v0.9.0 pilot, 4 tasks).</p></div>
+      <div class="card bench"><h3>44% → 74%</h3><p>of a function's callers found by AI agents: grep vs codeweb, similar total token cost, better in all 5 runs (v0.9.0 pilot, 4 tasks).</p></div>
       <div class="card bench"><h3>1 digest</h3><p>per repository across 20 runs on each of 6 pinned repositories: the same code always produces the same graph, so two snapshots can be compared.</p></div>
       <div class="card bench"><h3>0 violations</h3><p>across 10,000 edit operations: the edit-safety pre-flight predicted the real gate verdict every time.</p></div>
     </div>
@@ -184,7 +184,7 @@
         <p>For a new codebase, open the map, follow the foundations-first reading order, and inspect the domains. For work at scale, add the CI gate and give your agents all {{toolCount}} MCP tools. codeweb supports graphs with more than 16,000 symbols.</p>
         <ul class="kicker-list">
           <li><span class="dot"></span><span><strong>Beginners</strong> — one command, one map, plain-language findings.</span></li>
-          <li><span class="dot"></span><span><strong>Advanced</strong> — deterministic tools, fitness rules, sharded subgraphs, a PR gate.</span></li>
+          <li><span class="dot"></span><span><strong>Advanced</strong> — deterministic tools, fitness rules, incremental refresh, a PR gate.</span></li>
         </ul>
         <div class="btn-row"><a class="btn btn-primary" href="start.html">Get started</a><a class="btn" href="product.html">Explore the product</a></div>
       </div>
@@ -213,7 +213,7 @@
       <span class="eyebrow">The point of all of it</span>
       <!-- CRO C9: the closing sells the HUMAN's outcome, in plain words. -->
       <h2>Ship bigger changes with fewer surprises</h2>
-      <p class="lead">You and your agents see the same map before any of you edits. You find the right code faster, and you break less of it. Every claim on this site is measured, and the failures are published too.</p>
+      <p class="lead">You and your agents see the same map before any of you edits. You find more of the callers before you edit. Every claim on this site is measured, and the failures are published too.</p>
     </div>
     <div class="btn-row" style="justify-content:center">
       <a class="btn btn-primary btn-lg" href="start.html">Install the plugin</a>

@@ -15,7 +15,8 @@ import { join } from 'node:path';
 import { PLUGIN_ROOT, runNode, tmpDir, cleanup, writeTree } from './helpers.mjs';
 import { PROSE_FILES, checkConsistency } from '../scripts/release-utils.mjs';
 import {
-  BARRED_CLAIMS, auditBarredClaims, auditPilotFraming, auditDemoCounts,
+  BARRED_CLAIMS, auditBarredClaims, auditPilotFraming, auditDemoCounts, readerText,
+  auditReceiptValues, auditSpeedClaims, auditRoadmap, auditWithdrawnFeatures,
 } from '../scripts/lib/claim-surfaces.mjs';
 
 const read = (p) => readFileSync(join(PLUGIN_ROOT, p), 'utf8');
@@ -216,4 +217,244 @@ test('the built llms.txt states the demo graph\'s own symbol and domain counts',
   const line = llms.split('\n').find((l) => /Live demo/.test(l));
   assert.match(line, new RegExp(`\\b${g.nodes.length} symbols\\b`), `the demo line states ${g.nodes.length} symbols`);
   assert.match(line, new RegExp(`\\b${domains} domains\\b`), `the demo line states ${domains} domains`);
+});
+
+// ==== T8.5 (UX-10, UX-14, UX-20, UX-21, UX-25, UX-26, UX-27, UX-35, UX-36, CLI-18, PLG-22, MCP-15) ====
+//
+// Each copy correction gets an assertion here so the claim cannot come back, and the T8.1 audit
+// gets the hardening its verifier asked for: paraphrases of withdrawn numbers, word-number counts,
+// a 490k rule that does not trip on 1,492,000, no C4 price hit on a shell `$1`, and receipt values
+// checked by value on every surface.
+
+const bench = (p) => JSON.parse(read(p));
+
+test('T8.5: the barred list catches paraphrases of the R4 withdrawals', () => {
+  const r4 = BARRED_CLAIMS.filter((b) => b.ruling === 'R4');
+  for (const s of ['126-fold smaller', 'a 126 fold drop', 'a 126:1 ratio', 'with no disagreements']) {
+    assert.ok(r4.some((b) => b.re.test(s)), `no R4 entry bars "${s}"`);
+  }
+  for (const s of ['1,492,000 bytes', '2.490,000', '11490k']) {
+    assert.ok(!r4.some((b) => b.re.test(s)), `"${s}" is not the 490k receipt`);
+  }
+  assert.ok(r4.some((b) => b.re.test('~490k checks')), 'the 490k rule still fires on the receipt');
+});
+
+test('T8.5: the barred list carries the corrected copy (UX-20, UX-25, UX-26, UX-36, CLI-18, MCP-15)', () => {
+  const barred = (s) => BARRED_CLAIMS.some((b) => b.re.test(s));
+  for (const s of [
+    'Parse-free extraction on the fast path', // UX-20: tree-sitter parsers are default-on when installed
+    'you break less of it', // UX-25: the edit-quality experiment measured no improvement
+    'The gate costs us nothing per run', 'not an expensive week — for us or for you', // UX-26: no operator ruling on hosted cost
+    'at equal token cost', 'More of the callers, at the same cost', 'at equal cost', 'same spend', 'the same context spend', // UX-36
+    'twice as many symbols takes approximately 1.3 times as long to map', // CLI-18: startup-dominated fit
+    'codeweb never writes source', // MCP-15: codemod --write writes source from the CLI
+  ]) assert.ok(barred(s), `"${s}" is not barred`);
+  for (const s of ['similar total token cost', '1/3 grep\'s context cost', 'the same graph', 'never touches source']) {
+    assert.ok(!barred(s), `"${s}" is allowed copy`);
+  }
+});
+
+test('T8.5: a shell `$1` in Markdown code is not a C4 price; a real price still is', () => {
+  const root = tmpDir('codeweb-c4-');
+  try {
+    writeTree(root, {
+      'README.md': 'Wrap it:\n\n```sh\nrun() { codeweb "$1"; }\n```\n\nor call `cw $1` inline.\n',
+      'docs/reference.md': 'Use `sed "s/x/$2/"` here.\n',
+    });
+    assert.deepEqual(auditBarredClaims(root).filter((p) => /C4/.test(p)), [], 'shell positionals are not prices');
+    writeTree(root, { 'README.md': 'Enterprise support from $3k a year.\n' });
+    assert.ok(auditBarredClaims(root).some((p) => p.startsWith('README.md') && /C4/.test(p)), 'a price in prose still fails');
+  } finally { cleanup(root); }
+});
+
+test('T8.5: a word-number demo domain count ("eight domains") is checked like a digit', () => {
+  const root = tmpDir('codeweb-demo-');
+  try {
+    writeTree(root, {
+      'docs/demo/axios.graph.json': JSON.stringify({ nodes: [{ id: 'a', domain: 'x' }, { id: 'b', domain: 'y' }] }),
+      'README.md': 'The axios demo spans eight domains.\n',
+      'docs/llms.txt': 'The axios demo spans two domains.\n',
+    });
+    const problems = auditDemoCounts(root);
+    assert.ok(problems.some((p) => p.startsWith('README.md') && /eight domains/.test(p)), `word count flagged: ${problems.join('; ') || '(none)'}`);
+    assert.ok(!problems.some((p) => p.startsWith('docs/llms.txt')), 'a matching word count passes');
+  } finally { cleanup(root); }
+});
+
+test('T8.5: every attribute site/build.mjs writes from product.json escapes double quotes', () => {
+  const build = read('site/build.mjs');
+  const attrs = [...build.matchAll(/content="\$\{([^}]*)\}/g)].map((m) => m[1]).filter((e) => !/^BASE\b/.test(e));
+  assert.ok(attrs.length >= 3, 'the demo head interpolates product.json into content attributes');
+  for (const e of attrs) assert.match(e, /^escAttr\(/, `content="\${${e}}" must use escAttr, which escapes "`);
+  for (const field of ['description', 'ogTitle']) {
+    assert.match(build, new RegExp(`${field}: escAttr\\(page\\.${field}\\)`), `page ${field} goes into an attribute and must use escAttr`);
+  }
+  const escAttrSrc = /const escAttr = ([^\n]+)/.exec(build);
+  assert.ok(escAttrSrc && /&quot;/.test(escAttrSrc[1]), 'escAttr escapes " as &quot;');
+});
+
+test('T8.5: the determinism and edit-safety numbers on every surface equal their receipts', () => {
+  const root = tmpDir('codeweb-values-');
+  try {
+    writeTree(root, {
+      'bench/results/determinism.json': JSON.stringify({ perHypothesis: [{ id: 'H1', value: { R: 20, perRepo: [1, 2, 3, 4, 5, 6].map(() => ({ distinctRawDigests: 1 })) } }] }),
+      'bench/results/edit-safety.json': JSON.stringify({ T: { H5: 10000, H5_cli: 120 }, perHypothesis: [{ id: 'H5', value: 0 }] }),
+      'site/data/product.json': JSON.stringify({ proof: { headline: [
+        { num: '1 digest', label: 'per repo across 25 runs on all 6 pinned repos' },
+        { num: '0 violations', label: 'edit-safety pre-flight, 10,000 ops + 150 CLI trials' },
+      ] } }),
+      'README.md': 'Across **20 runs** of each of 7 pinned repositories, codeweb produced one graph digest per repository.\n',
+      'assets/brand/proof-strip.svg': '<text>2 digests</text><text>per repo, 20 runs each</text>\n',
+      'docs/llms.txt': '- Byte-deterministic: 1 distinct digest per repo across 20 runs on all 6 test repos.\n- 0 violations across 10,000 edit operations (edit-safety.json).\n',
+    });
+    const problems = auditReceiptValues(root);
+    const has = (rel, re) => problems.some((p) => p.startsWith(rel) && re.test(p));
+    assert.ok(has('site/data/product.json', /25 runs/), `runs gated: ${problems.join('; ') || '(none)'}`);
+    assert.ok(has('site/data/product.json', /150 CLI trials/), 'CLI trials gated');
+    assert.ok(has('README.md', /7 pinned repositories/), 'repo count gated');
+    assert.ok(has('assets/brand/proof-strip.svg', /2 digests/), 'digest count gated');
+    assert.ok(!problems.some((p) => p.startsWith('docs/llms.txt')), 'matching values pass');
+  } finally { cleanup(root); }
+});
+
+test('T8.5: a "~3 s" speed claim carries its "3,000 symbols" qualifier (UX-10, CLI-18)', () => {
+  const root = tmpDir('codeweb-speed-');
+  try {
+    writeTree(root, { 'site/content/index.html': '<span class="r"><b>ready</b> · your repo in ~3 s</span>\n' });
+    assert.ok(auditSpeedClaims(root).some((p) => p.startsWith('site/content/index.html')), 'the bare hero promise fails');
+    writeTree(root, { 'site/content/index.html': '<span class="r"><b>ready</b> · ~3 s for 3,000 symbols</span>\n' });
+    assert.deepEqual(auditSpeedClaims(root), [], 'the qualified promise passes');
+  } finally { cleanup(root); }
+});
+
+test('T8.5: the README speed claims cite cold real-repo receipts by value (CLI-18)', () => {
+  const readme = readerText(read('README.md'));
+  const bullet = /Map and query quickly:([\s\S]*?)(?:Understand the limits|$)/.exec(readme)[1];
+  const perf = bench('bench/results/performance.json').perHypothesis.find((h) => h.id === 'H14');
+  const ripgrep = perf.points.find((p) => p.label === 'repo:ripgrep');
+  const pipe = bench('bench/results/benchmarks.json').pipeline;
+  const scale = bench('bench/results/scale-typescript.json');
+  const fmt = (n) => n.toLocaleString('en-US');
+  for (const [said, why] of [
+    [fmt(ripgrep.symbols), 'performance.json ripgrep symbols'],
+    [`${(ripgrep.timeMs / 1000).toFixed(1)} s`, 'performance.json ripgrep median'],
+    [fmt(pipe.symbols), 'benchmarks.json pipeline.symbols'],
+    [`${(pipe.coldMs / 1000).toFixed(1)} s cold`, 'benchmarks.json pipeline.coldMs'],
+    [fmt(scale.graph.symbols), 'scale-typescript.json graph.symbols'],
+    [`${fmt(scale.graph.filesWithSymbols)} files`, 'scale-typescript.json graph.filesWithSymbols'],
+    [`${(scale.pipeline.cold.totalMs / 1000).toFixed(1)} s cold`, 'scale-typescript.json pipeline.cold.totalMs'],
+    [`${Math.round(scale.postOptimization.pipeline.cold.totalMs / 1000)} s`, 'scale-typescript.json postOptimization cold'],
+  ]) assert.ok(bullet.includes(said), `the README speed bullet must state "${said}" (${why}): ${bullet}`);
+  assert.doesNotMatch(bullet, /times as long/, 'no extrapolation from the startup-dominated fit');
+});
+
+test('T8.5: the real repo passes the receipt-value, speed, roadmap and withdrawn-feature audits', () => {
+  assert.deepEqual(auditReceiptValues(PLUGIN_ROOT), []);
+  assert.deepEqual(auditSpeedClaims(PLUGIN_ROOT), []);
+  assert.deepEqual(auditRoadmap(PLUGIN_ROOT), []);
+  assert.deepEqual(auditWithdrawnFeatures(PLUGIN_ROOT), []);
+});
+
+test('T8.5: checkConsistency runs the T8.5 audits', () => {
+  const src = read('scripts/release-utils.mjs');
+  for (const fn of ['auditReceiptValues', 'auditSpeedClaims', 'auditRoadmap', 'auditWithdrawnFeatures']) {
+    assert.match(src, new RegExp(`problems\\.push\\(\\.\\.\\.${fn}\\(root\\)\\)`), `checkConsistency must call ${fn}`);
+  }
+});
+
+test('T8.5: the hero states "~3 s for 3,000 symbols" (UX-10)', () => {
+  const hero = /<div class="cmd">[\s\S]*?<\/div>/.exec(read('site/content/index.html'))[0];
+  assert.match(readerText(hero), /~3 s for 3,000 symbols/);
+});
+
+test('T8.5: the report card promises only what report.html renders (UX-14)', () => {
+  const card = /For humans[\s\S]*?<p>([\s\S]*?)<\/p>/.exec(read('site/content/index.html'))[1];
+  const template = read('scripts/report-template.html');
+  const rendersTiers = /'ready'|"ready"/.test(template.replace(/\/\/[^\n]*/g, ''));
+  if (!rendersTiers && /cycle-safe|ranked/i.test(card)) {
+    assert.match(card, /optimize\.md/, 'the cycle-safe tiers live in optimize.md, not the report; the card must say so');
+  }
+});
+
+test('T8.5: "no LLM, same graph" is scoped to the native path, and the fallback is named (UX-20)', () => {
+  const p = product();
+  const langs = p.faq.find((f) => /languages/i.test(f.q)).a;
+  assert.match(langs, /agent/i, 'the FAQ names the agent fallback');
+  assert.match(langs, /not deterministic/i, 'and says it is not deterministic');
+  for (const s of [...p.philosophy, ...p.faq.map((f) => f.a)]) {
+    if (/same repo always yields the same graph/i.test(s)) assert.match(s, /native/i, `"${s}" must scope determinism to the native path`);
+  }
+  for (const rel of ['site/content/index.html', 'site/content/product.html']) {
+    assert.doesNotMatch(read(rel), /parse-free/i, `${rel} still says parse-free`);
+    assert.doesNotMatch(read(rel), /without a heavyweight parser/i, `${rel}: tree-sitter parsers are default-on when installed`);
+  }
+});
+
+test('T8.5: the axios precision in the honesty ledger is recomputed from its receipt and names the labeler (UX-21)', () => {
+  const clones = product().dontClaim.find((d) => /all clones/i.test(d.instead_of)).we_say;
+  const ax = bench('bench/results/detection-accuracy.json').details.H9.axios.codeweb;
+  const labels = bench('bench/results/labels-axios.json');
+  assert.doesNotMatch(clones, /0\.98/, 'the unsourced 0.98 is gone');
+  assert.ok(clones.includes(`${ax.tp} of ${ax.findings}`), `the ledger states ${ax.tp} of ${ax.findings} findings`);
+  assert.ok(clones.includes(`${ax.precisionCI.lo.toFixed(2)}–${ax.precisionCI.hi.toFixed(1)}`), 'and its 95% CI from the receipt');
+  if (/claude|gpt|llm|agent/i.test(labels.labeledBy)) {
+    assert.match(clones, /labeled by an AI agent/i, 'an LLM-labeled anchor says so');
+  }
+});
+
+test('T8.5: the scaling claim states its fit range and points at the large-repo receipt (UX-35)', () => {
+  const claim = product().claims.find((c) => /scaling/i.test(c.claim));
+  const pts = bench('bench/results/performance.json').perHypothesis.find((h) => h.id === 'H14').points.filter((x) => x.includedInFit);
+  const lo = Math.min(...pts.map((x) => x.symbols)).toLocaleString('en-US');
+  const hi = Math.max(...pts.map((x) => x.symbols)).toLocaleString('en-US');
+  assert.ok(claim.metric.includes(`fit range ${lo}–${hi} symbols`), `metric carries the fit range: ${claim.metric}`);
+  assert.match(claim.metric, /startup/i, 'and says the small end is startup-dominated');
+  assert.match(claim.metric, /scale-typescript\.json/, 'and points at the large-repo receipt');
+});
+
+test('T8.5: the roadmap is current against the charter and the changelog (UX-27)', () => {
+  const root = tmpDir('codeweb-roadmap-');
+  try {
+    writeTree(root, {
+      'CHANGELOG.md': '## [Unreleased]\n\n## [0.16.1] - 2026-10-31\n\n## [0.16.0] - 2026-10-02\n',
+      'CHARTER.md': 'Next ends on **2027-02-28**.\n',
+      'docs/ROADMAP.md': '**Refreshed 2026-09-05.**\n\n## Now — a\n\n## Now — b\n\n**0.16.0 release preparation.** x\n',
+    });
+    const problems = auditRoadmap(root);
+    for (const re of [/2026-09-05.*2026-10-31/, /two "Now"|2 "## Now"/, /2027-02-28/, /0\.16\.0 release preparation/]) {
+      assert.ok(problems.some((p) => re.test(p)), `roadmap problem ${re} reported: ${problems.join('; ')}`);
+    }
+    writeTree(root, { 'docs/ROADMAP.md': '**Refreshed 2026-11-28.**\n\n## Now — remediation, ends 2027-02-28\n' });
+    assert.deepEqual(auditRoadmap(root), []);
+  } finally { cleanup(root); }
+  const roadmap = read('docs/ROADMAP.md');
+  assert.doesNotMatch(roadmap, /Claude and\s*\n\s*customer benefit/, 'the orphan fragment is gone');
+  for (const r of ['R1', 'Market kill criteria']) assert.ok(roadmap.includes(r), `ROADMAP follows ${r}`);
+});
+
+test('T8.5: public docs do not describe the deleted shards module as current (MCP-15)', () => {
+  const root = tmpDir('codeweb-withdrawn-');
+  try {
+    writeTree(root, { 'docs/agent-tools-v2.md': '`lib/shards.mjs` splits a graph into per-shard subgraphs — for repos too big to hold in memory.\n' });
+    assert.ok(auditWithdrawnFeatures(root).some((p) => p.startsWith('docs/agent-tools-v2.md')), 'current-tense shards claim fails');
+    writeTree(root, { 'docs/agent-tools-v2.md': '`lib/shards.mjs` was deleted on 2026-07-19 (CHARTER C9).\n' });
+    assert.deepEqual(auditWithdrawnFeatures(root), []);
+  } finally { cleanup(root); }
+  assert.ok(PROSE_FILES.includes('docs/agent-tools-v2.md'), 'its tool count rides the prose sweep');
+});
+
+// ---- T8.5 drift audit: what the 150 · Drift Audit pass found ---------------------------------
+
+test('T8.5 drift: the README\'s "missed more than half" paraphrase of the pilot carries its framing (CHARTER R4)', () => {
+  const readme = readerText(read('README.md'));
+  const i = readme.indexOf('missed more than half');
+  assert.ok(i > 0, 'the paraphrase is still present');
+  assert.match(readme.slice(Math.max(0, i - 200), i), /v0\.9\.0 pilot \(4 tasks\)/, 'the 44% control result keeps "v0.9.0 pilot, 4 tasks"');
+});
+
+test('T8.5 drift: the plugin-directory listing description matches plugin.json, as it says it does', () => {
+  const listing = read('reports/submissions/README.md');
+  const block = /\*\*Description\*\* \(matches `.claude-plugin\/plugin.json`[^\n]*\n+```\n([^\n]+)\n```/.exec(listing);
+  assert.ok(block, 'the listing carries a fenced description');
+  assert.equal(block[1], JSON.parse(read('.claude-plugin/plugin.json')).description);
 });

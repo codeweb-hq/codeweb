@@ -3,6 +3,10 @@
 Submission-ready. Every number is bound in `receipts.md`. Operator submits (HN requires an
 account and expects a human submitter); steps in `README.md`.
 
+*Revised 2026-11-28 under the charter ruling that withdraws unreproducible numbers: the
+independent-oracle comparison total and its disagreement count are withdrawn until re-measured,
+so this draft no longer quotes them.*
+
 ---
 
 ## Title
@@ -40,16 +44,18 @@ Before collecting any data I wrote down 32 pass/fail checks - metric, procedure,
 pass criterion for each - and graded them against oracles implemented separately from the
 shipped code: a from-scratch Kosaraju SCC, a reverse-reachability BFS, an independent edit
 applier. Six real repositories (axios, express, zod, flask, ripgrep, gorilla/mux), each
-pinned to a SHA. All 32 pass: 497,864 answer-level comparisons against those oracles with
-0 disagreements, 10,000 simulated edits where the pre-flight verdict never disagreed with
-the real gate, and one structural digest per repository across 20 runs each.
+pinned to a SHA. The committed receipts record all 32 passing, including 10,000 simulated
+edits where the pre-flight verdict never disagreed with the real gate, and one structural
+digest per repository across 20 runs each. One receipt I am not quoting: the query-oracle
+comparison does not reproduce at the current engine, so I withdrew its numbers until I
+re-measure it. Saying so seemed better than posting a figure I cannot re-derive today.
 
 Two things I want to be upfront about, because they are the reason I am posting the
 evidence rather than a benchmark chart:
 
 The oracles carry a negative control. Feed each one a deliberately wrong definition and
-the harness must flag the disagreement - if it cannot fail, "0 disagreements" means
-nothing. That control is in the committed receipt.
+the harness must flag the disagreement - if it cannot fail, a clean result means
+nothing. That control is in the committed receipts.
 
 The capstone hypothesis was a null. I pre-registered "agents edit better with codeweb",
 ran it on a frozen adversarially-screened task set, and got a paired difference of exactly
@@ -79,7 +85,7 @@ what I deliberately do not claim - is in the repo, and `node bench/run-all.mjs` 
 whole study. I would rather be told a check is badly designed than have it quietly agree
 with me.
 
-https://github.com/GhostlyGawd/codeweb
+https://github.com/codeweb-hq/codeweb
 ```
 
 ## If asked "what about a language server / LSP?"

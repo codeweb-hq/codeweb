@@ -8,7 +8,7 @@ Written 2026-09-02, against the released tag `v0.14.0` (`2e97e29`). The LAUNCH-K
 | File | Channel | Status |
 |---|---|---|
 | `show-hn.md` | Show HN (news.ycombinator.com) | **Operator-owed** — submission requires an account; see §Operator actions |
-| `github-release-discussion.md` | GitHub Discussions, Announcements | **POSTED** — https://github.com/GhostlyGawd/codeweb/discussions/89 |
+| `github-release-discussion.md` | GitHub Discussions, Announcements | **POSTED** — https://github.com/codeweb-hq/codeweb/discussions/89. **Operator-owed** edit: replace the body with the R4 revision (see `OPERATOR-ACTIONS.md`) |
 | `receipts.md` | — | The claim→receipt table both drafts are bound to |
 
 ## The rule these drafts follow

@@ -369,3 +369,15 @@ curl -s 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb' \
 
 Use the mcp-publisher release the workflow pins (v1.8.21, with its sha256 in
 `.github/workflows/mcp-registry.yml`); its `status` command is the one shown above.
+
+## 12. Correct the posted v0.14.0 announcement (2026-11-28 · CHARTER R4)
+
+GitHub Discussion #89 (https://github.com/codeweb-hq/codeweb/discussions/89) quotes the
+independent-oracle comparison total and "0 disagreements". Ruling R4 withdrew that receipt until
+it is re-measured, because it does not reproduce at the current engine. Editing the post needs the
+account that wrote it.
+
+1. Open the discussion, choose **Edit** on the first post.
+2. Replace the body with the fenced `markdown` block in `reports/launch/github-release-discussion.md`
+   (revised 2026-11-28). It drops that table row and says why.
+3. Verify: the served page no longer contains the comparison total.

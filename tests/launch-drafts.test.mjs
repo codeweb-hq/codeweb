@@ -95,11 +95,9 @@ function numericReceipts() {
 
   return {
     '32': [allHypotheses.length, 'the six fresh receipts -> total perHypothesis[] entries'],
-    '497,864': [
-      correctness.perHypothesis.reduce((n, h) => n + h.comparisons, 0),
-      'bench/results/correctness-query.json -> sum of perHypothesis[].comparisons',
-    ],
-    '0': [hyp(correctness, 'H4').value, 'bench/results/correctness-query.json -> disagreements (0 in every family)'],
+    // The correctness-query total and its "0 disagreements" are withdrawn (CHARTER R4, 2026-11-28):
+    // the receipt does not reproduce at HEAD, so no draft prints them and they have no entry here.
+    '0': [hyp(editSafety, 'H5').value, 'bench/results/edit-safety.json -> H5 value (wrong pre-flight verdicts)'],
     '6': [H1.perRepo.length, 'bench/results/determinism.json -> H1 perRepo (SHA-pinned repositories)'],
     '20': [H1.R, 'bench/results/determinism.json -> H1 R (runs per repo)'],
     '1': [H1.perRepo[0].distinctRawDigests, 'bench/results/determinism.json -> H1 distinctRawDigests (one digest per repo)'],
@@ -193,11 +191,14 @@ test('the unstamped correctness receipt belongs to the same fresh run as the sta
   assert.deepEqual(notZero.map((h) => h.id), [],
     'correctness-query.json records a non-zero family — this is not a post-repair run');
 
-  // And the drafts must print the total the receipt holds now (QA-26: read by value, never pinned).
-  // All six receipts are written together, so a correctness file from an older run would disagree.
-  const total = correctness.perHypothesis.reduce((n, h) => n + h.comparisons, 0).toLocaleString('en-US');
-  assert.ok(DRAFTS.some((f) => draft(f).includes(total)),
-    `no draft prints the correctness receipt's current total (${total}) — re-run bench/run-all.mjs or fix the drafts`);
+  // CHARTER R4 (2026-11-28) withdrew this receipt's comparison total and its "0 disagreements"
+  // until it is re-measured. The drafts were revised to R4, so they must NOT print the total —
+  // neither the current figure nor any rounding of it.
+  const total = correctness.perHypothesis.reduce((n, h) => n + h.comparisons, 0);
+  for (const f of DRAFTS) {
+    assert.ok(!draft(f).includes(total.toLocaleString('en-US')),
+      `${DRAFT_DIR}/${f} prints the withdrawn correctness total (${total.toLocaleString('en-US')}) — CHARTER R4`);
+  }
 });
 
 test('the freshness gate does not depend on a gitignored file', () => {
@@ -287,11 +288,9 @@ test('all 32 pre-registered checks are recorded as passing', () => {
 
 test('no draft states a charter-barred claim', () => {
   // The barred list lives in scripts/lib/claim-surfaces.mjs, where check-consistency applies it to
-  // every public surface (T8.1). The oracle-receipt withdrawals (CHARTER R4, 2026-11-28) are
-  // applied to the published surfaces; these drafts are unposted copy under reports/, outside that
-  // change, and must be revised against R4 before anything is posted.
-  const UNPOSTED_EXEMPT = new Set(['oracle-490k', 'oracle-zero']);
-  const BARRED = BARRED_CLAIMS.filter((b) => !UNPOSTED_EXEMPT.has(b.id)).map((b) => [b.re, `${b.ruling}: ${b.why}`]);
+  // every public surface (T8.1). The drafts were revised to CHARTER R4 in T8.5, so every entry
+  // applies to them, the oracle-receipt withdrawals included.
+  const BARRED = BARRED_CLAIMS.map((b) => [b.re, `${b.ruling}: ${b.why}`]);
   for (const f of DRAFTS) {
     const body = textOf(draft(f));
     for (const [re, why] of BARRED) {

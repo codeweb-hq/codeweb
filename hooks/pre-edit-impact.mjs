@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// codeweb PreToolUse hook — one line of blast-radius awareness BEFORE an edit lands.
+// codeweb PreToolUse hook — a short blast-radius card BEFORE an edit lands.
 //
 // The post-edit gate catches a regression after the fact; this is the missing other half: when the
 // agent is about to edit a file in a `.codeweb`-mapped target, surface how load-bearing that file
 // is (symbols + in-repo callers + the top symbol) so contract-changing edits get checked with
-// codeweb_impact/codeweb_context FIRST. One line, advisory, never blocks.
+// codeweb_impact/codeweb_context FIRST. At most 6 lines (hooks/README.md states the budget and
+// tests/pre-edit-card-budget.test.mjs holds it), advisory, never blocks.
 //
 // Advisory and non-blocking: unmapped/excluded targets and supported quiet
 // symbols are no-ops. Unavailable mapped evidence gets bounded recovery context.

@@ -216,8 +216,8 @@
     <div class="split">
       <div>
         <span class="eyebrow">Fast path</span>
-        <h2>Thirteen languages, parse-free</h2>
-        <p>The deterministic extractor emits atomic nodes and edges for these languages without a heavyweight parser. Everything else routes through an agent fallback that returns the same node/edge shape.</p>
+        <h2>Thirteen native languages</h2>
+        <p>The deterministic extractor emits atomic nodes and edges for these languages with a regex fast path plus optional tree-sitter parsers, which npm installs by default. For other languages, your agent can write a map with the same node/edge shape; that map is not deterministic.</p>
         <p><span class="chip">JavaScript</span> <span class="chip">TypeScript</span> <span class="chip">Python</span> <span class="chip">Rust</span> <span class="chip">Go</span> <span class="chip">Java</span> <span class="chip">C#</span> <span class="chip">Ruby</span> <span class="chip">PHP</span> <span class="chip">Kotlin</span> <span class="chip">Swift</span> <span class="chip">C</span> <span class="chip">C++</span></p>
         <p class="muted">Engine modes: <code>hybrid</code> (default — uses ctags/ripgrep when available, falls back to regex), <code>tools</code>, and <code>read</code>. Extraction parity across the original five languages is independently verified.</p>
       </div>
@@ -309,7 +309,7 @@ jobs:
     <div class="section-head" style="margin-top:2rem">
       <h2>Why it can be trusted in the loop</h2>
     </div>
-    <div class="prose"><ul class="kicker-list"><li><span class="dot"></span><span>Deterministic — no LLM in the analysis loop; the same repo always yields the same graph.</span></li><li><span class="dot"></span><span>Zero required dependencies — the whole pipeline runs on an empty node_modules.</span></li><li><span class="dot"></span><span>Read-only by default — codeweb never executes the code it maps.</span></li><li><span class="dot"></span><span>Evidence with limits — inspect findings and unresolved relationships before acting.</span></li></ul></div>
+    <div class="prose"><ul class="kicker-list"><li><span class="dot"></span><span>Deterministic on the native path — for the native languages there is no LLM in the analysis loop, and the same repo always yields the same graph. A map your agent writes for another language is not deterministic.</span></li><li><span class="dot"></span><span>Zero required dependencies — the whole pipeline runs on an empty node_modules.</span></li><li><span class="dot"></span><span>Read-only by default — codeweb never executes the code it maps.</span></li><li><span class="dot"></span><span>Evidence with limits — inspect findings and unresolved relationships before acting.</span></li></ul></div>
     <div class="btn-row" style="justify-content:center;margin-top:var(--s-6)"><a class="btn btn-primary" href="start.html">Install codeweb</a><a class="btn" href="research.html">See the evidence</a></div>
   </div>
 </section>

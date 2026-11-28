@@ -73,6 +73,9 @@ function fill(tpl, vars) {
   return out;
 }
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// T8.5: a value inside a double-quoted attribute also escapes " — otherwise a quote in a
+// product.json description ends the attribute early.
+const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
 // UX-05: claim strings (page metadata, FAQ, JSON-LD, llms.txt, demo metadata) live in
 // product.json, where the consistency gate reads them. They name derived facts by placeholder.
 const copyVars = () => ({
@@ -376,8 +379,8 @@ function buildPage(page) {
   const canonical = BASE + (page.slug === 'index' ? '' : `${page.slug}.html`);
   const html = fill(baseTpl, {
     title: esc(page.title),
-    description: esc(page.description),
-    ogTitle: esc(page.ogTitle),
+    description: escAttr(page.description),
+    ogTitle: escAttr(page.ogTitle),
     canonical,
     ogImage: `${BASE}assets/og.jpg`,
     // The homepage carries the FAQ section, so it also carries the FAQPage schema.
@@ -538,12 +541,12 @@ function injectDemoNav() {
     .replace(/^<link rel="canonical"[^\n]*\n?/gm, '')
     .replace(/<title>[^<]*<\/title>/,
       `<!--cw-head--><title>${esc(copy(product.demo.title))}</title>
-<meta name="description" content="${esc(copy(product.demo.description))}">
+<meta name="description" content="${escAttr(copy(product.demo.description))}">
 <link rel="canonical" href="${BASE}demo/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codeweb">
-<meta property="og:title" content="${esc(copy(product.demo.ogTitle))}">
-<meta property="og:description" content="${esc(copy(product.demo.ogDescription))}">
+<meta property="og:title" content="${escAttr(copy(product.demo.ogTitle))}">
+<meta property="og:description" content="${escAttr(copy(product.demo.ogDescription))}">
 <meta property="og:url" content="${BASE}demo/">
 <meta property="og:image" content="${BASE}assets/og.jpg">
 <meta property="og:image:width" content="1280">

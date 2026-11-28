@@ -1,5 +1,13 @@
 # API contract review — 2026-07-24
 
+> **Dated record.** This review describes the contract as of 2026-07-24 and is not kept current:
+> the §1a table predates later changes (for example `codeweb_diff` no longer needs both
+> `before` and `after`, and `codeweb_risk` takes an offset), and the tool count has grown. The
+> current contract is `scripts/lib/tool-specs.mjs` and `docs/reference.md`. The `codemod`
+> plan-only boundary noted below did not hold until 2026-11-28: a `graph` value such as
+> `--write` reached the child as a flag (MCP-01). The server now passes caller values after `--`
+> and `codemod` refuses `--write` under MCP.
+
 First run (no prior `API.md`). This repo has no HTTP API; its **contracts** are (1) the 27 MCP
 tools served by `scripts/mcp-server.mjs` over stdio JSON-RPC, (2) the CLI fleet
 (`scripts/*.mjs` front doors + the four `bin/` shims), (3) the workspace data contract

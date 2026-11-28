@@ -1,6 +1,13 @@
 # GitHub Discussion draft — v0.14.0 announcement
 
-**Posted 2026-09-02: https://github.com/GhostlyGawd/codeweb/discussions/89**
+**Posted 2026-09-02: https://github.com/codeweb-hq/codeweb/discussions/89** (posted under the
+old `GhostlyGawd/codeweb` name; GitHub redirects it).
+
+**Revised 2026-11-28 under the charter ruling that withdraws unreproducible numbers —
+operator-owed edit.** The body below is the corrected text. The posted version quoted the
+independent-oracle comparison total and its disagreement count, which that ruling withdrew
+until re-measured; the posted text is in git history before this revision. Editing the posted
+discussion needs the account holder, so it is listed in `OPERATOR-ACTIONS.md`.
 
 The repo's own Announcements category, so no third-party account is involved — this is the one
 launch channel completable under mission credentials. (Discussions were off; enabling them was a
@@ -8,7 +15,7 @@ repo-settings change made for this post.) Verified anonymously after posting: th
 to an unauthenticated request, both tables and the install block render, and the receipt values
 and honesty statements are present in the served HTML.
 
-- **Repository:** GhostlyGawd/codeweb
+- **Repository:** codeweb-hq/codeweb
 - **Category:** Announcements
 - **Title:** `codeweb v0.14.0 — the gate, C/C++, and every number re-derived`
 
@@ -46,12 +53,13 @@ product, and each reproduced at pre-release HEAD. No published number moved as a
 ## The receipts
 
 32 pre-registered checks, graded against oracles written separately from the shipped code,
-over six SHA-pinned repositories (axios, express, zod, flask, ripgrep, gorilla/mux). All 32
-pass:
+over six SHA-pinned repositories (axios, express, zod, flask, ripgrep, gorilla/mux). The
+committed receipts record all 32 passing. One of them, the query-oracle comparison, does not
+reproduce at the current engine, so its numbers are withdrawn until it is re-measured and
+are not in the table below:
 
 | Check | Result | Receipt |
 |---|---|---|
-| Cycles, impact, callers, callees, context-pack vs independent oracles | 497,864 comparisons, 0 disagreements | `bench/results/correctness-query.json` |
 | Edit pre-flight vs the real gate verdict | 10,000 simulated edits, 0 wrong | `bench/results/edit-safety.json` |
 | Byte-determinism | 20 runs per repo, 1 digest each, 6 repos | `bench/results/determinism.json` |
 | Incremental refresh == full rebuild | 360 comparisons, 0 mismatches | `bench/results/determinism.json` |
@@ -85,7 +93,7 @@ telemetry, no license keys, and it reads code without executing it.
 
 - Site: https://codeweb-hq.github.io/codeweb/
 - The evidence: https://codeweb-hq.github.io/codeweb/research.html
-- Release: https://github.com/GhostlyGawd/codeweb/releases/tag/v0.14.0
+- Release: https://github.com/codeweb-hq/codeweb/releases/tag/v0.14.0
 
 If a number in here does not re-derive on your machine, that is a bug worth an issue.
 ```

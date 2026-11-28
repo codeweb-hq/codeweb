@@ -30,7 +30,7 @@
   <div class="wrap">
     <div class="section-head">
       <span class="eyebrow">The replicated result</span>
-      <h2 id="recall">More of the callers, at the same cost</h2>
+      <h2 id="recall">More of the callers, at similar total token cost</h2>
       <p class="lead">A paired A/B on a caller-discovery benchmark, engine frozen, the treatment arm reading the same budgeted responses agents actually receive over MCP.</p>
     </div>
     <div class="split">
@@ -43,7 +43,7 @@
       <div class="callout callout-warn">
         <h3>The null published beside it</h3>
         <p>Token spend and tool calls were a <strong>wash</strong>: total tokens −84k ± 381k and tool calls +0.95 ± 3.6, both swamped by their own variance.</p>
-        <p>So the claim is completeness, not savings: <em>the same spend buys more of the callers</em>. An earlier run on a different base model did show large token and step savings; on the current, more frugal agent those did not replicate, so they are not claimed here.</p>
+        <p>So the claim is completeness, not savings: <em>a similar total token cost buys more of the callers</em>. An earlier run on a different base model did show large token and step savings; on the current, more frugal agent those did not replicate, so they are not claimed here.</p>
         <p class="muted" style="margin-bottom:0">Receipt: <code>bench/experiments/efficiency-pilot.usage-v090.json</code></p>
       </div>
     </div>
@@ -92,7 +92,7 @@
     <div class="section-head">
       <span class="eyebrow">The other axis</span>
       <h2 id="price">What a hosted gate costs</h2>
-      <p class="lead">The verdict is a deterministic graph diff, so a busy week is not an expensive week — for us or for you.</p>
+      <p class="lead">The verdict is a deterministic graph diff. No model is called, so there is no per-run model fee to pass on.</p>
     </div>
     <div class="grid cols-2">
       <div class="card">
