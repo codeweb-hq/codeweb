@@ -244,7 +244,7 @@ Checked on Codex CLI 0.172.0 (2026-11-28), with the plugin installed from a loca
 npm package: it installs, Codex starts its MCP server and lists both skills, and the server maps
 a project once it is given the absolute project path. A full agent session was not run.
 
-For no first-call step, use the standalone server instead: `npx -y @ghostlygawd/codeweb setup
+For no first-call step, use the standalone server instead: `npx -y @ghostlygawd/codeweb@0.16.0 setup
 --client codex` prints the `~/.codex/config.toml` entry, and that server starts in your project.
 Manage each configured entry when disabling or removing Codeweb. This workflow does not claim
 automatic hook delivery.

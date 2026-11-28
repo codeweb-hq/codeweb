@@ -39,7 +39,7 @@ import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-spec
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
 import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite, symlinkedWorkspaceProblem } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
-import { projectDefault, rootPaths, installDirProblem, unknownProjectProblem, adoptionProblem, adoptedConflictProblem } from './lib/mcp-project.mjs'; // T6.2/PLG-02: the session's project
+import { projectDefault, rootPaths, installDirProblem, unknownProjectProblem, adoptionProblem, adoptedConflictProblem, broadProjectProblem } from './lib/mcp-project.mjs'; // T6.2/PLG-02: the session's project
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -112,6 +112,7 @@ const INSTRUCTIONS = [
   'Before a refactor, codeweb_simulate pre-flights a delete/merge/move; after verifying a finding is wrong, codeweb_annotate suppresses it so it stops resurfacing.',
   'No symbol name yet? codeweb_find turns a concept ("retry backoff") into ranked starting symbols.',
   '`graph` is optional — the server finds the nearest .codeweb/graph.json above the project (your MCP root, else CLAUDE_PROJECT_DIR, else cwd). No graph yet? codeweb_map builds one (~3s for 3k symbols).',
+  'No MCP roots and no project directory (Codex)? Make the first call codeweb_map {target: "<absolute project path>"}: that directory becomes the session\'s project and the only allowed root.',
   // API F3: this line used to promise limit/offset paging on EVERY budgeted tool while several
   // silently dropped `offset` (an agent paging risk looped on page 0 forever). Offset is now
   // end-to-end on every list-ranked tool; the exceptions are named instead of implied.
@@ -375,8 +376,10 @@ const enqueueChild = (id, spec) => enqueueRaw(id, { ...spec, onSettle: (r) => {
 // ---- codeweb_map -----------------------------------------------------------------------------
 function handleMap(id, args, meta) {
   // T6.2/PLG-02: no target means the session's project, never a cwd inside codeweb's install.
-  const project = currentProject().dir;
+  const { dir: project, source } = currentProject();
   if (!args.target && !project) return errResult(id, unknownProjectProblem());
+  // A guessed or variable-supplied project that is "/" or home gets the refusal an explicit target gets.
+  if (!args.target && (source === 'cwd' || source === 'CLAUDE_PROJECT_DIR') && broadImplicitRoot(project)) return errResult(id, broadProjectProblem(project, source));
   const target = resolve(args.target || project);
   const declared = declaredDirs();
   const selfMap = installDirProblem(target, { declared }) || (args.out ? installDirProblem(resolve(args.out), { declared, name: 'out' }) : null);

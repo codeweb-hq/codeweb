@@ -246,3 +246,30 @@ test('adoptionProblem accepts a project manifest in place of .git, including *.c
     cleanup(dir);
   }
 });
+
+test('adoptionProblem refuses a directory that contains the home or install directory, even with a manifest', () => {
+  const parent = tmpDir('cw-adopt-parent-');
+  writeFileSync(join(parent, 'package.json'), '{}');
+  const child = join(parent, 'child');
+  mkdirSync(child);
+  assert.match(adoptionProblem(parent, { home: child }).problem, /contains your home directory/);
+  assert.match(adoptionProblem(parent, { home: null, installDir: realpathSync(child) }).problem, /contains codeweb's own install directory/);
+  assert.equal(adoptionProblem(parent, { home: null, installDir: null }).root, realpathSync(parent), 'the same directory is adoptable otherwise');
+  assert.match(adoptionProblem(join(PLUGIN_ROOT, '..')).problem, /contains codeweb's own install directory/);
+  cleanup(parent);
+});
+
+test('codeweb_map {} refuses a project that came from cwd or CLAUDE_PROJECT_DIR and is the home directory', async () => {
+  const home = gitProject('cw-broad-home-');
+  for (const [i, opts] of [{ cwd: home, env: { HOME: home, USERPROFILE: home } }, { env: { HOME: home, USERPROFILE: home, CLAUDE_PROJECT_DIR: home } }].entries()) {
+    const c = fakeClient(opts);
+    try {
+      await c.init();
+      const map = await c.call(2, 'codeweb_map', {});
+      assert.equal(map.result?.isError, true, `case ${i}: ${textOf(map)}`);
+      assert.match(textOf(map), /filesystem root or your home directory/, `case ${i}: ${textOf(map)}`);
+      assert.ok(!existsSync(join(home, '.codeweb')), `case ${i}: nothing was written`);
+    } finally { c.close(); }
+  }
+  cleanup(home);
+});

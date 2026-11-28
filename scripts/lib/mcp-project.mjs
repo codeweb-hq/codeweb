@@ -63,8 +63,8 @@ const isProjectDir = (dir) => PROJECT_MARKERS.some((m) => existsSync(join(dir, m
 /**
  * Whether an explicit codeweb_map target may become the session's project when nothing else
  * names one. Returns { root } (its realpath) or { problem }: it must be an absolute path to an
- * existing project directory that is not the filesystem root, not the home directory, and not
- * inside codeweb's install directory.
+ * existing project directory that is not the filesystem root, does not contain the home
+ * directory or codeweb's install directory, and is not inside the install directory.
  */
 export function adoptionProblem(target, { installDir = INSTALL_DIR, home = homedir() } = {}) {
   if (typeof target !== 'string' || !isAbsolute(target)) return { problem: unknownProjectProblem({ installDir }) };
@@ -74,11 +74,19 @@ export function adoptionProblem(target, { installDir = INSTALL_DIR, home = homed
   if (!isDir) return { problem: `target ${target} is not an existing directory. Pass target: <absolute project path> to codeweb_map.` };
   const why = 'codeweb adopts a target as this session\'s project only when it is one project directory';
   if (dirname(real) === real) return { problem: `target ${target} is the filesystem root; ${why}. Pass target: <absolute project path> to codeweb_map.` };
-  if (home && realpathOrNull(home) === real) return { problem: `target ${target} is your home directory; ${why}. Pass target: <absolute project path> to codeweb_map.` };
+  const realHome = home ? realpathOrNull(home) : null;
+  if (realHome === real) return { problem: `target ${target} is your home directory; ${why}. Pass target: <absolute project path> to codeweb_map.` };
+  if (realHome && isInside(real, realHome)) return { problem: `target ${target} contains your home directory; ${why}. Pass target: <absolute project path> to codeweb_map.` };
   const self = installDirProblem(real, { installDir });
   if (self) return { problem: self };
+  if (installDir && isInside(real, installDir)) return { problem: `target ${target} contains codeweb's own install directory (${installDir}); ${why}. Pass target: <absolute project path> to codeweb_map.` };
   if (!isProjectDir(real)) return { problem: `target ${target} has no .git or project manifest (package.json, pyproject.toml, go.mod, Cargo.toml, pom.xml, *.csproj, Gemfile, composer.json); ${why}. Pass the project's root directory as target.` };
   return { root: real };
+}
+
+/** The refusal for a no-target map whose project (cwd or CLAUDE_PROJECT_DIR) is "/" or the home directory. */
+export function broadProjectProblem(dir, source) {
+  return `this session's project (${dir}, from ${source}) is the filesystem root or your home directory, so codeweb will not map it with no target. Declare MCP roots in your client, or pass target as the absolute path of one project directory (listed in CODEWEB_ALLOW_PATHS).`;
 }
 
 /** The refusal when a session that adopted `root` is asked to reach outside it. */

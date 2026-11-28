@@ -8,7 +8,9 @@
 //    trusts it, because the user named it; the MCP server confines it to the allowed roots.
 //    Every source read then goes through confinedRead: no absolute paths, no `..`, no symlinks.
 // 2. MCP path arguments resolve inside an ALLOWED ROOT: the client's roots when it declared any,
-//    else the server cwd, plus CODEWEB_ALLOW_PATHS (path-delimiter separated) as the opt-in.
+//    else the server's project default (CLAUDE_PROJECT_DIR, a cwd outside its install directory, or
+//    the first adopted codeweb_map target; lib/mcp-project.mjs), plus CODEWEB_ALLOW_PATHS
+//    (path-delimiter separated) as the opt-in.
 //
 // 3. Writes never follow a symlink (SEC-06). Git preserves committed symlinks, so a cloned repo can
 //    plant `.codeweb -> ~/somewhere` or `.codeweb/history.jsonl -> ~/.bashrc`. ensureWorkspace
