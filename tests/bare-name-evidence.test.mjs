@@ -243,7 +243,8 @@ test('Go: a same-package bare call never reaches another type\'s method', async 
 test('.d.ts: a declaration file that imports a name still makes no call to it', async () => {
   const frag = await extract({
     'timing.js': 'export function reset() { return 0; }\n',
-    'types.d.ts': "import { reset } from './timing.js';\nexport interface Timing {\n  reset(): void;\n}\nexport declare const r: ReturnType<typeof reset>;\n",
+    // one line, so the line-start declaration rule cannot drop it: only the .d.ts skip may
+    'types.d.ts': "import { reset } from './timing.js';\nexport interface Timing { reset(): void; }\nexport declare const r: ReturnType<typeof reset>;\n",
   });
   assert.deepEqual(frag.edges.filter((e) => idFile(e.from) === 'types.d.ts' && e.kind !== 'import'), []);
 });
@@ -302,4 +303,19 @@ test('JS/TS: a method declared at the start of its line is not a call (object li
   const files = Object.keys(frag.meta.analysis.files || {});
   assert.deepEqual(files.filter((f) => f === 'tests/api.test.js' || f === 'src/types.ts'), [], 'declarations are not unresolved calls');
   assert.ok(!frag.edges.some((e) => ['tests/api.test.js', 'src/types.ts'].includes(idFile(e.from)) && ['lib/adapter.js', 'lib/schema.ts'].includes(idFile(e.to))));
+});
+
+// T3.1 re-check: a call that is a ternary branch, with the `?` or `:` at line end, sits at line start
+// and is followed by `:`. It is a call, not a method declaration.
+test('JS/TS: a call written as a ternary branch at line start is still a call', async () => {
+  const frag = await extract({
+    'package.json': '{"name":"m","type":"module"}\n',
+    'src/a.js': 'export function pick(x) { return x; }\nexport function other(x) { return -x; }\n',
+    'src/b.js': "import { pick, other } from './a.js';\nexport function run(c, x) {\n  const v = c ?\n    pick(x) :\n    other(x);\n  return v;\n}\n",
+    'src/c.ts': "import { pick, other } from './a.js';\nexport function run3(c: boolean, x: number): number {\n  const v = c ?\n    pick(x) :\n    other(x);\n  return v;\n}\n",
+  });
+  for (const caller of ['src/b.js:run', 'src/c.ts:run3']) {
+    assert.ok(hasEdge(frag.edges, caller, 'src/a.js:pick', 'call'), `${caller} calls pick (a ternary branch is a call)`);
+    assert.ok(hasEdge(frag.edges, caller, 'src/a.js:other', 'call'), `${caller} calls other`);
+  }
 });

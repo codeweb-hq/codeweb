@@ -452,6 +452,12 @@ export function createEdgeDeriver(ctx) {
     // the token after the balanced parameter list: `{` or a `:` return type (no call is followed
     // by either), looking ahead a few lines when the parameters wrap.
     const METHOD_PREFIX_RE = /^\s*(?:(?:async|static|get|set|public|private|protected|readonly|override|abstract|declare)\s+)*\*?\s*$/;
+    // JavaScript has no return types, so only `{` declares there. In TypeScript a `:` after the
+    // parameters is a return type unless the line is a ternary branch: `c ?\n  pick(x) :\n  other(x)`
+    // puts a call at line start with a `:` after it. A `:` that ends its line, or a previous code line
+    // ending in `?` or `:`, marks a branch.
+    const isTs = lang?.id === 'typescript';
+    const prevCodeLine = (i) => { for (let j = i - 1; j >= 0; j--) if (lines[j].trim()) return lines[j].trimEnd(); return ''; };
     const jsMethodDeclarator = (i, ln, m) => {
       if (!METHOD_PREFIX_RE.test(ln.slice(0, m.index))) return false;
       let depth = 0;
@@ -459,7 +465,12 @@ export function createEdgeDeriver(ctx) {
         const s2 = j === i ? ln : lines[j];
         for (; k < s2.length; k++) {
           if (s2[k] === '(') depth++;
-          else if (s2[k] === ')' && --depth === 0) return /^\s*[{:]/.test(s2.slice(k + 1));
+          else if (s2[k] === ')' && --depth === 0) {
+            const after = s2.slice(k + 1);
+            if (/^\s*\{/.test(after)) return true;
+            if (!isTs || !/^\s*:/.test(after)) return false;
+            return !/:\s*$/.test(s2) && !/[?:]$/.test(prevCodeLine(i));
+          }
         }
       }
       return false;
