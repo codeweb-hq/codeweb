@@ -20,9 +20,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import {
   existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, readdirSync, realpathSync,
-  renameSync, lstatSync,
+  renameSync, lstatSync, linkSync, mkdtempSync, rmSync,
 } from 'node:fs';
-import { tmpDir, cleanup, script, writeTree, runNode, PLUGIN_ROOT } from './helpers.mjs';
+import { tmpdir } from 'node:os';
+import { tmpDir, cleanup, script, writeTree, runNode, PLUGIN_ROOT, fixtureGitIdentity } from './helpers.mjs';
 
 const VICTIM = 'ORIGINAL VICTIM CONTENT\n';
 const SRC = {
@@ -31,11 +32,20 @@ const SRC = {
   'app2.js': "import { fmtId } from './core/util.js';\nexport function render(x) {\n  return fmtId(x) + '!';\n}\n",
 };
 
-// Windows: creating symlinks needs Developer Mode or admin, and the CI leg's skip ceiling has one
-// slot of headroom, so the symlink fixtures run on POSIX only (an in-body return, as in
-// security-root-confinement). The guards themselves run everywhere; Windows has no O_NOFOLLOW, so
-// there appends rely on the lstat check alone.
-const POSIX = process.platform !== 'win32';
+// Windows: creating symlinks needs Developer Mode or admin (GitHub's Windows runners allow it).
+// Probe once; where it fails, the symlink tests are DECLARED skips, so the CI skip ceiling sees them.
+// Windows has no O_NOFOLLOW, so there the lstat check is the only guard on appends: these tests are
+// the evidence that it holds.
+const CAN_SYMLINK = (() => {
+  const probe = mkdtempSync(join(tmpdir(), 'codeweb-symlink-probe-'));
+  try {
+    writeFileSync(join(probe, 'f'), '');
+    symlinkSync(join(probe, 'f'), join(probe, 'file-link'));
+    symlinkSync(probe, join(probe, 'dir-link'), 'dir');
+    return true;
+  } catch { return false; } finally { rmSync(probe, { recursive: true, force: true }); }
+})();
+const LINKS = { skip: !CAN_SYMLINK && 'creating symlinks needs Developer Mode or admin' };
 
 let BASE;
 before(() => { BASE = realpathSync.native(tmpDir('codeweb-wslink-')); });
@@ -61,8 +71,7 @@ const runHook = (hook, payload) => spawnSync(process.execPath, [join(PLUGIN_ROOT
 
 // ---- the two SEC-06 PoCs --------------------------------------------------------------------
 
-test('SEC-06 PoC 1: a .codeweb symlink is refused with a clear error and nothing lands outside', () => {
-  if (!POSIX) return;
+test('SEC-06 PoC 1: a .codeweb symlink is refused with a clear error and nothing lands outside', LINKS, () => {
   const repo = join(BASE, 'poc1', 'repo');
   const outside = join(BASE, 'poc1', 'outside');
   writeTree(repo, SRC);
@@ -77,8 +86,7 @@ test('SEC-06 PoC 1: a .codeweb symlink is refused with a clear error and nothing
   assert.deepEqual(snapshot(outside), before, 'the outside directory is byte-identical');
 });
 
-test('SEC-06 PoC 1 (dangling): a .codeweb symlink to a missing directory creates nothing', () => {
-  if (!POSIX) return;
+test('SEC-06 PoC 1 (dangling): a .codeweb symlink to a missing directory creates nothing', LINKS, () => {
   const repo = join(BASE, 'poc1d', 'repo');
   const outsideParent = join(BASE, 'poc1d');
   writeTree(repo, SRC);
@@ -91,8 +99,7 @@ test('SEC-06 PoC 1 (dangling): a .codeweb symlink to a missing directory creates
   assert.equal(existsSync(join(outsideParent, 'made-by-codeweb')), false, 'the link target was not created');
 });
 
-test('SEC-06 PoC 2: a history.jsonl symlink is refused with a clear error and the victim is untouched', () => {
-  if (!POSIX) return;
+test('SEC-06 PoC 2: a history.jsonl symlink is refused with a clear error and the victim is untouched', LINKS, () => {
   const root = join(BASE, 'poc2');
   const repo = join(root, 'repo');
   writeTree(repo, SRC);
@@ -107,8 +114,7 @@ test('SEC-06 PoC 2: a history.jsonl symlink is refused with a clear error and th
   assert.equal(readFileSync(join(root, 'victim.txt'), 'utf8'), VICTIM, 'the victim is byte-identical');
 });
 
-test('SEC-06: --out-dir given explicitly may be a symlink to a real directory (the user chose it)', () => {
-  if (!POSIX) return;
+test('SEC-06: --out-dir given explicitly may be a symlink to a real directory (the user chose it)', LINKS, () => {
   const repo = join(BASE, 'explicit', 'repo');
   const real = join(BASE, 'explicit', 'maps');
   writeTree(repo, SRC);
@@ -135,8 +141,7 @@ test('SEC-06: an explicit --out-dir that is a file is refused', () => {
 
 // ---- hooks ----------------------------------------------------------------------------------
 
-test('SEC-06: hooks given a symlinked .codeweb write nothing and exit 0', () => {
-  if (!POSIX) return;
+test('SEC-06: hooks given a symlinked .codeweb write nothing and exit 0', LINKS, () => {
   const root = join(BASE, 'hooks');
   const repo = join(root, 'repo');
   writeTree(repo, SRC);
@@ -163,8 +168,7 @@ test('SEC-06: hooks given a symlinked .codeweb write nothing and exit 0', () => 
 
 // ---- library: ensureWorkspace / safeWrite / atomicWrite / confinePath ----------------------
 
-test('ensureWorkspace: default workspace refuses a symlink and a file; creates a missing one', async () => {
-  if (!POSIX) return;
+test('ensureWorkspace: default workspace refuses a symlink and a file; creates a missing one', LINKS, async () => {
   const { ensureWorkspace } = await import('../scripts/lib/trust.mjs');
   const dir = join(BASE, 'ensure');
   const outside = join(dir, 'outside');
@@ -195,8 +199,7 @@ test('ensureWorkspace: default workspace refuses a symlink and a file; creates a
   assert.deepEqual(readdirSync(outside), [], 'ensureWorkspace itself writes nothing');
 });
 
-test('safeWrite: refuses a symlink leaf (write and append) and leaves its target byte-identical', async () => {
-  if (!POSIX) return;
+test('safeWrite: refuses a symlink leaf (write and append) and leaves its target byte-identical', LINKS, async () => {
   const { safeWrite } = await import('../scripts/lib/trust.mjs');
   const dir = join(BASE, 'safewrite');
   const ws = join(dir, '.codeweb');
@@ -219,8 +222,7 @@ test('safeWrite: refuses a symlink leaf (write and append) and leaves its target
   assert.equal(existsSync(join(dir, 'escape.json')), false);
 });
 
-test('safeWrite: refuses every write into a symlinked .codeweb directory', async () => {
-  if (!POSIX) return;
+test('safeWrite: refuses every write into a symlinked .codeweb directory', LINKS, async () => {
   const { safeWrite, safeRemove } = await import('../scripts/lib/trust.mjs');
   const dir = join(BASE, 'safewrite-dir');
   const outside = join(dir, 'outside');
@@ -234,8 +236,7 @@ test('safeWrite: refuses every write into a symlinked .codeweb directory', async
   assert.deepEqual(snapshot(outside), before);
 });
 
-test('atomicWrite: never writes through a symlinked destination or a planted temp link', async () => {
-  if (!POSIX) return;
+test('atomicWrite: never writes through a symlinked destination or a planted temp link', LINKS, async () => {
   const { atomicWrite } = await import('../scripts/lib/cli.mjs');
   const dir = join(BASE, 'atomic');
   mkdirSync(dir);
@@ -251,8 +252,7 @@ test('atomicWrite: never writes through a symlinked destination or a planted tem
   assert.equal(readFileSync(join(dir, 'victim.txt'), 'utf8'), VICTIM);
 });
 
-test('confinePath: an in-root symlink leaf dangling outside the root is refused (T1.3 note c)', async () => {
-  if (!POSIX) return;
+test('confinePath: an in-root symlink leaf dangling outside the root is refused (T1.3 note c)', LINKS, async () => {
   const { confinePath } = await import('../scripts/lib/trust.mjs');
   const root = join(BASE, 'confine', 'root');
   const outside = join(BASE, 'confine', 'outside');
@@ -283,8 +283,7 @@ function startServe(dir) {
   });
 }
 
-test('SEC-10: serve refuses a request whose path resolves through a symlink to outside its root', async () => {
-  if (!POSIX) return;
+test('SEC-10: serve refuses a request whose path resolves through a symlink to outside its root', LINKS, async () => {
   const dir = join(BASE, 'serve');
   const ws = join(dir, '.codeweb');
   writeTree(dir, { 'secret.env': 'SECRET=hunter2\n', '.codeweb/report.html': '<p>ok</p>', '.codeweb/sub/in.md': 'inside' });
@@ -305,4 +304,87 @@ test('SEC-10: serve refuses a request whose path resolves through a symlink to o
     assert.equal(inRoot.status, 200, 'a link that stays inside the root still serves');
     assert.equal(inRoot.body, 'inside');
   } finally { child.kill(); }
+});
+
+// ---- hard links, the gate's history ledger, clean refusals --------------------------------------
+
+test('safeWrite: an append refuses a file with more than one hard link', async () => {
+  const { safeWrite } = await import('../scripts/lib/trust.mjs');
+  const dir = join(BASE, 'hardlink');
+  const ws = join(dir, '.codeweb');
+  mkdirSync(ws, { recursive: true });
+  writeFileSync(join(dir, 'victim.txt'), VICTIM);
+  linkSync(join(dir, 'victim.txt'), join(ws, 'history.jsonl'));
+
+  assert.throws(() => safeWrite(ws, 'history.jsonl', '{}\n', { append: true }), /history\.jsonl.*2 hard links/);
+  assert.equal(readFileSync(join(dir, 'victim.txt'), 'utf8'), VICTIM);
+  // a whole-file write renames over the name: the other link keeps its bytes
+  safeWrite(ws, 'history.jsonl', 'fresh\n');
+  assert.equal(readFileSync(join(dir, 'victim.txt'), 'utf8'), VICTIM);
+  assert.equal(readFileSync(join(ws, 'history.jsonl'), 'utf8'), 'fresh\n');
+});
+
+// The gate Action passes `--history codeweb-gate-history.jsonl` inside the PR checkout, so a PR
+// can commit that file as a symlink (or the cache can restore a hard link).
+function gateRepo(name) {
+  const repo = join(BASE, name, 'repo');
+  writeTree(repo, { 'src/a.js': SRC['core/util.js'] });
+  const git = (...args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const id = fixtureGitIdentity();
+  git('init', '-q'); git('config', 'user.email', id.email); git('config', 'user.name', id.name); git('config', 'commit.gpgsign', 'false');
+  git('add', '-A'); git('commit', '-q', '-m', 'base');
+  return { repo, base: git('rev-parse', 'HEAD') };
+}
+const hasGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
+
+test('SEC-06: the gate refuses a symlinked history ledger; the verdict and the victim are unchanged', { skip: (!hasGit && 'git not available') || LINKS.skip }, () => {
+  const { repo, base } = gateRepo('gate-symlink');
+  const victim = join(BASE, 'gate-symlink', 'victim.txt');
+  writeFileSync(victim, VICTIM);
+  symlinkSync(victim, join(repo, 'codeweb-gate-history.jsonl'));
+
+  const r = runNode(script('ci-gate.mjs'), ['--base', base, '--repo', repo, '--target', 'src', '--history', join(repo, 'codeweb-gate-history.jsonl')]);
+
+  assert.equal(r.status, 0, `the ledger never changes the verdict: ${r.stderr}`);
+  assert.match(r.stderr, /gate history not recorded: .*symbolic link/);
+  assert.equal(readFileSync(victim, 'utf8'), VICTIM);
+});
+
+test('SEC-06: the gate refuses a hard-linked history ledger', { skip: !hasGit && 'git not available' }, () => {
+  const { repo, base } = gateRepo('gate-hardlink');
+  const victim = join(BASE, 'gate-hardlink', 'victim.txt');
+  writeFileSync(victim, VICTIM);
+  linkSync(victim, join(repo, 'codeweb-gate-history.jsonl'));
+
+  const r = runNode(script('ci-gate.mjs'), ['--base', base, '--repo', repo, '--target', 'src', '--history', join(repo, 'codeweb-gate-history.jsonl')]);
+
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /gate history not recorded: .*hard links/);
+  assert.equal(readFileSync(victim, 'utf8'), VICTIM);
+});
+
+test('SEC-06: refresh and annotate refuse a symlinked workspace with one line, not a stack trace', LINKS, () => {
+  const root = join(BASE, 'clean-refusal');
+  const repo = join(root, 'repo');
+  writeTree(repo, SRC);
+  const m = runNode(script('run.mjs'), [repo]);
+  assert.equal(m.status, 0, m.stderr);
+  const outside = join(root, 'outside-ws');
+  renameSync(join(repo, '.codeweb'), outside);
+  symlinkSync(outside, join(repo, '.codeweb'), 'dir');
+  const before = snapshot(outside);
+
+  const refresh = runNode(script('refresh.mjs'), [join(repo, '.codeweb', 'graph.json')]);
+  const annotate = runNode(script('annotate.mjs'), ['--suppress', 'some-fingerprint', '--dir', join(repo, '.codeweb')]);
+
+  for (const [name, r] of [['refresh', refresh], ['annotate', annotate]]) {
+    assert.equal(r.status, 2, `${name}: ${r.stderr}`);
+    assert.match(r.stderr, /symbolic link/, name);
+    assert.doesNotMatch(r.stderr, /\n\s+at /, `${name} prints no stack trace`);
+  }
+  assert.deepEqual(snapshot(outside), before);
 });

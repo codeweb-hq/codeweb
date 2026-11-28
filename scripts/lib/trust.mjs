@@ -19,7 +19,7 @@
 // sentence) for "refused". The write-side helpers (safeWrite, safeRemove, atomicWrite) throw an
 // Error naming the refused path, so a caller's existing best-effort catch keeps working.
 
-import { realpathSync, readFileSync, lstatSync, readlinkSync, readdirSync, mkdirSync, statSync, writeFileSync, renameSync, rmSync, openSync, writeSync, closeSync, constants } from 'node:fs';
+import { realpathSync, readFileSync, lstatSync, readlinkSync, readdirSync, mkdirSync, statSync, writeFileSync, renameSync, rmSync, openSync, fstatSync, writeSync, closeSync, constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -337,9 +337,10 @@ export function atomicWrite(path, data) {
 /**
  * THE workspace writer (SEC-06): write (or with { append: true }, append) `data` to the file
  * `name` inside workspace `ws`. Refuses a symlinked .codeweb workspace, a name with a directory
- * part, and a symlink leaf. Whole-file writes are atomicWrite; appends open with
- * O_NOFOLLOW so a link swapped in after the lstat still fails (Windows has no O_NOFOLLOW: there
- * the lstat check alone guards appends). Throws an Error naming the refused path.
+ * part, and a symlink leaf. Whole-file writes are atomicWrite (its rename replaces a hard link
+ * rather than writing through it); appends open with O_NOFOLLOW so a link swapped in after the
+ * lstat still fails (Windows has no O_NOFOLLOW: there the lstat check alone guards appends), and
+ * refuse a file with more than one hard link. Throws an Error naming the refused path.
  */
 export function safeWrite(ws, name, data, { append = false } = {}) {
   const p = workspaceLeaf(ws, name);
@@ -347,7 +348,13 @@ export function safeWrite(ws, name, data, { append = false } = {}) {
   // Only links are refused: git cannot commit a device or FIFO.
   if (lstatOrNull(p)?.isSymbolicLink()) throw linkRefusal(p, name);
   const fd = openSync(p, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW || 0), 0o666);
-  try { writeSync(fd, data); } finally { closeSync(fd); }
+  try {
+    // A hard link is a second name for one file, so an append through it lands wherever the other
+    // name lives. Checked on the open descriptor: what is counted is what gets written.
+    const links = fstatSync(fd).nlink;
+    if (links > 1) throw new Error(`refusing to append to ${p}: the file has ${links} hard links, so the write could land in a file outside this directory. Remove it and run again.`);
+    writeSync(fd, data);
+  } finally { closeSync(fd); }
 }
 
 /** safeWrite for callers holding a full path: the directory is the workspace, the base name the file. */

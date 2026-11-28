@@ -16,7 +16,7 @@
 // --md writes the structural review as a PR-comment-ready markdown digest (lib/gate-md.mjs) —
 // best-effort: a digest failure never changes the gate's verdict.
 
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { gateComment } from './lib/gate-md.mjs';
 import { spawnGit, addWorktree } from './lib/external-tools.mjs';
 import { die, parseArgs } from './lib/cli.mjs';
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06: the history append never follows a link
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: ci-gate.mjs --base <ref> [--repo <path>] [--target <subdir>] [--md <file>] [--history <file>] [--report-only] [--on-incomplete warn|fail]\n  --report-only    report completed regressions (and pre-existing-limit-only inconclusive results) without blocking; setup errors still fail\n  --on-incomplete  warn (default): diagnostics outside the change are reported, not blocking; fail: they block too.\n                   Also read from CODEWEB_ON_INCOMPLETE; the flag wins\n  --history <file>  append this run\'s AFTER metrics to a JSONL ledger (persist it via actions/cache)\n                    and render the cross-PR trend line in the --md comment';
@@ -116,7 +117,9 @@ try {
     try {
       const { metricsRow } = await import('./lib/history.mjs');
       const row = { ...metricsRow(JSON.parse(readFileSync(afterGraph, 'utf8'))), at: new Date().toISOString() };
-      appendFileSync(resolve(opts.history), JSON.stringify(row) + '\n');
+      // SEC-06: the Action keeps this ledger inside the PR checkout, so a PR can commit it as a
+      // symlink (or the file can be a hard link). safeWrite refuses both before anything is written.
+      safeWritePath(resolve(opts.history), JSON.stringify(row) + '\n', { append: true });
       history = readFileSync(resolve(opts.history), 'utf8').split('\n').filter((l) => l.trim())
         .flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }).slice(-5);
     } catch (e) { console.error(`[codeweb] gate history not recorded: ${(e && e.message) || e}`); }

@@ -56,7 +56,9 @@ if (list) {
   }
 } else {
   if (!fp) die(USAGE, 2);
-  const ann = addSuppression(annDir, fp, { note, verdict: 'false-positive' });
+  let ann;
+  try { ann = addSuppression(annDir, fp, { note, verdict: 'false-positive' }); }
+  catch (e) { die(`annotation not written: ${e.message}`, 2); } // SEC-06: a refused write is one line, not a stack
   if (json) emitJson({ dir: annDir, fingerprint: fp, suppressions: ann.suppressions.length });
   else {
     console.log(`codeweb annotate: suppressed ${fp} in ${annDir} (${ann.suppressions.length} total). Source untouched.`);

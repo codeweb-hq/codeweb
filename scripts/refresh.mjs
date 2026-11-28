@@ -46,7 +46,10 @@ if (rootProblem) die(`cannot refresh: ${rootProblem}`, 2);
 // MCP-only client can complete the prescribed loop (refresh {snapshot:true} → diff {before:"prev"})
 // without a shell copy step. Written first (atomic), from the exact bytes just read.
 const prevPath = join(dirname(abs), 'graph.prev.json');
-if (snapshot) safeWritePath(prevPath, rawBefore);
+// SEC-06: a refused write (a symlinked workspace or file) ends the run with one line, never a stack
+// trace, so the MCP server hands the agent the reason rather than a dump.
+const writeOrDie = (p, data) => { try { safeWritePath(p, data); } catch (e) { die(`cannot refresh: ${e.message}`, 2); } };
+if (snapshot) writeOrDie(prevPath, rawBefore);
 
 if (!root) die(`cannot refresh: graph.meta.root is missing or not on disk (got ${(graph.meta && graph.meta.root) || 'none'}) — refresh re-extracts from the recorded target root`, 2);
 
@@ -80,11 +83,11 @@ const updated = {
 const hadCoverage = !!updated.meta.coverage;
 if (hadCoverage) delete updated.meta.coverage;
 const updatedJson = JSON.stringify(updated);
-safeWritePath(abs, updatedJson); // finding 3: a SIGTERM mid-write (MCP's 60s timeout) must not truncate the graph
+writeOrDie(abs, updatedJson); // finding 3: a SIGTERM mid-write (MCP's 60s timeout) must not truncate the graph
 // AC-23: save the freshly extracted PRE-EDIT map only on an explicit baseline request.
 // Ordinary/automatic refreshes and legacy --snapshot never touch this separate file.
 const baselinePath = join(dirname(abs), 'graph.baseline.json');
-if (baseline) safeWritePath(baselinePath, updatedJson);
+if (baseline) writeOrDie(baselinePath, updatedJson);
 
 // Round 2, finding #18a: refresh re-baselines the post-edit hook's sidecar — `h`/`s` from the
 // in-memory string just written (free), `m` from a post-rename stat. Best-effort by contract.
