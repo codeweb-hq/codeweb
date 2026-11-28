@@ -19,7 +19,7 @@
 <meta name="google-site-verification" content="XtDZ8jymdrgm7ImH0L2hdtJ9Axy_B-9EnzLZk9pUMkQ">
 <meta name="theme-color" content="#060608">
 <link rel="canonical" href="https://codeweb-hq.github.io/codeweb/compare.html">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.0","description":"See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/GhostlyGawd/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/GhostlyGawd/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.0","description":"See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/codeweb-hq/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/codeweb-hq/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
@@ -43,7 +43,7 @@
       </div>
     </details>
     <a class="nav-ghost" href="demo/">Live demo</a>
-    <a class="btn" href="https://github.com/GhostlyGawd/codeweb" rel="noopener">GitHub</a>
+    <a class="btn" href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
   </div>
 </header>
 
@@ -170,7 +170,7 @@
     <div class="callout honesty"><ul><li><strong>"Finds all clones / 100% recall"</strong> → High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 synthetic, 0.98 on real axios) — it deliberately drops ambiguous edges because a false positive costs more than a miss.</li><li><strong>"Replaces human review"</strong> → It produces candidate lists and shows which merges are cycle-safe to apply — a structural pre-flight, not a semantic verdict.</li><li><strong>"Agents provably edit better"</strong> → It improves caller-discovery recall (+0.31, all reps positive) at equal token cost on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly.</li><li><strong>"100% deterministic"</strong> → Byte-deterministic, set-valued output — one digest across 20 runs per repo for nodes, edges, domains, and overlaps.</li><li><strong>"Sub-second every time"</strong> → Typical query ~43–50 ms; worst-case p95 51.9 ms on 3,215 symbols, where Node startup (~29 ms) dominates.</li><li><strong>"Beats commercial tools"</strong> → We compare only to stated, reproducible baselines (name-matching, lexical, random, the legacy fallback) — no head-to-head against tools we can't reproduce.</li></ul></div>
     <div class="btn-row" style="margin-top:var(--s-6)">
       <a class="btn btn-primary" href="research.html">The full evidence ledger</a>
-      <a class="btn" href="https://github.com/GhostlyGawd/codeweb/tree/main/bench/results" rel="noopener">Inspect the raw results</a>
+      <a class="btn" href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Inspect the raw results</a>
     </div>
   </div>
 </section>
@@ -197,14 +197,14 @@
         <a href="research.html">Research</a>
         <a href="compare.html">Compare with grep</a>
         <a href="lsp.html">Compare with LSP</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench" rel="noopener">Benchmarks</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
+        <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench" rel="noopener">Benchmarks</a>
+        <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
       </div>
       <div class="footer-col">
         <h5>Project</h5>
-        <a href="https://github.com/GhostlyGawd/codeweb" rel="noopener">GitHub</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/releases" rel="noopener">Releases</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>
+        <a href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
+        <a href="https://github.com/codeweb-hq/codeweb/releases" rel="noopener">Releases</a>
+        <a href="https://github.com/codeweb-hq/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>
         <a href="support.html">Sponsor</a>
         <a href="boundary.html">Free forever</a>
         <a href="pricing.html">Teams pricing intent</a>

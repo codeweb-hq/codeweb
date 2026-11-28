@@ -10,7 +10,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditBarredClaims, auditPilotFraming, auditDemoCounts } from './lib/claim-surfaces.mjs';
+import { auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg } from './lib/claim-surfaces.mjs';
 
 export const readText = (p) => readFileSync(p, 'utf8');
 export const writeText = (p, s) => writeFileSync(p, s);
@@ -436,6 +436,7 @@ export function checkConsistency(root) {
   problems.push(...auditBarredClaims(root));
   problems.push(...auditPilotFraming(root));
   problems.push(...auditDemoCounts(root));
+  problems.push(...auditOldOrg(root));
 
   // VER-F7: the requirements companion (docs/requirements/*.yaml, digest-baselined 2026-07-29)
   // references SPEC ACs by id; a renumbered or dropped AC would silently orphan its trace
@@ -553,7 +554,14 @@ export function bumpVersion(v, level) {
  * [Unreleased] becomes the new dated [version] section, and [Unreleased] is reset.
  * Link-reference definitions for [Unreleased] and [version] are refreshed.
  */
-export function rollChangelog(md, version, date, repo = 'https://github.com/GhostlyGawd/codeweb') {
+// OPS-29: link references follow package.json `repository.url`, so an org move cannot leave
+// newly minted compare links under the old owner.
+const PACKAGE_REPO = (() => {
+  const url = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).repository?.url || '';
+  return url.replace(/^git\+/, '').replace(/\.git$/, '');
+})();
+
+export function rollChangelog(md, version, date, repo = PACKAGE_REPO) {
   const PLACEHOLDER = '_Nothing yet. Open work lands here before it ships in the next tagged release._';
   const unrelRe = /## \[Unreleased\]\s*([\s\S]*?)(?=\n## \[|\n\[Unreleased\]:|$)/;
   const m = md.match(unrelRe);

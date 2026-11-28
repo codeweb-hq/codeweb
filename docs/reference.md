@@ -112,7 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }   # required — the gate diffs against the PR base
-      - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
+      - uses: codeweb-hq/codeweb/.github/actions/codeweb-gate@v0.16.1
         with: { target: src, comment: true }   # comment posts the review on the PR
 ```
 

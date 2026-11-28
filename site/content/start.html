@@ -16,7 +16,7 @@
     <p>You can print the same recipe locally with <code id="setup-command">{{setup_command}}</code>. The setup command does not write or replace configuration.</p>
     <details class="card"><summary>Claude Code plugin alternative</summary>
       <p>The plugin adds the <code>/codeweb</code> command, automatic pre-edit impact cards, and all {{toolCount}} tools.</p>
-<pre><code>/plugin marketplace add GhostlyGawd/codeweb
+<pre><code>/plugin marketplace add codeweb-hq/codeweb
 /plugin install codeweb</code></pre>
       <p>Restart Claude Code, then run <code>/codeweb</code> in the project.</p>
     </details>
@@ -69,7 +69,7 @@ This repo is mapped by codeweb (a deterministic call/import graph; {{toolCount}}
     <details class="card source-checkout">
       <summary>Source checkout alternative</summary>
       <p>For contributors who work from this repository, clone CodeWeb and run its engine with an explicit target path.</p>
-<pre><code>git clone https://github.com/GhostlyGawd/codeweb.git
+<pre><code>git clone https://github.com/codeweb-hq/codeweb.git
 node codeweb/scripts/run.mjs /path/to/your/project</code></pre>
       <p>Package users can use the commands above. To map a directory named <code>review</code>, <code>setup</code>, <code>doctor</code>, or <code>gate</code>, use <code>./review</code>, an absolute path, or <code>codeweb -- review</code>.</p>
     </details>

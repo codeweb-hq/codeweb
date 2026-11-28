@@ -114,7 +114,7 @@ test('the gate comment keeps its attribution footer when the asks are suppressed
     assert.ok(!suppressed.includes(TEAMS_URL), `${lever}=1 removes the upgrade line`);
     assert.ok(!suppressed.includes(SPONSOR_URL), `${lever}=1 removes the sponsor link`);
     assert.ok(suppressed.includes(ATTRIBUTION), 'attribution survives suppression');
-    assert.ok(suppressed.includes('https://github.com/GhostlyGawd/codeweb'), 'and so does the link home');
+    assert.ok(suppressed.includes('https://github.com/codeweb-hq/codeweb'), 'and so does the link home');
   }
 });
 
@@ -291,7 +291,7 @@ test('a built report drops its sponsor link under either lever and keeps the att
       const html = render(env);
       assert.ok(!html.includes(SPONSOR_URL), `${Object.keys(env)[0]}=1 removes the report's sponsor link`);
       assert.match(html, /Mapped by codeweb/, 'the attribution line stays');
-      assert.ok(html.includes('https://github.com/GhostlyGawd/codeweb'), 'and so does the link home');
+      assert.ok(html.includes('https://github.com/codeweb-hq/codeweb'), 'and so does the link home');
     }
   } finally { cleanup(dir); }
 });

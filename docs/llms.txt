@@ -8,7 +8,7 @@ Key measured facts (each traces to a published result file in the evidence ledge
 - 13 languages extracted natively: JavaScript, TypeScript, Python, Rust, Go, Java, C#, Ruby, PHP, Kotlin, Swift, C, C++ (auxiliary.json).
 
 Install:
-- Claude Code plugin: `/plugin marketplace add GhostlyGawd/codeweb` then `/plugin install codeweb`
+- Claude Code plugin: `/plugin marketplace add codeweb-hq/codeweb` then `/plugin install codeweb`
 - One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`
 - MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`
 
@@ -27,6 +27,6 @@ Install:
 - [Live demo](https://codeweb-hq.github.io/codeweb/demo/): A real interactive codeweb map of axios — 280 symbols, 7 domains, body-confirmed duplication findings. No mockups.
 
 ## Source & registries
-- [GitHub repository](https://github.com/GhostlyGawd/codeweb): MIT source; benchmark harness and raw results in bench/.
+- [GitHub repository](https://github.com/codeweb-hq/codeweb): MIT source; benchmark harness and raw results in bench/.
 - [npm package](https://www.npmjs.com/package/@ghostlygawd/codeweb): @ghostlygawd/codeweb
-- [MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.GhostlyGawd/codeweb
+- [MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.codeweb-hq/codeweb

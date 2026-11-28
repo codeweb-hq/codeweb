@@ -199,3 +199,58 @@ export function auditDemoCounts(root) {
   }
   return problems;
 }
+
+// ---- T5.1 (UX-06, OPS-29, CLI-31, SEC-24, PRD-07): the org move -----------------------------
+//
+// The repo moved from the maintainer's personal account to codeweb-hq. Old links, install
+// commands and `uses:` pins keep working only through GitHub's rename redirect, which stops the
+// day a `codeweb` repo appears under the old account; then installs and Action pins resolve to
+// that repo. So the old name may not appear anywhere a reader, installer or CI job can find it.
+//
+// Not matched, on purpose: the npm scope `@ghostlygawd/codeweb` (ADR-0004 keeps it), sponsor
+// and author links (`github.com/sponsors/GhostlyGawd`, `github.com/GhostlyGawd`), and other
+// repos under the account. `io.github.` is the MCP registry form of the slug.
+export const OLD_ORG_RE = /(?:^|[^@\w.%-]|io\.github\.)GhostlyGawd\/codeweb(?![\w-])|ghostlygawd\.github\.io\/codeweb/i;
+
+// Whole paths that are records or not public copy. CHANGELOG history and its archive record
+// what happened under the old name; dated reports and bench receipts are records too; tests use
+// the old name as fixtures; FUNDING.yml is a personal identity link. reports/submissions/README.md
+// is a live listing doc, so it is read.
+const OLD_ORG_SKIP_DIRS = new Set(['.git', 'node_modules', '.codeweb', '.live', 'tests', 'bench/corpus', 'bench/results', '.claude/worktrees']);
+const OLD_ORG_SKIP_FILES = new Set(['CHANGELOG.md', 'docs/changelog-archive.md', 'docs/changelog.html', '.github/FUNDING.yml']);
+const isOldOrgRecord = (rel) => OLD_ORG_SKIP_FILES.has(rel)
+  || (rel.startsWith('reports/') && rel !== 'reports/submissions/README.md')
+  || (rel.startsWith('bench/') && rel.endsWith('.json'));
+const OLD_ORG_TEXT = /\.(?:md|html?|m?js|cjs|json|ya?ml|txt|svg|sh|py|toml|xml)$/;
+
+// Lines that must name the old name to do their job, each with the reason.
+const OLD_ORG_DELIBERATE = [
+  { rel: 'scripts/render-acquisition.mjs', line: /^const SELF_REPOS = /,
+    why: 'the adoption ledger excludes codeweb itself under both names, or old search hits count as adopters' },
+  { rel: 'OPERATOR-ACTIONS.md', line: /io\.github\.GhostlyGawd\/codeweb/,
+    why: 'the runbook names the old registry entries so the operator can deprecate them' },
+];
+
+function walkText(root, rel = '', out = []) {
+  for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (!OLD_ORG_SKIP_DIRS.has(r)) walkText(root, r, out); }
+    else if (e.isFile() && OLD_ORG_TEXT.test(e.name) && !isOldOrgRecord(r)) out.push(r);
+  }
+  return out;
+}
+
+/** Every old-org string in the repo outside the records and deliberate references, as `rel:line …`. */
+export function auditOldOrg(root) {
+  const problems = [];
+  for (const rel of walkText(root).sort()) {
+    const text = read(root, rel);
+    if (!OLD_ORG_RE.test(text)) continue;
+    text.split('\n').forEach((line, i) => {
+      const m = OLD_ORG_RE.exec(line);
+      if (!m || OLD_ORG_DELIBERATE.some((d) => d.rel === rel && d.line.test(line))) return;
+      problems.push(`${rel}:${i + 1} names the old repo "${m[0].replace(/^[^\w]/, '')}" — use codeweb-hq/codeweb (codeweb-hq.github.io/codeweb, io.github.codeweb-hq/codeweb); the old name works only through GitHub's rename redirect`);
+    });
+  }
+  return problems;
+}

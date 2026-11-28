@@ -65,8 +65,8 @@ test('rollChangelog moves Unreleased into a dated version section', () => {
   const md = [
     '# Changelog', '', '## [Unreleased]', '', '### Added', '- a shiny new thing', '',
     '## [0.1.0] - 2026-01-01', '### Added', '- initial', '',
-    '[Unreleased]: https://github.com/GhostlyGawd/codeweb/compare/v0.1.0...HEAD',
-    '[0.1.0]: https://github.com/GhostlyGawd/codeweb/releases/tag/v0.1.0', '',
+    '[Unreleased]: https://github.com/codeweb-hq/codeweb/compare/v0.1.0...HEAD',
+    '[0.1.0]: https://github.com/codeweb-hq/codeweb/releases/tag/v0.1.0', '',
   ].join('\n');
   const out = rollChangelog(md, '0.2.0', '2026-02-02');
   assert.match(out, /## \[0\.2\.0\] - 2026-02-02/);
@@ -75,8 +75,8 @@ test('rollChangelog moves Unreleased into a dated version section', () => {
   const unreleasedBlock = out.split('## [0.2.0]')[0];
   assert.ok(!unreleasedBlock.includes('a shiny new thing'), 'item should leave Unreleased');
   assert.match(out, /## \[Unreleased\]\s*\n\s*_Nothing yet/, 'Unreleased is reset');
-  assert.match(out, /\[0\.2\.0\]: https:\/\/github\.com\/GhostlyGawd\/codeweb\/compare\/v0\.1\.0\.\.\.v0\.2\.0/);
-  assert.match(out, /\[Unreleased\]: https:\/\/github\.com\/GhostlyGawd\/codeweb\/compare\/v0\.2\.0\.\.\.HEAD/);
+  assert.match(out, /\[0\.2\.0\]: https:\/\/github\.com\/codeweb-hq\/codeweb\/compare\/v0\.1\.0\.\.\.v0\.2\.0/);
+  assert.match(out, /\[Unreleased\]: https:\/\/github\.com\/codeweb-hq\/codeweb\/compare\/v0\.2\.0\.\.\.HEAD/);
 });
 
 test('rollChangelog refuses an empty Unreleased', () => {

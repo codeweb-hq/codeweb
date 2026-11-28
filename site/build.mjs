@@ -323,9 +323,9 @@ const JSONLD = JSON.stringify({
   description: copy(product.jsonld.description),
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://opensource.org/licenses/MIT',
-  codeRepository: 'https://github.com/GhostlyGawd/codeweb',
+  codeRepository: 'https://github.com/codeweb-hq/codeweb',
   url: 'https://codeweb-hq.github.io/codeweb/',
-  sameAs: ['https://github.com/GhostlyGawd/codeweb', 'https://www.npmjs.com/package/@ghostlygawd/codeweb'],
+  sameAs: ['https://github.com/codeweb-hq/codeweb', 'https://www.npmjs.com/package/@ghostlygawd/codeweb'],
 });
 
 // GEO: answer-first content. One FAQ table renders both the homepage section and the FAQPage
@@ -500,7 +500,7 @@ function injectDemoNav() {
   // regenerated demo carries the template's LINKED wordmark (C3) — normalize that too.
   html = html.replace(/<!--cw-nav-->[\s\S]*?<!--\/cw-nav-->/, '<b>codeweb</b>')
     .replace(/<!--cw-nav-->[\s\S]*?Research<\/a>/, '<b>codeweb</b>') // pre-terminator format
-    .replace(/<b><a href="https:\/\/github\.com\/GhostlyGawd\/codeweb"[^>]*>codeweb<\/a><\/b>/, '<b>codeweb</b>');
+    .replace(/<b><a href="https:\/\/github\.com\/codeweb-hq\/codeweb"[^>]*>codeweb<\/a><\/b>/, '<b>codeweb</b>');
   if (html.includes(MARKER)) return false;
   // weave links into the report's existing 48px top bar — no layout disruption on the full-viewport app.
   // CRO C3: the demo is the property's peak-conviction surface — it finally carries the one ask,

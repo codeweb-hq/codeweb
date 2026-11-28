@@ -1,7 +1,7 @@
 {
   "name": "codeweb",
   "tagline": "See what your AI edits affect.",
-  "repo": "https://github.com/GhostlyGawd/codeweb",
+  "repo": "https://github.com/codeweb-hq/codeweb",
   "pagesBase": "https://codeweb-hq.github.io/codeweb/",
   "elevator": "See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works.",
   "philosophy": [
@@ -546,7 +546,7 @@
     },
     {
       "q": "How do I install codeweb?",
-      "a": "Three ways: the Claude Code plugin (<code>/plugin marketplace add GhostlyGawd/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp</code>). Node ≥ 22."
+      "a": "Three ways: the Claude Code plugin (<code>/plugin marketplace add codeweb-hq/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp</code>). Node ≥ 22."
     }
   ],
   "llms": {
@@ -558,7 +558,7 @@
       "{{langCount}} languages extracted natively: {{languages_list}} (auxiliary.json)."
     ],
     "install": [
-      "Claude Code plugin: `/plugin marketplace add GhostlyGawd/codeweb` then `/plugin install codeweb`",
+      "Claude Code plugin: `/plugin marketplace add codeweb-hq/codeweb` then `/plugin install codeweb`",
       "One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`",
       "MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`"
     ],
@@ -566,7 +566,7 @@
     "sources": [
       "[GitHub repository]({{repo}}): MIT source; benchmark harness and raw results in bench/.",
       "[npm package](https://www.npmjs.com/package/@ghostlygawd/codeweb): @ghostlygawd/codeweb",
-      "[MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.GhostlyGawd/codeweb"
+      "[MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.codeweb-hq/codeweb"
     ]
   },
   "demo": {
