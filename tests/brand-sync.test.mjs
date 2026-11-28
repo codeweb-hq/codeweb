@@ -117,7 +117,9 @@ test('B7: every "N symbols … M domains" and "N callers" caption matches docs/d
   const nodes = g.nodes.length;
   const domains = (g.domains && g.domains.length) || new Set(g.nodes.map((n) => n.domain)).size;
   const axiosErrorCallers = new Set(g.edges.filter((e) => e.to === 'core/AxiosError.js:AxiosError' && e.kind === 'call').map(e=>e.from)).size;
-  const pages = ['README.md', join('site', 'content', 'index.html'), join('site', 'content', 'start.html'), join('site', 'content', 'case-study.html')];
+  // The homepage source names the counts by placeholder ({{demoSymbols}}, T8.1/UX-19), so the
+  // built page is where its derived numbers are checked.
+  const pages = ['README.md', join('docs', 'index.html'), join('site', 'content', 'start.html'), join('site', 'content', 'case-study.html')];
   let checked = 0;
   for (const rel of pages) {
     const src = read(rel);

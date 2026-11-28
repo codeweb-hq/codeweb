@@ -142,12 +142,14 @@ test('no unreceipted number appears in the authored boundary/pricing copy', () =
 
 test('both pages are registered in the PAGES table as listed pages', () => {
   const build = read('site/build.mjs');
+  // T8.1 (UX-05): page titles and descriptions are claim strings, so they live in product.json.
+  const pages = JSON.parse(read('site/data/product.json')).pages;
   for (const slug of ['pricing', 'boundary']) {
     const row = new RegExp(`\\{ slug: '${slug}',[^\\n]*`).exec(build);
     assert.ok(row, `site/build.mjs PAGES has no ${slug} entry`);
     assert.doesNotMatch(row[0], /unlisted:\s*true/, `${slug} must be a listed page — unlisted drops it from nav and sitemap`);
-    assert.match(row[0], /title: [`'"]/, `${slug} needs a real title`);
-    assert.match(row[0], /description: [`'"]/, `${slug} needs a real description`);
+    assert.ok(pages[slug] && pages[slug].title, `${slug} needs a real title in product.json pages`);
+    assert.ok(pages[slug].description, `${slug} needs a real description in product.json pages`);
   }
 });
 
