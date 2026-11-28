@@ -7,6 +7,13 @@ codeweb is a local, read-only code-analysis tool.
 codeweb reads source files under the selected target and files in `<target>/.codeweb/`. codeweb
 also reads `codeweb.rules.json` and an lcov file when you supply them.
 
+codeweb treats `graph.json` as data. A graph at `<dir>/.codeweb/graph.json` reads source only
+under `<dir>`. File paths in the graph cannot reach outside that directory, and codeweb does not
+follow symlinks when it reads source.
+
+The MCP server accepts path arguments only inside its working directory, or inside the roots the
+client declared. Set `CODEWEB_ALLOW_PATHS` to allow more directories.
+
 codeweb writes `graph.json`, `report.html`, findings Markdown, caches, and sidecars under
 `<target>/.codeweb/`. codeweb does not modify source files. `codemod --write` is a separate,
 explicit CLI option and is not available through MCP.
