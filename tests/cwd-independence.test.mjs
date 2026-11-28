@@ -1,8 +1,9 @@
 // QA-21: tests resolve repo paths from their own file (PLUGIN_ROOT, new URL(..., import.meta.url)),
 // never from process.cwd(). Run from another directory (an IDE runner, a monorepo tool,
 // `cd /tmp && node --test <repo>/tests/**/*.test.mjs`) and a cwd-relative path points at the
-// wrong tree: 30 tests failed that way. This lint catches the two shapes that caused it. The
-// behavioral proof is the ci.yml leg that runs the whole suite from $RUNNER_TEMP.
+// wrong tree: 30 tests failed that way. This lint catches the two shapes that caused it, and it is
+// the only guard CI runs: every ci.yml test step runs from the checkout. The behavioral check is
+// local: `cd /tmp && node --test "<repo>/tests/**/*.test.mjs"` must pass.
 //
 // A line that uses the process cwd on purpose (an in-process call whose subject IS cwd
 // resolution, or text inside a stub script) carries a `cwd-ok` comment saying why.
