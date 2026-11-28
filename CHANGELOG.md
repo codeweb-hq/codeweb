@@ -9,7 +9,15 @@ notes so validated results, papers, and new tools never get lost in commit histo
 
 ## [Unreleased]
 
+### Security
+- MCP tool arguments can no longer become command-line flags in the tools the server spawns. `codeweb_codemod {graph: "--write"}` used to switch the "read-only" tool into write mode and delete source. Every caller value now goes in flag-value position after `--`, the server requires `graph` to be an existing file, and `codemod` refuses `--write` under MCP. `parseArgs` honors `--` (MCP-01, SEC-04).
+
+### Changed
+- Teams is described as planned on every surface. No upgrade line appears on a gate verdict other than a pass, sponsor links answer `CODEWEB_NO_PROMO`, the pricing page offers a waitlist instead of a development app, and the gate Action gains a `promo` input (CHARTER ruling R5).
+- New `corpus-smoke` CI job over the six pinned real repositories, with committed diagnostic budgets. The golden suite runs on every platform from a synthetic fixture, and CI fails when a test file SPEC cites executes nothing (QA-01, QA-09).
+
 ### Fixed
+- A large optimize result no longer kills a run. The stage writes its JSON through `--json-out` instead of a pipe, and a failed stage prints one line naming its exit status or error code instead of dumping its output (UX-01).
 - The MCP registry publish no longer loses a release to one transient error. `mcp-registry.yml` retries `mcp-publisher publish` 10 times, 30 s apart, and stops early with a clear error when the npm version's `mcpName` does not match `server.json`. It runs a pinned `mcp-publisher` (v1.8.21) only after its sha256 matches, because the job holds `id-token: write`. The post-publish check now passes only when the registry marks `server.json`'s own name and version as latest.
 - `server.json` declares the 2025-12-11 schema. The current `mcp-publisher` rejects the 2025-07-09 schema it named before.
 - Gate PR comment: each target now gets its own sticky comment, so monorepo matrix legs no longer overwrite each other. The action edits only a comment that `github-actions[bot]` wrote for that target, reads every page of comments, and replaces the old review with a "did not complete" notice when the gate stops early. The header names the target and the PR head commit.

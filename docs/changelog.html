@@ -57,8 +57,18 @@
       <div class="btn-row"><a class="btn" href="https://github.com/GhostlyGawd/codeweb/releases" rel="noopener">GitHub releases</a><a class="btn" href="https://github.com/GhostlyGawd/codeweb/blob/main/CHANGELOG.md" rel="noopener">CHANGELOG.md</a></div>
     </div>
     <div class="prose changelog"><h2 class="cl-ver">[Unreleased]</h2>
+<h3 class="cl-grp">Security</h3>
+<ul>
+<li>MCP tool arguments can no longer become command-line flags in the tools the server spawns. <code>codeweb_codemod {graph: "--write"}</code> used to switch the "read-only" tool into write mode and delete source. Every caller value now goes in flag-value position after <code>--</code>, the server requires <code>graph</code> to be an existing file, and <code>codemod</code> refuses <code>--write</code> under MCP. <code>parseArgs</code> honors <code>--</code> (MCP-01, SEC-04).</li>
+</ul>
+<h3 class="cl-grp">Changed</h3>
+<ul>
+<li>Teams is described as planned on every surface. No upgrade line appears on a gate verdict other than a pass, sponsor links answer <code>CODEWEB_NO_PROMO</code>, the pricing page offers a waitlist instead of a development app, and the gate Action gains a <code>promo</code> input (CHARTER ruling R5).</li>
+<li>New <code>corpus-smoke</code> CI job over the six pinned real repositories, with committed diagnostic budgets. The golden suite runs on every platform from a synthetic fixture, and CI fails when a test file SPEC cites executes nothing (QA-01, QA-09).</li>
+</ul>
 <h3 class="cl-grp">Fixed</h3>
 <ul>
+<li>A large optimize result no longer kills a run. The stage writes its JSON through <code>--json-out</code> instead of a pipe, and a failed stage prints one line naming its exit status or error code instead of dumping its output (UX-01).</li>
 <li>The MCP registry publish no longer loses a release to one transient error. <code>mcp-registry.yml</code> retries <code>mcp-publisher publish</code> 10 times, 30 s apart, and stops early with a clear error when the npm version's <code>mcpName</code> does not match <code>server.json</code>. It runs a pinned <code>mcp-publisher</code> (v1.8.21) only after its sha256 matches, because the job holds <code>id-token: write</code>. The post-publish check now passes only when the registry marks <code>server.json</code>'s own name and version as latest.</li>
 <li><code>server.json</code> declares the 2025-12-11 schema. The current <code>mcp-publisher</code> rejects the 2025-07-09 schema it named before.</li>
 <li>Gate PR comment: each target now gets its own sticky comment, so monorepo matrix legs no longer overwrite each other. The action edits only a comment that <code>github-actions[bot]</code> wrote for that target, reads every page of comments, and replaces the old review with a "did not complete" notice when the gate stops early. The header names the target and the PR head commit.</li>
