@@ -97,10 +97,18 @@ export function createWorkspaceQueue({ trace, begin, end }) {
       timer = setTimeout(() => { timedOut = true; try { child.kill('SIGKILL'); } catch { /* raced exit */ } }, spec.timeoutMs);
       if (child.stdout) child.stdout.on('data', (d) => { out += d; });
       if (child.stderr) child.stderr.on('data', (d) => { errBuf += d; if (errBuf.length > 65536) errBuf = errBuf.slice(-32768); if (spec.onStderr) spec.onStderr(String(d)); });
-      if (spec.input != null && child.stdin) {
-        // #29: guard the stdin flush (async EPIPE + sync ERR_STREAM_DESTROYED + null stdin).
-        try { child.stdin.on('error', () => {}); child.stdin.end(spec.input); }
-        catch { /* destroyed/absent — the close/error path settles */ }
+      if (child.stdin) {
+        // #29: guard the stdin flush (async EPIPE + sync ERR_STREAM_DESTROYED). MCP-03: stdin is
+        // ALWAYS ended (empty when there is no input), and a write that throws kills the child —
+        // a swallowed throw left stdin open, so a child reading fd 0 blocked until the timeout
+        // while holding a global reader slot.
+        child.stdin.on('error', () => {});
+        try { child.stdin.end(spec.input == null ? '' : spec.input); }
+        catch (e) {
+          errBuf = `could not write tool input: ${(e && e.message) || e}`;
+          try { child.stdin.destroy(); } catch { /* already gone */ }
+          try { child.kill('SIGKILL'); } catch { /* raced exit */ }
+        }
       }
       child.on('error', () => finish(null)); // double-fire guarded by `settled`
       child.on('close', (code) => finish(code));

@@ -311,17 +311,23 @@ test('API F4: an unknown argument key is rejected naming the near-miss, never si
   assert.match(textOf(byId.get(4)), /graph/);
 });
 
-test('API F4: boolean params validate like numerics — full:"false" means FALSE, garbage errors', () => {
+// MCP-18 narrowed API F4: the schema says boolean, so the handler takes exactly true/false. The
+// F4 hazard (full:"false" silently meaning TRUE) stays impossible: every string is now an error
+// naming the param, where it used to be clamped.
+test('API F4 / MCP-18: boolean params take exactly true/false — "false" is an error, never a silent TRUE', () => {
   const { byId } = rpc([INIT,
     callTool(2, 'codeweb_context', { graph: GP, symbol: 'helper', full: 'false' }),
     callTool(3, 'codeweb_callers', { graph: GP, symbol: 'helper', full: 'nope' }),
     callTool(4, 'codeweb_callers', { graph: GP, symbol: 'helper', full: 'true' }),
+    callTool(5, 'codeweb_context', { graph: GP, symbol: 'helper', full: false }),
   ]);
-  const ctx = JSON.parse(textOf(byId.get(2)));
-  assert.match(ctx.mode, /windows/, '"false" (string) is FALSE — it used to be treated as true');
-  assert.equal(byId.get(3).result.isError, true, 'a non-boolean string is an error');
-  assert.match(textOf(byId.get(3)), /full/, 'the error names the param');
-  assert.ok(!byId.get(4).result.isError, '"true" clamps to true like the numeric clamp accepts "5"');
+  for (const id of [2, 3, 4]) {
+    assert.equal(byId.get(id).result.isError, true, `a string boolean (id ${id}) is an error, not a clamp`);
+    assert.match(textOf(byId.get(id)), /full/, 'the error names the param');
+    assert.match(textOf(byId.get(id)), /boolean/, 'the error names the expected type');
+  }
+  const ctx = JSON.parse(textOf(byId.get(5)));
+  assert.match(ctx.mode, /windows/, 'a real false is FALSE');
 });
 
 test('API F4: reading_order scope without value is a correction, not a silent whole-repo answer', () => {

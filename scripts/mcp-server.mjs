@@ -35,7 +35,8 @@ import { bump, attachActivity, receiptPayload } from './lib/stats.mjs';
 import { sourceReader, editDistance, graphNotFound } from './lib/cli.mjs';
 import { BANDS, BODY_LINE_CAP } from './lib/shingles.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './lib/evidence-args.mjs';
-import { TOOL_SPECS, QUERY_TOOL_SPECS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
+import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
+import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce } from './lib/mcp-graphs.mjs'; // D2: graph serving state
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
@@ -135,11 +136,12 @@ function autoRefresh(absGraph) {
 }
 
 // ---- tool table ------------------------------------------------------------------------------
-// need: required args (validated). opt: optional args (schema only). budget: {arg, flag, value} —
+// need: required args. opt: optional args. Both are validated against the inputSchema built from
+// PROP below (MCP-02/MCP-18). budget: {arg, flag, value} —
 // when the caller passes neither that arg nor full:true, `flag value` is injected (default top-N).
 // D1: that INTERFACE data lives in lib/tool-specs.mjs — one declaration, both transports. What
 // stays here is BEHAVIOR per tool: argv(a) (CLI FLAGS only — every caller value rides as a flag
-// value), pos(a) (positionals after the graph; childArgv puts them behind `--`), valid(a), input(a)
+// value), pos(a) (positionals after the graph; childArgv puts them behind `--`), input(a)
 // (child stdin), queueFrom(a), and the human description — each entry is a function of its spec,
 // so budget numbers in the prose template from budget.value and can never drift from the
 // injected default. bin resolves from the spec's script name; kind tools default to query.mjs.
@@ -171,16 +173,13 @@ const TOOL_BEHAVIOR = {
   // meanings on one switch, so "all callers as windows" was unaskable. `bodies` owns the rendering
   // now; `full` is only the unabridged-list switch, like everywhere else.
   codeweb_context: (s) => ({
-    valid: (a) => (a.bodies != null && a.bodies !== 'windows' && a.bodies !== 'full') ? `argument bodies must be "windows" or "full" (got ${JSON.stringify(a.bodies)})` : null,
     pos: (a) => [a.symbol],
     argv: (a) => [...(a.bodies === 'full' ? ['--full-bodies'] : []), ...(a.window != null ? ['--window', String(a.window)] : [])],
     description: `Bounded edit window for a symbol in ONE call: its body, direct callers as CALL-SITE WINDOWS (±3 lines around each use — the lines that break if the contract changes), callees (location-only), and the impact set. Budgeted: ${s.budget.value} callers by default (full:true for the unabridged lists); bodies:"full" switches callers to whole caller bodies (large).` }),
   codeweb_refresh: () => ({
-    valid: (a) => a.snapshot && a.baseline ? 'choose baseline:true BEFORE editing or snapshot:true AFTER editing, not both' : null,
     argv: (a) => [...(a.snapshot ? ['--snapshot'] : []), ...(a.baseline ? ['--baseline'] : [])],
     description: 'Re-extract the graph from disk (meta.root) so mid-task queries reflect your edits, not a stale snapshot. Incremental; preserves domains, drops stale overlaps. snapshot:true first saves the current graph as graph.prev.json, so codeweb_diff {} can gate the edit against it. Use baseline:true BEFORE editing to refresh and save graph.baseline.json, protected from ordinary/automatic refreshes. Then codeweb_diff {before:"baseline", refresh:true} verifies the edit. baseline:true explicitly replaces any earlier baseline.' }),
   codeweb_find_similar: () => ({
-    valid: (a) => (a.signature || a.body) ? null : 'pass `signature` (a candidate signature) or `body` (a code snippet)',
     argv: (a) => a.body ? ['--stdin', ...(a.structural ? ['--structural'] : [])] : ['--signature', a.signature, ...(a.structural ? ['--structural'] : [])],
     input: (a) => a.body || undefined,
     description: `Before writing a function, rank mapped non-test function/method source candidates for comparison with a signature or body snippet (>=${BANDS.low * 100}% similarity; existing bodies limited to first ${BODY_LINE_CAP} lines, candidate uncapped). structural:true uses identifier-normalized shingles. Missing bodies and unmapped code may hide candidates; similarity does not establish equivalent behavior, novelty, or safe reuse. Inspect source and run relevant tests.` }),
@@ -216,25 +215,12 @@ const TOOL_BEHAVIOR = {
   // enumeration hardened against, FORMS F8, resurrected one transport over). The messages speak
   // MCP param names, never CLI flags (API F6).
   codeweb_reading_order: (s) => ({
-    valid: (a) => {
-      if (a.scope != null && !['domain', 'file', 'symbol'].includes(a.scope)) return `unknown scope kind ${JSON.stringify(a.scope)} — valid: domain | file | symbol`;
-      if (a.scope != null && a.value == null) return 'scope needs `value` (the domain name, file path, or symbol) — without it the answer would cover the whole repo';
-      if (a.value != null && a.scope == null) return '`value` needs `scope` (domain | file | symbol) to say what kind of value it is';
-      return null;
-    },
     argv: (a) => (a.scope && a.value ? ['--scope', a.scope, a.value] : []),
     description: `A foundations-first reading path (depended-upon leaves before orchestrators) to understand a codebase or one scope fast. scope: domain|file|symbol + value narrows it; budget bounds the list (default ${s.budget.value}).` }),
   codeweb_simulate: () => ({
-    valid: (a) => {
-      const modes = ['delete', 'merge', 'move'].filter((k) => a[k]);
-      if (modes.length !== 1) return 'pass exactly one of `delete` (symbol), `merge` (id1,id2,…), or `move` (symbol, with `to`: target file)';
-      if (a.move && !a.to) return '`move` needs `to` (the destination file)';
-      return null;
-    },
     argv: (a) => a.delete ? ['--delete', a.delete] : a.merge ? ['--merge', a.merge, ...(a.into ? ['--into', a.into] : [])] : ['--move', a.move, '--to', a.to],
     description: 'PRE-FLIGHT an edit without performing it: {newCycles, lostCallers, ok} for a hypothetical delete / merge / move. STRICTER than the CI gate (verdict.check: call-caller-preflight): flags ANY surviving symbol losing its last call-caller, exported or not, and cannot see duplication. Call BEFORE committing to a refactor plan — a doomed edit is discarded for the cost of one call.' }),
   codeweb_annotate: () => ({
-    valid: (a) => (a.suppress || a.list) ? null : 'pass `suppress` (a finding fingerprint, from codeweb_deadcode/overlap output) or list:true',
     argv: (a) => a.list ? ['--list'] : ['--suppress', a.suppress, ...(a.note ? ['--note', a.note] : [])],
     description: 'Record a FALSE-POSITIVE suppression for a finding (never touches source — writes .codeweb/annotations.json): after you verify a deadcode/duplication finding is wrong, suppress its fingerprint so it stops resurfacing; the finding count reports suppressed separately. list:true shows current suppressions.' }),
   codeweb_stats: () => ({ argv: () => [],
@@ -242,19 +228,21 @@ const TOOL_BEHAVIOR = {
   codeweb_map: () => ({
     description: 'Build (or rebuild) the codeweb graph for a repo: runs the deterministic pipeline (extract -> cluster -> overlap -> optimize -> report) into <target>/.codeweb. ~3s for a 3k-symbol repo. Call when a query reports "no graph found", or after large changes. Returns the graph path + stats; artifacts include report.html and graph.json.' }),
 };
-const TOOLS = TOOL_SPECS.map((s) => ({
-  ...s,
-  bin: s.bin ? scriptOf(s.bin) : undefined,
-  ...TOOL_BEHAVIOR[s.name](s),
-}));
+// MCP-18: a tool's cross-argument rules are enforced by the server but cannot ride in the
+// published schema (clients reject root combinators), so the description states them.
+const TOOLS = TOOL_SPECS.map((s) => {
+  const behavior = TOOL_BEHAVIOR[s.name](s);
+  return { ...s, bin: s.bin ? scriptOf(s.bin) : undefined, ...behavior,
+    description: s.argRulesText ? `${behavior.description} ${s.argRulesText}` : behavior.description };
+});
 
 const PROP = {
   captureEvidence: { type: 'boolean', const: true, description: 'Opt in to a task-owned evidence receipt from the isolated native regex snapshot profile; no bodies. Requires task.' },
   task: { type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$', description: 'Explicit owner ID for evidence capture, review or a historical page; never inferred from the last call.' },
   evidenceReceipt: { type: 'string', pattern: '^[a-f0-9]{64}$', description: 'Immutable local receipt ID returned by context capture.' },
   evidenceResult: { type: 'string', pattern: '^[a-f0-9]{64}$', description: 'Immutable reconciliation result ID; requires parent receipt and section.' },
-  evidenceSection: { type: 'string', description: 'Historical receipt page: callers/callees/impact/questions. Result page: added/removed/witnessChanged/questions.' },
-  evidenceOffset: { type: 'integer', minimum: 0, description: 'Historical evidence page offset; follow nextOffset, pages never imply current currency.' },
+  evidenceSection: { type: 'string', enum: EVIDENCE_SECTIONS, description: 'Historical receipt page: callers/callees/impact/questions. Result page: added/removed/witnessChanged/questions.' },
+  evidenceOffset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'Historical evidence page offset; follow nextOffset, pages never imply current currency.' },
   graph: { type: 'string', description: 'Path to graph.json. OPTIONAL — defaults to CODEWEB_WS or the nearest .codeweb/graph.json above cwd' },
   symbol: { type: 'string', description: 'A node id (file:label) or a bare label' },
   query: { type: 'string', description: 'Free-text concept ("retry backoff", "where is config parsed") — no symbol name needed' },
@@ -267,19 +255,19 @@ const PROP = {
   body: { type: 'string', description: 'A candidate code snippet (function body) to check for existing implementations' },
   structural: { type: 'boolean', description: 'Match identifier-normalized skeletons (catches renamed/Type-2 clones)' },
   calls: { type: 'string', description: 'Comma-separated ids/labels the new symbol will call (its intended callees)' },
-  changed: { type: 'string', description: 'Comma-separated changed files, each optionally file:start-end (whole file if no range)' },
+  changed: { type: 'string', pattern: '\\S', description: 'Comma-separated changed files, each optionally file:start-end (whole file if no range)' },
   rules: { type: 'string', description: 'Path to a codeweb.rules.json fitness-rules file. OPTIONAL — defaults to codeweb.rules.json beside the graph or in cwd' },
   merge: { type: 'string', description: 'Comma-separated symbol ids/labels to consolidate (merge)' },
   into: { type: 'string', description: 'The id/label to keep as the canonical survivor of the merge. OPTIONAL — omitted, the engine infers it' },
-  gate: { type: 'boolean', description: 'Fail (isError-style exit) on a structural regression vs `before`' },
-  limit: { type: 'number', description: 'Max items to return (each tool has a sensible default; full:true disables)' },
-  offset: { type: 'number', description: 'Skip N items (page through a budgeted list via more.nextOffset)' },
+  gate: { type: 'boolean', description: 'Gate mode: a failed gate returns verdict.ok:false (not isError). Fails on new body-confirmed duplication; with `before`, also on new cycles or lost call-callers' },
+  limit: { type: 'integer', minimum: 0, description: 'Max items to return (each tool has a sensible default; full:true disables)' },
+  offset: { type: 'integer', minimum: 0, description: 'Skip N items (page through a budgeted list via more.nextOffset)' },
   full: { type: 'boolean', description: 'Return the unabridged result (disables the default budget). Large on big repos.' },
-  window: { type: 'number', description: 'Context lines around each call site (default 3)' },
-  bodies: { type: 'string', description: 'Caller rendering: "windows" (call-site windows, default) or "full" (whole caller bodies — large)' },
-  scope: { type: 'string', description: 'Scope kind: domain | file | symbol' },
+  window: { type: 'integer', minimum: 0, description: 'Context lines around each call site (default 3)' },
+  bodies: { type: 'string', enum: ['windows', 'full'], description: 'Caller rendering: "windows" (call-site windows, default) or "full" (whole caller bodies — large)' },
+  scope: { type: 'string', enum: ['domain', 'file', 'symbol'], description: 'Scope kind: domain | file | symbol' },
   value: { type: 'string', description: 'The scope value (domain name, file path, or symbol)' },
-  budget: { type: 'number', description: 'Max steps/symbols to return' },
+  budget: { type: 'integer', minimum: 0, description: 'Max steps/symbols to return' },
   target: { type: 'string', description: 'Repo/subdir to map (default: the server cwd)' },
   out: { type: 'string', description: 'Output workspace (default: <target>/.codeweb)' },
   all: { type: 'boolean', description: 'Include non-product roles (tests/fixtures/bench/generated) in the ranking; default is product scope with a counted exclusion' },
@@ -290,10 +278,25 @@ const PROP = {
   note: { type: 'string', description: 'Why this finding is a false positive (stored with the suppression)' },
   list: { type: 'boolean', description: 'List current suppressions instead of adding one' },
 };
-const schema = (t) => ({
+// MCP-18: THE inputSchema — what tools/list publishes is what handleToolCall enforces per argument
+// (validateToolArgs reads this same object). Every string argument is non-empty and unknown keys
+// are refused. The root stays plain — type, properties, required, additionalProperties — because
+// the Anthropic API rejects tool schemas with root anyOf/oneOf/allOf and Claude Code drops such a
+// tool; cross-argument rules (tool-specs.mjs RULES) are enforced in validateToolArgs and stated in
+// the description instead.
+// Strings are capped: symbol/query/value and friends are matched in-process (regexes, edit
+// distance), so one huge value must not hold the server. body and signature go to a child on stdin
+// or argv and stay uncapped.
+const STRING_MAX = 8192;
+const UNCAPPED = new Set(['body', 'signature']);
+const propSchema = (k) => (PROP[k].type === 'string'
+  ? { type: 'string', minLength: 1, ...(UNCAPPED.has(k) ? {} : { maxLength: STRING_MAX }), ...PROP[k] }
+  : PROP[k]);
+const inputSchemaOf = (t) => ({
   type: 'object',
-  properties: Object.fromEntries([...t.need, ...(t.opt || [])].map((k) => [k, PROP[k]])),
+  properties: Object.fromEntries([...t.need, ...(t.opt || [])].map((k) => [k, propSchema(k)])),
   required: t.need,
+  additionalProperties: false,
 });
 
 // ---- codeweb_map -----------------------------------------------------------------------------
@@ -312,7 +315,16 @@ const asyncDone = () => { pendingAsync--; if (stdinClosed && pendingAsync <= 0) 
 // server wires its lifecycle in: begin() counts pending async work, end() drains toward the
 // stdin-close exit. queueKeyFor/WRITER_TOOLS ride the same module (queueKeyFor re-exported
 // below for the unit pins).
-const { enqueueChild, wsOf, inflight } = createWorkspaceQueue({ trace, begin: () => { pendingAsync++; }, end: asyncDone });
+const { enqueueChild: enqueueRaw, wsOf, inflight } = createWorkspaceQueue({ trace, begin: () => { pendingAsync++; }, end: asyncDone });
+// MCP-02: a reply shaper runs in a child's close handler, outside handleMessage's try/catch. A
+// throw there would be uncaught and end the server; answer -32603 for that request instead.
+const enqueueChild = (id, spec) => enqueueRaw(id, { ...spec, onSettle: (r) => {
+  try { spec.onSettle(r); }
+  catch (e) {
+    trace('internal-error', { id, message: String((e && e.message) || e) });
+    if (id !== null && id !== undefined) fail(id, -32603, `internal error: ${String((e && e.message) || e).split('\n')[0]}`);
+  }
+} });
 
 // ---- codeweb_map -----------------------------------------------------------------------------
 function handleMap(id, args, meta) {
@@ -508,57 +520,55 @@ const nearestArg = (key, valid) => {
   return best;
 };
 
-function handleToolCall(id, params) {
-  const name = params && params.name;
-  const args = (params && params.arguments) || {};
-  const tool = TOOLS.find((t) => t.name === name);
-  if (!tool) return fail(id, -32602, `unknown tool: ${name}`);
+// MCP-02/MCP-18: THE argument check, pure (no I/O), run before anything touches a value. Returns
+// the first problem as a message naming the argument, or null. Order picks the most useful
+// message: unknown keys (with the nearest valid one), then each argument against the published
+// inputSchema, then the evidence-mode contract shared with the CLI, then the tool's cross-argument
+// rules (tool-specs.mjs RULES — their single enforced source; the descriptions are the messages).
+function validateToolArgs(tool, rawArgs) {
+  if (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) return 'arguments must be an object';
+  const schema = inputSchemaOf(tool);
+  const args = withoutNullOptionals(tool, rawArgs);
   // API F4: the CLI's one flag loop dies loudly on unknown flags; this transport ACCEPTED AND
   // IGNORED unknown argument names — a typo'd optional param (offest, winow, ful) silently
   // yielded default behavior instead of the correction the CLI would print.
-  const known = [...tool.need, ...(tool.opt || [])];
-  const knownSet = new Set(known);
+  const known = Object.keys(schema.properties);
   for (const k of Object.keys(args)) {
-    if (knownSet.has(k)) continue;
-    const near = nearestArg(k, known);
-    return errResult(id, `unknown argument: ${k}${near ? ` — did you mean \`${near}\`?` : ''} (${name} accepts: ${known.join(', ') || 'no arguments'})`);
+    if (Object.hasOwn(schema.properties, k)) continue;
+    const near = k.length <= 64 ? nearestArg(k, known) : null; // edit distance is O(len): skip junk keys
+    const shown = k.length > 64 ? `${k.slice(0, 61)}...` : k;
+    return `unknown argument: ${shown}${near ? ` — did you mean \`${near}\`?` : ''} (${tool.name} accepts: ${known.join(', ') || 'no arguments'})`;
   }
-  // FORMS F2: three distinct verdicts — "missing" for a wrong TYPE invited the model to re-send
-  // the same wrong shape (the argument was there all along).
-  for (const k of tool.need) {
-    const v = args[k];
-    if (v === undefined || v === null) return errResult(id, `missing required argument: ${k}`);
-    if (typeof v !== 'string') return errResult(id, `argument ${k} must be a string (got ${typeof v})`);
-    if (v === '') return errResult(id, `argument ${k} must be non-empty`);
+  // FORMS F2/F3, API F4: missing vs wrong type vs empty stay distinct verdicts, and numbers and
+  // booleans are exact types (no "5" or "false" strings: a coerced "false" once meant TRUE).
+  const problem = argumentProblem(schema, args);
+  if (problem) return problem;
+  if (['codeweb_context', 'codeweb_review'].includes(tool.name) && hasEvidenceArguments(args)) {
+    const evidenceProblem = validateEvidenceArgs(tool.name, args);
+    if (evidenceProblem) return evidenceProblem;
   }
-  const evidenceMode = ['codeweb_context','codeweb_review'].includes(name) && hasEvidenceArguments(args);
-  if (evidenceMode) {
-    const problem = validateEvidenceArgs(name,args);
-    if(problem) return errResult(id,problem);
-    if(args.graph !== undefined && (typeof args.graph !== 'string' || !args.graph)) return errResult(id,'graph must be a non-empty string');
-  }
-  // FORMS F3: ONE clamp for every numeric param. Garbage ("abc" -> NaN) silently disabled the
-  // budget the tool exists to protect; a negative value minted empty pages with a nextOffset:0
-  // loop. Normalized in place so fast paths and spawn paths see the same real number.
-  for (const k of ['limit', 'offset', 'window', 'budget']) {
-    if (args[k] === undefined || args[k] === null) continue;
-    const n = Number(args[k]);
-    if (typeof args[k] === 'boolean' || String(args[k]).trim() === '' || !Number.isFinite(n) || n < 0) {
-      return errResult(id, `argument ${k} must be a non-negative number (got ${JSON.stringify(args[k])})`);
-    }
-    args[k] = n;
-  }
-  // API F4: ONE boolean clamp beside the numeric one. Booleans were unvalidated truthiness —
-  // `full: "false"` (string) meant TRUE, silently disabling the budget (and, pre-F5, flipping
-  // context to whole bodies). Accept true/false/"true"/"false" (normalized in place), reject the
-  // rest naming the param.
-  for (const k of known) {
-    if (PROP[k]?.type !== 'boolean' || args[k] === undefined || args[k] === null) continue;
-    if (args[k] === 'true') args[k] = true;
-    else if (args[k] === 'false') args[k] = false;
-    else if (typeof args[k] !== 'boolean') return errResult(id, `argument ${k} must be a boolean (true/false, got ${JSON.stringify(args[k])})`);
-  }
-  if (tool.valid) { const problem = tool.valid(args); if (problem) return errResult(id, problem); }
+  return crossArgumentProblem(tool.argRules || {}, args);
+}
+
+// Some MCP bridges send null for an omitted optional parameter. null on an OPTIONAL argument means
+// absent (dropped, so no `!= null` check downstream ever sees it); on a required one it stays
+// "missing required argument".
+function withoutNullOptionals(tool, args) {
+  const out = {};
+  for (const [k, v] of Object.entries(args)) if (!(v === null && !tool.need.includes(k))) out[k] = v;
+  return out;
+}
+
+function handleToolCall(id, params) {
+  const name = params && params.name;
+  const tool = TOOLS.find((t) => t.name === name);
+  if (!tool) return fail(id, -32602, `unknown tool: ${name}`);
+  let args = params.arguments == null ? {} : params.arguments; // absent/null: a no-argument call
+  if (typeof args !== 'object' || Array.isArray(args)) return fail(id, -32602, `arguments must be an object (got ${Array.isArray(args) ? 'array' : typeof args})`);
+  const problem = validateToolArgs(tool, args);
+  if (problem) return errResult(id, problem);
+  args = withoutNullOptionals(tool, args);
+  const evidenceMode = ['codeweb_context', 'codeweb_review'].includes(name) && hasEvidenceArguments(args);
   if (tool.map) return handleMap(id, args, params && params._meta);
   if (tool.name === 'codeweb_diff') return handleDiff(id, args, tool); // #33: in-process from cachedGraph, spawn fallback
 
@@ -773,10 +783,30 @@ function handle(line) {
   handleMessage(msg);
 }
 
+// MCP-02: no request can end the server. A throw anywhere in synchronous handling answers
+// JSON-RPC -32603 for that request (no stack in the reply) and the loop keeps serving; before,
+// one uncaught TypeError took all 28 tools away for the rest of the session.
 function handleMessage(msg) {
+  try { return routeMessage(msg); }
+  catch (e) {
+    const id = validId(msg) ? msg.id : null;
+    trace('internal-error', { id, message: String((e && e.message) || e) });
+    if (id !== null && id !== undefined) fail(id, -32603, `internal error: ${String((e && e.message) || e).split('\n')[0]}`);
+  }
+}
+
+// MCP-23: a JSON-RPC 2.0 id is a string, a number or null (absent = notification).
+const validId = (msg) => msg !== null && typeof msg === 'object' && (msg.id === undefined || msg.id === null || typeof msg.id === 'string' || typeof msg.id === 'number');
+
+function routeMessage(msg) {
   // #34 (T-34.2): non-object frames (number/string/bool/null, and a nested array via fan-out) are
   // Invalid Request, not a silent drop.
   if (msg === null || typeof msg !== 'object' || Array.isArray(msg)) return fail(null, -32600, 'Invalid Request');
+  // MCP-23: the request shape is checked before anything is served — jsonrpc "2.0", a string
+  // method, a string/number/null id. A bad id is answered with id null (it cannot be echoed).
+  if (!validId(msg)) return fail(null, -32600, 'Invalid Request: id must be a string, number or null');
+  if (msg.jsonrpc !== '2.0') return fail(msg.id ?? null, -32600, 'Invalid Request: jsonrpc must be "2.0"');
+  if (typeof msg.method !== 'string') return fail(msg.id ?? null, -32600, 'Invalid Request: method must be a string');
   const { id, method, params } = msg;
   // #34 (T-34.1): cancellation is an id-less notification — handle it BEFORE the id-less drop. Kill
   // the in-flight child (or mark a still-queued job so it never spawns) and SUPPRESS its reply; the
@@ -798,7 +828,7 @@ function handleMessage(msg) {
     });
   }
   if (method === 'ping') return reply(id, {});
-  if (method === 'tools/list') return reply(id, { tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: schema(t) })) });
+  if (method === 'tools/list') return reply(id, { tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: inputSchemaOf(t) })) });
   if (method === 'tools/call') return handleToolCall(id, params);
   return fail(id, -32601, `method not found: ${method}`);
 }
@@ -816,4 +846,4 @@ if (isMain) {
 }
 
 // Exported for unit tests (the server side-effects are gated behind isMain above).
-export { queueKeyFor, TOOLS, childArgv };
+export { queueKeyFor, TOOLS, childArgv, inputSchemaOf, validateToolArgs, handleMessage };

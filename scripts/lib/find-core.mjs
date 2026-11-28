@@ -22,9 +22,12 @@ export const stemToken = (w) => {
 };
 
 /** Split an identifier/path segment on camelCase, snake_case, kebab-case, dots, digits. */
+// The acronym rule (HTTPServer -> HTTP Server) is a lookahead: the old /([A-Z]+)([A-Z][a-z])/g
+// backtracked quadratically on long uppercase runs, so a 200k-char MCP query held the server for
+// ~37 s. Same output (tests/find-split-ident.test.mjs pins it), linear time.
 export const splitIdent = (s) => String(s)
   .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-  .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+  .replace(/([A-Z])(?=[A-Z][a-z])/g, '$1 ')
   .toLowerCase()
   .split(/[^a-z0-9]+/)
   .filter(Boolean);
