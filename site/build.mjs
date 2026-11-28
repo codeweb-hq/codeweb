@@ -44,7 +44,15 @@ for (const phase of product.toolPhases) {
 // main before npm has it (0.16.1 never reached npm, and the start page pinned it anyway). The
 // release job moves this stamp only after `npm view` confirms the publish.
 const VERSION = readPublishedVersion(ROOT);
-const YEAR = String(new Date().getFullYear());
+// OPS-21: the footer year is the newest RELEASED changelog date, never the build clock. A
+// clock-derived year made every fresh build differ from the committed docs/ on 1 January, so
+// ci.yml's "Committed site is fresh" went red on every PR until someone rebuilt by hand.
+const YEAR = (() => {
+  const md = join(ROOT, 'CHANGELOG.md');
+  const m = existsSync(md) && read(md).match(/^## \[\d[^\]]*\] - (\d{4})-\d{2}-\d{2}/m);
+  if (!m) throw new Error('build: CHANGELOG.md has no dated release heading to take the footer year from');
+  return m[1];
+})();
 const BASE = product.pagesBase.replace(/\/?$/, '/');
 // #3 (IMPROVEMENTS.md): the tool/language counts in site prose derive from the same sources the
 // consistency gate audits — {{toolCount}}/{{langCount}} in content, ${TOOLS}/${LANGS} here —
@@ -212,13 +220,17 @@ function renderChangelogBody() {
 }
 
 // minimal, deterministic Keep-a-Changelog -> HTML (no markdown dependency).
-// Skips the document title + preamble (the page has its own intro) and the
-// link-reference definitions at the foot of the file.
+// Skips the document title + preamble (the page has its own intro), the [Unreleased] section and
+// the link-reference definitions at the foot of the file. OPS-21: rendering [Unreleased] meant
+// every PR that added a changelog line also had to rebuild docs/, and each one that forgot went
+// red on "Committed site is fresh". The site documents released versions; release.mjs rolls
+// [Unreleased] into a dated section and rebuilds the site in the same step.
 function changelogToHtml(md) {
   const lines = md.split(/\r?\n/);
   const out = [];
   let inList = false;
   let started = false; // begin only at the first version heading
+  let skipping = false; // inside [Unreleased]
   const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
   const inline = (s) => esc(s)
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" rel="noopener">$1</a>')
@@ -228,8 +240,9 @@ function changelogToHtml(md) {
     // literal "{{" in an entry would read as an unfilled token and fail the build (it did once).
     .replace(/\{\{/g, '&#123;&#123;');
   for (const ln of lines) {
-    if (/^##\s+/.test(ln)) { started = true; closeList(); out.push(`<h2 class="cl-ver">${inline(ln.replace(/^##\s+/, ''))}</h2>`); continue; }
-    if (!started) continue;
+    if (/^##\s+\[Unreleased\]/i.test(ln)) { started = true; skipping = true; closeList(); continue; }
+    if (/^##\s+/.test(ln)) { started = true; skipping = false; closeList(); out.push(`<h2 class="cl-ver">${inline(ln.replace(/^##\s+/, ''))}</h2>`); continue; }
+    if (!started || skipping) continue;
     if (/^\[[^\]]+\]:\s+\S+/.test(ln)) continue; // link-reference definition
     if (/^###\s+/.test(ln)) { closeList(); out.push(`<h3 class="cl-grp">${inline(ln.replace(/^###\s+/, ''))}</h3>`); }
     else if (/^\s*[-*]\s+/.test(ln)) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${inline(ln.replace(/^\s*[-*]\s+/, ''))}</li>`); }

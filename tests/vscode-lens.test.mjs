@@ -6,7 +6,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { performance } from 'node:perf_hooks';
 import { PLUGIN_ROOT } from './helpers.mjs';
 import lensCore from '../editor/vscode-codeweb/lens-core.js';
 
@@ -71,71 +70,61 @@ test('lens-core: blastOf uses the pointer-index walk, not shift()/spread-merge (
   assert.ok(/for \(let i = 0; i < queue\.length; i\+\+\)/.test(blast), 'blastOf uses the index-pointer queue');
 });
 
-// finding #38 budget: the full-file lens pass must scale ~linearly — not the super-linear blow-up
-// the shift() walk risked. Factor-based (CI noise on ubuntu 8 / windows 11 can't flap it), via
-// SCALE DOUBLING: the pass at 2N over the pass at N. Linear ⇒ ≈2×; a quadratic regression ⇒ ≈4×.
-// (Doubling is used instead of pass÷index-build because the build is a few ms — too small and
-// GC/JIT-jittery to be a stable divisor; the doubling ratio cancels machine speed and is intrinsic
-// to the algorithm.) Bounded-depth segments keep per-symbol blast bounded so linear is the target.
-//
-// The estimator is BEST-of-N, not median-of-N. Preemption on a shared runner can only ever ADD
-// time to a sample, so the fastest observed pass is the closest estimate of the algorithm's real
-// cost and the noise is one-sided. A median still carries that noise whenever half the samples are
-// disturbed, which is how a genuinely linear pass measured 3.40× on ubuntu (43.8ms vs 12.9ms) and
-// reddened ci.yml while check.yml stayed green. Simulated over 200 trials with a third of samples
-// stalled 3×, best-of-9 never exceeded the 3.3× budget on a linear pass and exceeded it on every
-// quadratic one — a median-of-9 falsely failed 37/200 linear trials. The budget itself is
-// UNCHANGED: this fixes the estimator, it does not widen the promise.
-test('lens-core: full-file pass scales ~linearly (2N pass ≈ 2× the N pass) (#38)', () => {
-  const SEG = 16;
-  const mk = (N) => {
-    const nodes = [], edges = [];
-    for (let i = 0; i < N; i++) {
-      nodes.push({ id: 'f' + i, label: 'f' + i, kind: 'function', file: 'big.js', line: i + 1 });
-      if (i % SEG !== 0) edges.push({ from: 'f' + i, to: 'f' + (i - 1), kind: 'call' });
-    }
-    return { meta: { root: '/r' }, nodes, edges };
-  };
-  const gN = mk(15000), g2N = mk(30000);
-  const passMs = (g) => { const ix = buildLensIndex(g); const t = performance.now(); const L = lensesForFile(ix, 'big.js'); return [performance.now() - t, L.length]; };
-  for (let w = 0; w < 3; w++) { passMs(gN); passMs(g2N); } // JIT warmup
-  const pN = [], p2 = [];
-  for (let r = 0; r < 9; r++) {
-    const [a, la] = passMs(gN); pN.push(a); assert.equal(la, 15000, 'N pass lenses every symbol');
-    const [b, lb] = passMs(g2N); p2.push(b); assert.equal(lb, 30000, '2N pass lenses every symbol');
+// finding #38 budget, counted instead of timed (QA-07). The full-file lens pass must do work in
+// proportion to the symbols it lenses. This used to be a best-of-9 wall-clock ratio (2N pass over
+// N pass <= 3.3x); it flaked under load, failed main CI on windows (run 41212609298) and flaked on
+// Node 26 even unloaded. Here every lookup and every set element the pass touches in the lens
+// index is counted, so the ratio is exact and load cannot move it. The queue.shift() and
+// spread-merge regressions do not change these counts; the shape test above pins those.
+function countingIndex(index) {
+  const ops = { n: 0 };
+  class CountingSet extends Set {
+    [Symbol.iterator]() { const it = super[Symbol.iterator](); return { next: () => { ops.n++; return it.next(); }, [Symbol.iterator]() { return this; } }; }
   }
-  const best = (xs) => Math.min(...xs);
-  const ratio = best(p2) / best(pN);
-  // measured ≈2.0–2.3× locally; ≤3.3 clears linear+noise while still failing a ~4× quadratic pass.
-  assert.ok(ratio <= 3.3, `2N pass ${best(p2).toFixed(1)}ms was ${ratio.toFixed(2)}× the ${best(pN).toFixed(1)}ms N pass (linear budget 3.3×; quadratic would be ~4×)`);
+  class CountingMap extends Map {
+    get(k) { ops.n++; return super.get(k); }
+    has(k) { ops.n++; return super.has(k); }
+  }
+  const wrap = (m) => new CountingMap([...m].map(([k, v]) => [k, new CountingSet(v)]));
+  return { ix: { ...index, callIn: wrap(index.callIn), inheritIn: wrap(index.inheritIn), blastMemo: new Map() }, ops };
+}
+// Bounded-depth call chains (16 symbols per chain), so per-symbol blast is bounded and linear
+// total work is the target. N is a multiple of 16, so a linear pass does exactly 2x the work at 2N.
+const segmentedGraph = (N, SEG = 16) => {
+  const nodes = [], edges = [];
+  for (let i = 0; i < N; i++) {
+    nodes.push({ id: 'f' + i, label: 'f' + i, kind: 'function', file: 'big.js', line: i + 1 });
+    if (i % SEG !== 0) edges.push({ from: 'f' + i, to: 'f' + (i - 1), kind: 'call' });
+  }
+  return { meta: { root: '/r' }, nodes, edges };
+};
+
+test('lens-core: full-file pass work scales linearly (2N pass touches exactly 2x the index entries of the N pass) (#38)', () => {
+  const opsOf = (N) => {
+    const { ix, ops } = countingIndex(buildLensIndex(segmentedGraph(N)));
+    const lenses = lensesForFile(ix, 'big.js');
+    assert.equal(lenses.length, N, 'the pass lenses every symbol');
+    return ops.n;
+  };
+  // Small N on purpose: the test is synchronous, so a quadratic regression must FAIL here in
+  // seconds rather than hang the per-edit hook for minutes (T9.1 verifier).
+  const n = opsOf(1024), n2 = opsOf(2048);
+  assert.ok(n > 1024, `the counter sees the pass (${n} operations)`);
+  assert.equal(n2, 2 * n, `2N pass did ${n2} operations, ${(n2 / n).toFixed(3)}x the ${n} of the N pass (linear is exactly 2x)`);
 });
 
-// The de-flake above is only sound if the budget still CATCHES the regression it exists for. A
-// timing test that cannot fail is worse than no test: it reports green forever. This runs the same
-// best-of-9 estimator over a deliberately quadratic pass built from the same lens index, and
-// asserts it breaches 3.3× — so the estimator change cannot quietly turn finding #38's gate off.
-test('lens-core: the linear-scaling estimator still fails a quadratic pass (#38 able-to-fail)', () => {
-  const mkNodes = (N) => {
-    const nodes = [];
-    for (let i = 0; i < N; i++) nodes.push({ id: 'f' + i, label: 'f' + i, kind: 'function', file: 'big.js', line: i + 1 });
-    return { meta: { root: '/r' }, nodes, edges: [] };
+// The counter must be able to see super-linear work, or the test above could never fail. A
+// deliberately quadratic pass over the same counted index (every symbol looks up every symbol)
+// must come out near 4x.
+test('lens-core: the operation counter sees a quadratic pass (#38 able-to-fail)', () => {
+  const opsOf = (N) => {
+    const { ix, ops } = countingIndex(buildLensIndex(segmentedGraph(N)));
+    const syms = ix.byFile.get('big.js');
+    for (const a of syms) for (const b of syms) ix.callIn.has(b.id + a.id);
+    return ops.n;
   };
-  // A quadratic stand-in for a regressed pass: every symbol scans every symbol once.
-  const quadraticPassMs = (g) => {
-    const ix = buildLensIndex(g);
-    const ids = ix.byFile ? Object.keys(g.nodes) : g.nodes.map((n) => n.id);
-    const t = performance.now();
-    let acc = 0;
-    for (let i = 0; i < ids.length; i++) for (let j = 0; j < ids.length; j++) acc += (i ^ j) & 1;
-    return [performance.now() - t, acc];
-  };
-  const gN = mkNodes(3000), g2N = mkNodes(6000);
-  for (let w = 0; w < 2; w++) { quadraticPassMs(gN); quadraticPassMs(g2N); }
-  const pN = [], p2 = [];
-  for (let r = 0; r < 9; r++) { pN.push(quadraticPassMs(gN)[0]); p2.push(quadraticPassMs(g2N)[0]); }
-  const best = (xs) => Math.min(...xs);
-  const ratio = best(p2) / best(pN);
-  assert.ok(ratio > 3.3, `a quadratic pass must breach the 3.3x budget, but measured ${ratio.toFixed(2)}x — the gate can no longer fail`);
+  const ratio = opsOf(1600) / opsOf(800);
+  assert.ok(ratio > 3.3, `a quadratic pass must count about 4x at 2N, but counted ${ratio.toFixed(2)}x`);
 });
 
 // finding #38: blastMemo persists across refreshes. buildLensIndex(graph, prevIndex) carries the

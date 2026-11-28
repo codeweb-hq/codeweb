@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { runNode, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT } from './helpers.mjs';
 import { auditClaims, sourceExists } from '../scripts/lib/claims-check.mjs';
 
@@ -66,26 +67,50 @@ test('B2: a lowered budget fails the gate by name; real budgets pass', () => {
 });
 
 // The measurability predicate is what stands between a toy fixture and the repo-scale stage
-// budgets. It went wrong by measuring the WRONG QUANTITY: a raw-ms floor on the baseline's wall
-// time reads a slow machine as a big target, because a bare node spawn on a shared windows runner
-// costs about as much as the floor itself. ci.yml's windows leg then gated a 3-symbol graph on
-// budgets set from a 1,573-symbol self-map and reported jitter as a broken promise.
+// budgets. It went wrong twice by measuring a WALL-CLOCK quantity: first a raw-ms floor on the
+// baseline's wall time, then the same floor on wall time minus a spawn median. Either way one slow
+// moment during the single baseline sample (a preempted process on a loaded machine) turned a
+// 3-symbol fixture "measurable", the repo-scale factor budgets were applied to it, and a slow
+// advisor sample then failed the gate (QA-07, CLI-32: `advisor breakCycles: 0.63x > 0.45x` on a
+// clean checkout). The predicate is now a deterministic size (symbols), so no amount of load can
+// flip it. This test makes the load deterministic: a preload stalls the regex baseline and
+// break-cycles by 700 ms each, which is exactly the slow moment that used to flip the predicate.
+function stallPreload(dir) {
+  const file = join(dir, 'stall.mjs');
+  writeFileSync(file, [
+    "const a = process.argv.join(' ');",
+    "if (a.includes('.regex-base.json') || a.includes('break-cycles.mjs')) {",
+    "  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);",
+    '}',
+  ].join('\n') + '\n');
+  return { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --import=${pathToFileURL(file).href}`.trim() };
+}
+
 test('B2b: a toy fixture is unmeasurable however slow the machine is (the stage budgets stay off)', () => {
   const dir = tmpDir('codeweb-benchall-');
   try {
     writeTree(dir, FIXTURE);
-    const { r, out } = runAll(dir);
+    const out = join(dir, 'benchmarks.json');
+    const args = ['--target', join(dir, 'src'), '--ws', join(dir, 'ws'), '--corpus', join(dir, 'no-such-corpus'), '--out', out];
+    const env = stallPreload(dir);
+    const r = runNode(ALL, args, { env });
     assert.equal(r.status, 0, r.stderr);
-    const p = readJSON(out).pipeline;
-    assert.ok(p.spawnFloorMs > 0, 'the run measures this machine\'s own process-startup cost');
-    assert.equal(p.baselineWorkMs, Math.max(0, p.regexExtractBaselineMs - p.spawnFloorMs),
-      'work = baseline wall time minus spawn cost');
+    const b = readJSON(out);
+    const p = b.pipeline;
+    assert.ok(p.regexExtractBaselineMs >= 700, `the stall really hit the baseline sample (${p.regexExtractBaselineMs}ms)`);
     // Two files and three symbols: no machine, however slow, makes this a measurable target.
     assert.equal(p.warmFactorVsRegexBaseline, null, 'the warm factor is skipped on a toy fixture');
     for (const [stage, factor] of Object.entries(p.stageFactorsVsRegexBaseline)) {
       assert.equal(factor, null, `stage ${stage} must not carry a factor on an unmeasurable target`);
     }
-    assert.match(p.warmFactorNote, /spawn|work/, 'the skip states which quantity fell below the floor');
+    for (const [name, a] of Object.entries(b.advisors)) {
+      assert.equal(a.factorVsRegexBaseline, null, `advisor ${name} must not carry a factor on an unmeasurable target`);
+    }
+    assert.equal(b.cyclic.breakCyclesFactorVsRegexBaseline, null, 'nor the cyclic break-cycles factor');
+    assert.match(p.warmFactorNote, /symbols/, 'the skip states which quantity fell below the floor');
+    // ...so the real budgets hold on a toy fixture under any load (the B2/B5 flake).
+    const checked = runNode(ALL, [...args, '--check'], { env });
+    assert.equal(checked.status, 0, `real budgets hold under a stalled sample (${checked.stderr})`);
   } finally { cleanup(dir); }
 });
 

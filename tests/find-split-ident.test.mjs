@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { splitIdent } from '../scripts/lib/find-core.mjs';
 import { SCRIPTS } from './helpers.mjs';
 
@@ -46,10 +48,19 @@ test('splitIdent: identical to the old split on random strings (property test)',
   }
 });
 
-test('splitIdent: linear on long uppercase runs (200k chars in well under a second)', () => {
-  for (const s of ['A'.repeat(200_000), 'AB'.repeat(100_000) + 'c', ('ABC'.repeat(1000) + 'd').repeat(60)]) {
-    const t0 = Date.now();
-    splitIdent(s);
-    assert.ok(Date.now() - t0 < 500, `${s.length} chars took ${Date.now() - t0} ms`);
-  }
+// QA-07: no wall-clock budget, and no in-process run either: node:test cannot interrupt a
+// synchronous test, so a quadratic regression run in-process would hang the suite instead of
+// failing. The 2M-char inputs run in a child that is killed after 20 s. The linear split takes
+// about 10 ms there; the old quadratic regex took 610 ms at 40k chars and about 25 minutes at 2M,
+// so a kill means the regression is back. This is a hang guard with a huge margin, not a budget.
+test('splitIdent: linear on long uppercase runs (2M chars finish in a child killed at 20 s)', () => {
+  const child = [
+    `import { splitIdent } from ${JSON.stringify(pathToFileURL(join(SCRIPTS, 'lib', 'find-core.mjs')).href)};`,
+    "for (const s of ['A'.repeat(2_000_000), 'AB'.repeat(1_000_000) + 'c', ('ABC'.repeat(1000) + 'd').repeat(600)]) {",
+    "  if (!Array.isArray(splitIdent(s))) process.exit(3);",
+    '}',
+  ].join('\n');
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8', timeout: 20_000 });
+  assert.notEqual(r.signal, 'SIGTERM', 'splitIdent did not finish 2M chars within 20 s: the quadratic acronym regex is back');
+  assert.equal(r.status, 0, r.stderr);
 });

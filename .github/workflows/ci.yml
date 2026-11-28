@@ -230,7 +230,8 @@ jobs:
         run: node site/build.mjs
       # Round 2 finding #5: the committed docs/ (GitHub Pages) must equal a fresh build — the
       # shipped changelog page was stale at HEAD for a whole finding. The second clause catches
-      # untracked NEW outputs. Known annual rot: the footer year comes from build time, so a
-      # January rebuild-and-commit is expected.
+      # untracked NEW outputs. OPS-21: the build reads no clock (the footer year is the newest
+      # released CHANGELOG date) and skips [Unreleased], so neither 1 January nor a changelog-only
+      # PR makes this step red; only a real site-input change without a rebuild does.
       - name: Committed site is fresh
         run: git diff --exit-code -- docs && test -z "$(git status --porcelain -- docs)"

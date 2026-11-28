@@ -62,7 +62,7 @@ test('errors never echo attacker-controlled messages or oversized context', () =
  assert.ok(size(out)<=8192);assert.ok(!JSON.stringify(out).includes('secret'));assert.ok(!JSON.stringify(out).includes('../'));
 });
 
-import { putRecord, readRecord, RECORD_LIMIT, STORE_LIMIT } from '../scripts/lib/evidence-store.mjs';
+import { putRecord, readRecord, RECORD_LIMIT, STORE_LIMIT, LOCK_WAIT_MS } from '../scripts/lib/evidence-store.mjs';
 import { createReceipt, reconcileReceipt, hash, canonicalJSON } from '../scripts/lib/evidence-core.mjs';
 
 async function fixture(t) {
@@ -118,13 +118,28 @@ test('symlink record and every evidence-directory component are rejected', async
   assert.equal(await fs.readFile(outside,'utf8'),canonicalJSON(f.record));
 });
 
-test('a held lock fails in a bounded interval and is not automatically removed', async t => {
+// QA-07: "bounded" is proven by the rejection arriving at all; the old <1600 ms wall assertion
+// flaked under load. A writer that waited forever would hit the generous test timeout instead.
+test('a held lock fails in a bounded interval and is not automatically removed', { timeout: 60000 }, async t => {
   const f=await fixture(t);await fs.mkdir(join(f.base,'receipts'),{recursive:true});
-  await fs.writeFile(join(f.base,'.lock'),'owner');const start=performance.now();
+  await fs.writeFile(join(f.base,'.lock'),'owner');
   await assert.rejects(putRecord(f.graphPath,'receipts',f.record),e=>e.code==='store-busy');
-  assert.ok(performance.now()-start<1600);
   assert.equal(await fs.readFile(join(f.base,'.lock'),'utf8'),'owner');
   assert.deepEqual(await fs.readdir(join(f.base,'receipts')),[]);
+});
+
+// The interval itself, without a wall clock: an injected clock advances only when the writer
+// sleeps, so the waited time is exact and load cannot move it. The writer must give up at
+// LOCK_WAIT_MS (at most 2 s), never later, and must not spin forever.
+test('a held lock is given up at exactly LOCK_WAIT_MS of injected time, at most 2 s', async t => {
+  const f=await fixture(t);await fs.mkdir(join(f.base,'receipts'),{recursive:true});
+  await fs.writeFile(join(f.base,'.lock'),'owner');
+  let waited=0,sleeps=0;
+  const lockClock={now:()=>waited,sleep:async ms=>{if(++sleeps>10000)throw new Error('the lock wait never gave up');waited+=ms;}};
+  await assert.rejects(putRecord(f.graphPath,'receipts',f.record,{lockClock}),e=>e.code==='store-busy');
+  assert.ok(LOCK_WAIT_MS>0&&LOCK_WAIT_MS<=2000,`the lock deadline is bounded (${LOCK_WAIT_MS} ms)`);
+  assert.equal(waited,LOCK_WAIT_MS,'the writer waited exactly the lock deadline before giving up');
+  assert.equal(await fs.readFile(join(f.base,'.lock'),'utf8'),'owner');
 });
 
 test('corrupt regular JSON counts toward store cap, identical records reuse at cap', async t => {
