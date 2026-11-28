@@ -15,12 +15,11 @@
 
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import * as nativeFs from 'node:fs';
-import { execFileSync } from 'node:child_process';
 import { relative, resolve, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url'; // finding #40 (T-40.3): main-guard idiom (the hooks' verbatim compare)
-import { isTestFile, roleOf, compileRoleOverrides } from './lib/graph-ops.mjs'; // F4/v7: test predicate + code-role (shared, one truth)
+import { isTestFile } from './lib/graph-ops.mjs'; // F4/v7: test predicate (shared, one truth)
 import { atomicWrite, parseArgs, sameFile } from './lib/cli.mjs'; // finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
-import { SRC_RE, EXTRACTION_SKIP } from './lib/common.mjs'; // discovery scope shared with hooks
+import { SRC_RE } from './lib/common.mjs'; // discovery scope shared with hooks
 import { scanSymbols, bodyEnd, parseSignature, DYNAMIC_RE } from './lib/lang-rules.mjs'; // finding 25: pure per-language rules
 import { langOf, langOfPath, isJsTs as isJsTsPath } from './lib/languages.mjs'; // ENG-26: the one extension -> language table
 import { createImportResolver, defaultExportOf, importCandidates } from './lib/import-resolve.mjs'; // finding 25: cross-file name binding, one place; finding #11: shared specifier-candidate list
@@ -31,11 +30,13 @@ import { scanStaticUsages } from './lib/static-usages.mjs';
 import { createOwnerStack } from './lib/enclosing.mjs'; // finding #21: live open-class stack (property-pinned identical to the linear scan)
 import { createEdgeDeriver, idFile, markPublicApi, resolveTypedIntents } from './lib/edge-derive.mjs'; // finding #40: per-file derivation factory + pub-API walk + typed-intent resolution; idFile (id->file split) is its one truth, imported back
 import { sha1 } from './lib/hash.mjs'; // one truth — codeweb's own gate flagged the duplicate on this branch
-import { loadTsEngine, loadLangEngine, probeAst } from './lib/ts-engine.mjs'; // optional tree-sitter tiers (JS/TS + Java/C# dispatch)
+import { ExtractError, toolExists, loadRoleFor, listFiles, createPkgOf } from './lib/extract-discover.mjs'; // ENG-26 stage: discover
+import { createCtags, createAstTier } from './lib/extract-engines.mjs'; // ENG-26: optional ctags + tree-sitter accelerators
+import { openScanCache, decodeEntryEdges, writeScanCache } from './lib/extract-cache.mjs'; // ENG-26: scan cache load/intern/write
 
 // Shared discovery vocabulary; evidence snapshots select the fallback walk explicitly.
 export { EXTRACTION_SKIP } from './lib/common.mjs';
-export const EXTRACTION_MANIFESTS = Object.freeze(['package.json', 'Cargo.toml', 'go.mod', 'pyproject.toml', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'Gemfile', 'composer.json', 'Package.swift']);
+export { EXTRACTION_MANIFESTS } from './lib/extract-discover.mjs';
 
 // F0: bump when scanSymbols/ctagsSymbols OUTPUT or the cache format changes — invalidates stale caches.
 // v2: nodes carry complexity/maxDepth (F4) + the cache holds per-file edge lists + a symbol signature (F9).
@@ -87,16 +88,6 @@ const USAGE = 'usage: extract-symbols.mjs <path> [--out f.json] [--target label]
 // main() + the guard at EOF; runExtract(opts) is a pure engine call whose IMPORT is side-effect-free
 // (the precondition for #18b's in-process hook and the deep fix for #6's spawn-bound trials).
 // Guard-path exits become ExtractError throws with byte-identical message text — main() prints+exits.
-class ExtractError extends Error {
-  constructor(code, message) { super(message); this.name = 'ExtractError'; this.code = code; }
-}
-// WASM parser engines are stateless and expensive to init — memoized PROCESS-WIDE (not per
-// runExtract call), so the in-process hook (#18b) and #6's concurrent IE trials pay the ~1.4s init
-// at most once. Memoize the load PROMISE, not the resolved value, so two concurrent first-calls
-// single-flight it; a null resolution = load-failed, kept (per-process "once failed, stays null",
-// mirroring the old module-global memo).
-let _tsEnginePromise;               // undefined = not attempted; Promise<engine|null>
-const _langEnginePromises = {};     // langKey -> Promise<engine|null>
 
 export async function runExtract(opts = {}) {
   // An input adapter is private immutable analysis, never a cache/output transport.
@@ -117,96 +108,11 @@ export async function runExtract(opts = {}) {
   if (!opts.path) throw new ExtractError(2, USAGE);
   const root = resolve(opts.path);
 
-// Spec E: role overrides from the TARGET's own codeweb.rules.json (`roles: [{glob, role}]`) —
-// applied after path heuristics, first match wins, invalid config is a hard exit 2 (never a
-// silent skip). Absent file / absent section -> byte-identical behavior to before.
-let roleOverride = () => null;
-{
-  const rulesPath = join(root, 'codeweb.rules.json');
-  if (existsSync(rulesPath)) {
-    // FORMS F6: the envelope gets the same care as the values — the parse error names the FILE
-    // (it used to surface as a bare "Unexpected end of JSON input"), and a misspelled top-level
-    // key warns instead of silently un-applying every role override.
-    let doc;
-    try { doc = JSON.parse(readFileSync(rulesPath, 'utf8')); }
-    catch (e) { throw new ExtractError(2, `[extract] invalid JSON in ${rulesPath}: ${e.message}`); }
-    for (const k of Object.keys(doc)) {
-      if (k !== 'roles' && k !== 'rules') console.error(`[extract] warning: unknown top-level key "${k}" in ${rulesPath} (valid: roles, rules) — ignored`);
-    }
-    try { roleOverride = compileRoleOverrides(doc.roles); }
-    catch (e) { throw new ExtractError(2, `[extract] invalid roles in ${rulesPath}: ${e.message}`); }
-  }
-}
-const roleFor = (rel) => roleOverride(rel) || roleOf(rel);
+const roleFor = loadRoleFor(root, { readFileSync, existsSync }); // Spec E: the target's codeweb.rules.json role overrides
 if (!existsSync(root)) throw new ExtractError(1, `[extract] not found: ${root}`);
 
-const SRC = SRC_RE; // finding 25: the extractor and the hooks share ONE source-extension list
-const SKIP = EXTRACTION_SKIP;
-
-// Optional accelerators may reject our flags (Apple ctags is not Universal
-// Ctags). Capture their diagnostics while falling back; extractor failures still
-// throw ExtractError and are reported by the CLI or mapped advisory hook.
-function tryExec(cmd, args) { try { return execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] }); } catch { return null; } }
-function toolExists(cmd) { return tryExec(cmd, ['--version']) != null; }
-
-// ---- enumerate source files ----
-// JSON config tier: .json files are enumerated from the SAME walk but kept OUT of the scanned
-// source list — they are never read or parsed. Their rel paths join relSet (so JS/TS imports of
-// `./config.json` resolve) and fileSig (so a json add/delete invalidates cached binds); a node
-// exists only for a json file something actually imports (created on demand with the barrels).
-const JSON_RE = /\.json$/;
-function listFiles() {
-  const viaRg = input ? null : tryExec('rg', ['--files', root]);
-  let files;
-  if (viaRg != null) {
-    files = viaRg.split(/\r?\n/).filter(Boolean);
-  } else {
-    files = [];
-    const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (SKIP.test(input ? relative(root, p) : p)) continue; if (e.isDirectory()) walk(p); else files.push(p); } };
-    // rg accepts a file root; preserve that behavior when discovery falls back.
-    if (statSync(root).isFile()) files.push(root);
-    else walk(root);
-  }
-  // Canonicalize enumeration order: `rg --files` (parallel walk) and readdir can return files in a
-  // nondeterministic order, which leaks into node-array order AND cluster3's domain-assignment
-  // tie-breaks — making the pipeline non-reproducible. Sorting pins a stable order without changing
-  // the file set. (Surfaced + verified by the determinism study, H1.)
-  const kept = files.filter((f) => !SKIP.test(input ? relative(root, f) : f));
-  return { src: kept.filter((f) => SRC.test(f)).sort(), json: kept.filter((f) => JSON_RE.test(f)).sort() };
-}
-
 const rel = (f) => relative(root, f).replace(/\\/g, '/');
-
-// ---- package boundaries (workspace scoping) -------------------------------------------------
-// The nearest manifest dir above a file ('' = target root). Bare-name call resolution never crosses
-// a package boundary: in a monorepo, cross-package calls go through imports (which resolve
-// precisely); a cross-package NAME COLLISION is exactly how `create-vite` template files ended up
-// "calling" vite's normalizePath. Single-package repos (or trees with no manifests) all map to ''
-// — behavior there is unchanged.
-const MANIFESTS = EXTRACTION_MANIFESTS;
-const manifestMemo = new Map(); // dir -> boolean
-const hasManifest = (dir) => {
-  if (!manifestMemo.has(dir)) {
-    let found = MANIFESTS.some((m) => existsSync(join(root, dir, m)));
-    // C# projects name their manifest <Project>.csproj — a fixed-name check can't see it
-    if (!found) { try { found = readdirSync(join(root, dir)).some((f) => f.endsWith('.csproj') || f.endsWith('.sln')); } catch { /* unreadable dir */ } }
-    manifestMemo.set(dir, found);
-  }
-  return manifestMemo.get(dir);
-};
-const pkgMemo = new Map(); // file's dir -> package dir
-function pkgOf(relFile) {
-  const dir0 = relFile.includes('/') ? relFile.slice(0, relFile.lastIndexOf('/')) : '';
-  if (pkgMemo.has(dir0)) return pkgMemo.get(dir0);
-  let dir = dir0, found = '';
-  while (dir) {
-    if (hasManifest(dir)) { found = dir; break; }
-    const i = dir.lastIndexOf('/');
-    dir = i === -1 ? '' : dir.slice(0, i);
-  }
-  pkgMemo.set(dir0, found);
-  return found;
-}
+const pkgOf = createPkgOf(root, { existsSync, readdirSync });
 
 // ---- per-language regex symbol scan ----
 // finding 8: one mask per file per language. maskPy previously ran up to 4x per Python file
@@ -231,57 +137,14 @@ function maskedOnce(relPath, kind, text) {
   return v;
 }
 
-// ctags accelerator: returns array of {name,line,kind} or null
-const parseCtagsLines = (out, bucketByPath) => {
-  const syms = bucketByPath ? null : [];
-  for (const ln of out.split(/\r?\n/)) {
-    if (!ln.trim()) continue;
-    try {
-      const j = JSON.parse(ln);
-      if (j._type !== 'tag' || !j.name) continue;
-      const s = { name: j.name, line: j.line || 1, kind: j.kind || 'symbol', exports: false };
-      if (bucketByPath) { const arr = bucketByPath.get(j.path) || []; arr.push(s); bucketByPath.set(j.path, arr); }
-      else syms.push(s);
-    } catch { /* skip */ }
-  }
-  return syms;
-};
-// finding 12: on a COLD run, ONE ctags process serves every file (`-L -`, list on stdin) instead
-// of one execFileSync per file — the spawn floor alone measured ≥0.9s per 600 files with a no-op
-// shim, ~10x more with real ctags option parsing; minutes of pure process churn at repo scale.
-// Warm runs keep the per-file spawn: misses are few there, and one small spawn beats re-tagging
-// the whole repo. A batch failure degrades to the per-file path, which degrades to the regex
-// scanner — the same graceful ladder as before, per file.
-let ctagsBatch; // undefined = not run, null = failed, Map(path -> syms)
-function ctagsBatchOnce() {
-  if (ctagsBatch !== undefined) return ctagsBatch;
-  try {
-    const out = execFileSync('ctags', ['--output-format=json', '--fields=+n-P', '-f', '-', '-L', '-'],
-      { encoding: 'utf8', maxBuffer: 1 << 28, input: files.join('\n'), stdio: ['pipe', 'pipe', 'pipe'] });
-    ctagsBatch = new Map();
-    parseCtagsLines(out, ctagsBatch);
-  } catch { ctagsBatch = null; }
-  return ctagsBatch;
-}
-function ctagsSymbols(file) {
-  if (oldCache == null) { // cold: the whole-run batch
-    const batch = ctagsBatchOnce();
-    if (batch != null) { const syms = batch.get(file) || []; return syms.length ? syms : null; }
-  }
-  const out = tryExec('ctags', ['--output-format=json', '--fields=+n-P', '-f', '-', file]);
-  if (out == null) return null;
-  const syms = parseCtagsLines(out, null);
-  return syms.length ? syms : null;
-}
-
 const useCtags = opts.ctags && toolExists('ctags');
-const { src: files, json: jsonFiles } = listFiles();
+const { src: files, json: jsonFiles } = listFiles(root, input, { readdirSync, statSync });
 
 // #1 (IMPROVEMENTS.md): an empty scan must not masquerade as a successful map. If the target has
 // no supported source at all, say what was looked for and where, and stop — a green run over
 // nothing is the kind of silent lie the rest of the pipeline is engineered against.
 // `--allow-empty` keeps intentionally-sparse targets (CI skeletons, new repos) workable.
-const SUPPORTED_EXTS = SRC.source.match(/\(([^)]+)\)/)[1].split('|').map((e) => `.${e}`);
+const SUPPORTED_EXTS = SRC_RE.source.match(/\(([^)]+)\)/)[1].split('|').map((e) => `.${e}`);
 if (files.length === 0 && !opts.allowEmpty) {
   // ACTIVATION A6: the two real escapes lead — wrong directory (most common) and non-native
   // language (the agent fallback exists precisely for this). --allow-empty is the niche one.
@@ -292,85 +155,11 @@ if (files.length === 0 && !opts.allowEmpty) {
     '[extract]   (Intentionally sparse target? --allow-empty writes an empty map.)');
 }
 
-// Tree-sitter tier — DEFAULT-ON since v9 (it was opt-in): dynamic-dispatch call edges (this.m(),
-// typed-receiver x.m()) are the regex tier's one recall gap, measured directly in the oracle A/B
-// (6/30 under-recalled symbols, all dispatch/re-export). web-tree-sitter is an optionalDependency —
-// when it or the vendored grammar is unavailable, loadTsEngine() returns null and every file falls
-// back to the regex scanner (CI without npm install keeps working; meta.engine records which tier
-// ran, and the scan cache is namespaced per engine, so reproducibility holds per install state).
-// `--engine regex` / CODEWEB_ENGINE=regex force the old behavior.
-// Spec A (docs/specs/perf-lazy-ast.md): PROBE availability up front (file existence + module
-// resolution — cheap), LOAD the WASM engines lazily at the first file that actually needs a
-// parse. A warm cached run — or any run whose AST products all come from the cache — never pays
-// the ~1.4s runtime+grammar init. Everything decided at startup (cache namespace, meta stamp,
-// banner engine name) derives from the probe, so fragments stay byte-identical either way.
-let astProbe = { ts: false, java: false, csharp: false, tsVersion: null };
-if (opts.engine !== 'regex') {
-  astProbe = probeAst();
-  if (!astProbe.ts && (opts.engine === 'tree-sitter' || opts.engine === 'ts')) {
-    console.error('[extract] --engine tree-sitter requested but web-tree-sitter/grammar unavailable; falling back to regex F4');
-  }
-}
-// Poison guard: if a probe said "available" but the real load later fails, complexity/dispatch
-// fell back to regex mid-run — a `+ts`-namespaced cache must never memoize that state.
-let astLoadFailed = false;
-let astEngineLoadedThisRun = false;    // per-run: an engine actually initialized this run (banner: loaded vs idle)
-const _failLogged = new Set();          // per-run: engine keys whose load-failure was already logged
-async function tsEngineGet() {
-  if (!astProbe.ts) return null;
-  if (_tsEnginePromise === undefined) _tsEnginePromise = loadTsEngine().then((e) => e || null, () => null); // single-flight, process-wide
-  const eng = await _tsEnginePromise;
-  if (eng) astEngineLoadedThisRun = true;
-  else { astLoadFailed = true; if (!_failLogged.has('ts')) { _failLogged.add('ts'); console.error('[extract] AST probe passed but the ts engine failed to load — scan cache disabled for this run'); } }
-  return eng;
-}
-// Java/C# dispatch tier (docs/specs/java-cs-tree-sitter.md): regex keeps owning their NODES;
-// the AST contributes the dispatch edges regex precision-gates away. Loaded lazily on the first
-// file of each language; unavailable -> byte-identical regex output (the standing contract).
-async function langEngineFor(langKey) {
-  if (opts.engine === 'regex' || !astProbe[langKey]) return null;
-  if (_langEnginePromises[langKey] === undefined) _langEnginePromises[langKey] = loadLangEngine(langKey).then((e) => e || null, () => null); // single-flight, process-wide
-  const eng = await _langEnginePromises[langKey];
-  if (eng) astEngineLoadedThisRun = true;
-  else { astLoadFailed = true; if (!_failLogged.has(langKey)) { _failLogged.add(langKey); console.error(`[extract] AST probe passed but the ${langKey} engine failed to load — scan cache disabled for this run`); } }
-  return eng;
-}
+const ast = createAstTier(opts.engine); // optional tree-sitter tiers: probed now, loaded lazily (lib/extract-engines.mjs)
 
-// F0: load the scan cache (keyed by content hash + engine mode + scanner version). A re-run reuses
-// cached symbol-discovery for byte-identical files and re-scans only changed ones — edge derivation
-// is still GLOBAL (see below), so the fragment is identical with or without the cache. tree-sitter is
-// its own engine namespace (`+ts`) so class-qualified syms can't be served to a regex run, or vice versa.
-const engineMode = (useCtags ? 'ctags' : 'regex') + (opts.engine !== 'regex' && astProbe.ts ? '+ts' : '');
-// finding 10 signatures. rulesSig: role overrides are baked into cached nodes, so a rules change
-// invalidates the stamp tier wholesale. fileSig: products that resolve against the file SET
-// (re-export targets, import bindings) are only reusable while the list is unchanged.
-let rulesSig = 'none';
-try { rulesSig = sha1(readFileSync(join(root, 'codeweb.rules.json'), 'utf8')); } catch { /* absent */ }
-// fileSig spans the WHOLE resolution universe (json included): a json file appearing or vanishing
-// changes what specifiers resolve to, so cached binds/edges must invalidate exactly like a source
-// file add/delete. (jsonFiles is already sorted; rel preserves order.)
-const fileSig = sha1([...files.map(rel), ...jsonFiles.map(rel)].sort().join('\n'));
-let oldCache = null;
-if (opts.cache) { try { const c = JSON.parse(readFileSync(opts.cache, 'utf8')); if (c && c.version === SCANNER_VERSION && c.engine === engineMode) oldCache = c; } catch { /* corrupt/absent -> cold */ } }
-const newCache = opts.cache ? { version: SCANNER_VERSION, engine: engineMode, rulesSig, fileSig, files: {} } : null;
-// finding #19 (T-19.1): per-entry edge interning — edges were 46 % of cache bytes as verbose
-// objects. Stored form: `ids` (distinct endpoint ids, first-use order) + `edges` as
-// [fromIdx, toIdx, kindIdx] triples, kindIdx into the CLOSED kind set the derive emits (weight is
-// always 1). Encoded once at cache-write time from the in-memory object edges; replay decodes
-// FRESH objects per run (cached state must never alias the live fragment).
-const EDGE_KINDS = ['call', 'ref', 'inherit', 'test'];
-const encodeEntryEdges = (edgeObjs) => {
-  const ids = []; const idIdx = new Map();
-  const ix = (v) => { let k = idIdx.get(v); if (k === undefined) { k = ids.length; ids.push(v); idIdx.set(v, k); } return k; };
-  return { ids, edges: edgeObjs.map((e) => [ix(e.from), ix(e.to), EDGE_KINDS.indexOf(e.kind)]) };
-};
-const decodeEntryEdges = (entry) => entry.edges.map(([f, t, k]) => ({ from: entry.ids[f], to: entry.ids[t], kind: EDGE_KINDS[k], weight: 1 }));
-// finding 10: the STAMP TIER. A file whose mtime+size match its cache entry reuses every cached
-// per-file product (nodes, ranges, dynamic flag, re-export table, bindings, edges) without being
-// READ — warm extract drops from O(repo bytes) to O(changed bytes + one stat sweep). It trusts
-// the same stamps checkStaleness trusts; CODEWEB_VERIFY_FRESHNESS=1 or --full forces the
-// read+hash path, and a stamp mismatch (or missing product) falls back to it per file.
-const stampTier = !!(oldCache && !opts.full && process.env.CODEWEB_VERIFY_FRESHNESS !== '1' && oldCache.rulesSig === rulesSig);
+const engineMode = (useCtags ? 'ctags' : 'regex') + (opts.engine !== 'regex' && ast.probe.ts ? '+ts' : '');
+const { rulesSig, fileSig, oldCache, newCache, stampTier } = openScanCache({ opts, root, rel, files, jsonFiles, scannerVersion: SCANNER_VERSION, engineMode, fs: { readFileSync } });
+const ctagsSymbols = createCtags(files, () => oldCache == null);
 // finding 18: skip the cache write-back when NOTHING changed — a no-change hook/refresh run
 // carried every entry verbatim, then re-stringified and re-wrote the multi-MB cache anyway.
 // Dirty when any file took the read path, any per-file product was (re)computed rather than
@@ -407,7 +196,7 @@ for (const f of files) {
   const langKey = lang?.dispatchKey ?? null; // #14: Ruby/PHP join the dispatch tier; C++ then C follow (non-goal 8 / A2)
   // Does the AST tier owe this file products (methods/dispatch/complexity)? Drives cache-hit
   // validity — a hit without them must re-scan — and the lazy engine load below (Spec A).
-  const needsAst = opts.engine !== 'regex' && ((isJsTs && astProbe.ts) || (langKey && astProbe[langKey]));
+  const needsAst = opts.engine !== 'regex' && ((isJsTs && ast.probe.ts) || (langKey && ast.probe[langKey]));
 
   // ---- finding 10: stamp tier — one stat, zero reads for an unchanged file ----
   const oldHit = stampTier ? oldCache.files[r] : null;
@@ -528,7 +317,7 @@ for (const f of files) {
       tsResult = astHit.ast.tsr; // includes the null-on-parse-failure state, memoized deterministically
       fileCx = astHit.cx;
     } else {
-      engForFile = await tsEngineGet(); // FIRST real need -> the one-time WASM init happens here
+      engForFile = await ast.tsEngineGet(); // FIRST real need -> the one-time WASM init happens here
       if (engForFile) {
         tsResult = engForFile.extractJsTs(text, r);
         fileCx = {};
@@ -644,7 +433,7 @@ for (const f of files) {
     let d = null;
     if (astHit) d = astHit.ast.d;
     else {
-      const eng = await langEngineFor(langKey);
+      const eng = await ast.langEngineFor(langKey);
       d = (eng && eng.extractDispatch(text, r)) || null;
       if (eng && newCache) newCache.files[r].ast = { d };
     }
@@ -1130,7 +919,7 @@ const fragment = {
     // default (regex) output is byte-identical to before. Pins the grammar version for determinism.
     // Stamped from the PROBE (identical string to the loaded engine's — pinned by test L4) so a
     // warm run that never initializes the engine emits the same meta as a cold one (Spec A).
-    ...(opts.engine !== 'regex' && astProbe.ts && !astLoadFailed ? { complexityEngine: astProbe.tsVersion } : {}),
+    ...(opts.engine !== 'regex' && ast.probe.ts && !ast.loadFailed ? { complexityEngine: ast.probe.tsVersion } : {}),
     languages, symbols: nodes.length,
     analysis: extractionAnalysis(analysisParts),
     sources, // per-file {s: size, m: mtimeMs, h: sha1} staleness stamps (h powers the verify tier — finding 4)
@@ -1152,43 +941,19 @@ if (nodes.length === 0 && !opts.allowEmpty) {
     '[extract]   is this the right directory? Pass --allow-empty to proceed with an empty map.' +
     (fragment.meta.analysis.status === 'incomplete' ? `\n[extract] analysis incomplete: ${JSON.stringify(fragment.meta.analysis)}` : ''));
 }
-if (newCache && !astLoadFailed && cacheDirty) {
-  try {
-    // finding #17: pyrex catch-up — files read AFTER the pre-bind sweep (e.g. a wholesale edge
-    // re-derive pulled their text) record their from-import table now, so a migrating cache
-    // converges to a computable rexSig in one wholesale run.
-    for (const [r2, e] of Object.entries(newCache.files)) {
-      if (!r2.endsWith('.py') || e.pyrex !== undefined) continue;
-      const fabs2 = absByRel.get(r2);
-      const rec2 = fabs2 && fileSyms.get(fabs2);
-      if (!rec2 || rec2.text == null) continue; // never read this run: populated on its next read
-      const table = resolver.pyReExportTableOf(r2);
-      e.pyrex = table ? [...table].map(([local, v]) => [local, v.srcMod, v.orig]) : null;
-    }
-    // finding 10: cached nodes must not carry run-GLOBAL fields — `pub` is recomputed from the
-    // package-entry walk every run, and a stale cached true could never be cleared. Copies only
-    // (the live fragment keeps its pub flags).
-    for (const e of Object.values(newCache.files)) {
-      if (e.nodes) e.nodes = e.nodes.map((n) => { if (n.pub === undefined) return n; const { pub, ...rest } = n; return rest; });
-      // finding #19 (T-19.1): edges are interned at write time — every entry holds decoded object
-      // edges in memory (the edge loop (re)assigns them each run), encoded here in one pass.
-      if (e.edges) { const enc = encodeEntryEdges(e.edges); e.ids = enc.ids; e.edges = enc.edges; }
-    }
-    atomicWrite(resolve(opts.cache), JSON.stringify(newCache));
-  } catch { /* cache is best-effort */ }
-}
+if (newCache && !ast.loadFailed && cacheDirty) writeScanCache(opts.cache, newCache, { absByRel, fileSyms, resolver });
 // Dispatch note + banner report from the PROBE (what tier owns the run) plus the live load state:
 // `ast: loaded` (initialized this run) / `ast: idle` (available, nothing needed a parse — the warm
 // path Spec A exists for) / `ast: off` (regex opt-out, unavailable, or load failure).
-const astAvailable = opts.engine !== 'regex' && Object.entries(astProbe).some(([k, v]) => k !== 'tsVersion' && v === true);
+const astAvailable = opts.engine !== 'regex' && Object.entries(ast.probe).some(([k, v]) => k !== 'tsVersion' && v === true);
 const typedLangs = ['java', 'csharp', 'python', 'go', 'rust', 'php', 'cpp'].filter((k) => typedLangsSeen.has(k)); // ruby has no static types — self/implicit dispatch only; C has no receivers at all (its tier resolves function-pointer tables, counted as dispatch edges)
 const dispatchNote = astAvailable
   ? `; wired ${dispatchEdgeCount} dispatch edge(s)${dispatchDropped ? `, dropped ${dispatchDropped} (missing endpoint)` : ''}` +
     (typedLangs.length ? `; typed-dispatch (${typedLangs.join('+')}) ${typedWired} wired${typedDropped ? `, ${typedDropped} dropped (ambiguous/absent)` : ''}` : '')
   : '';
-const anyAstLoaded = astEngineLoadedThisRun;
-const astState = anyAstLoaded ? 'loaded' : (!astAvailable || astLoadFailed) ? 'off' : 'idle';
-const banner = `[extract] ${nodes.length} symbols, ${edges.length} edges (${edges.length - importEdgeCount} call + ${importEdgeCount} import) from ${files.length} files${jsonMappedCount ? ` (+${jsonMappedCount} json)` : ''} (${useCtags ? 'ctags' : 'regex'}${opts.engine !== 'regex' && astProbe.ts ? '+tree-sitter' : ''} engine); dropped ${ambiguousDropped} ambiguous bare-call edges (${shortNameDropped} short-name)${dispatchNote}; scanned ${scanCount}/${files.length} file(s); edged ${edgedCount}/${edgeFiles.length}${opts.cache ? ' (cache on)' : ''}; ast: ${astState}`;
+const anyAstLoaded = ast.loadedThisRun;
+const astState = anyAstLoaded ? 'loaded' : (!astAvailable || ast.loadFailed) ? 'off' : 'idle';
+const banner = `[extract] ${nodes.length} symbols, ${edges.length} edges (${edges.length - importEdgeCount} call + ${importEdgeCount} import) from ${files.length} files${jsonMappedCount ? ` (+${jsonMappedCount} json)` : ''} (${useCtags ? 'ctags' : 'regex'}${opts.engine !== 'regex' && ast.probe.ts ? '+tree-sitter' : ''} engine); dropped ${ambiguousDropped} ambiguous bare-call edges (${shortNameDropped} short-name)${dispatchNote}; scanned ${scanCount}/${files.length} file(s); edged ${edgedCount}/${edgeFiles.length}${opts.cache ? ' (cache on)' : ''}; ast: ${astState}`;
   const diagnosticBanner = fragment.meta.analysis.status === 'incomplete'
     ? `\n[extract] analysis incomplete: ${fragment.meta.analysis.diagnosticCount} known extraction limitation(s); inspect meta.analysis.diagnostics (file/line/column/evidence).` : '';
   return { fragment, banner: banner + diagnosticBanner };
