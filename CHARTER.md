@@ -151,6 +151,38 @@ sources gained the tree-sitter org releases, 2026-08-18 — non-goal 8)*.
 
 ## Amendments
 
+### 2026-11-28 — owner delegation and the remediation rulings *(operator-delegated)*
+On 2026-11-28 the operator delegated ownership: "You are the owner and long term maintainer of this
+codebase. You don't have to stop to ask for my approval." The rulings below follow from the
+2026-11-27 audit (269 findings, 216 distinct; working copy outside this repo) and replace the
+stop-and-ask step for this program only. Each is dated and attributed to the delegated owner.
+
+- **R1. Recommit, bounded.** Work resumes as a remediation program in this order: distribution and
+  false claims, then the trust boundary, then a gate that passes on real repositories, then engine
+  accuracy. A dated market kill criterion lands in this charter before any new feature work.
+- **R2. Completeness is scoped to the change.** SPEC AC-27 is amended. A diagnostic that exists in
+  both snapshots and lies outside the change is advisory. Only new diagnostics, or diagnostics in
+  changed files and their mapped neighbors, make a verdict inconclusive.
+- **R3. Harness changes are authorized** for this program: per-stage `--prove-red`, wall-clock
+  assertions out of the default suite, a targeted per-edit hook with the full gate at pre-commit
+  and CI, `hook-protect` hardening, and `spec_lint` running each AC's own check. The harness stays
+  owner-reviewed; ADR-0002 in `DECISIONS.md` records the deviations.
+- **R4. Unreproducible numbers are withdrawn from public copy until re-measured.** The 126× context
+  ratio and the "~490,000 comparisons, 0 disagreements" receipt leave every surface. The 44%→74%
+  caller-recall result stays only with the framing "v0.9.0 pilot, 4 tasks" until a held-out re-run
+  replaces it.
+- **R5. Teams is described as planned.** No surface uses present-tense capability verbs for a
+  service a stranger cannot install, no production page links a development app, and no upgrade
+  line appears on a gate verdict other than a pass. The boundary and the price intent stand.
+- **R6. Account actions wait for the account holder.** npm trusted publishing, branch rulesets,
+  private vulnerability reporting, the old Pages redirect, closing PRs and the history rewrite need
+  credentials this session lacks. They are prepared as code and listed in `OPERATOR-ACTIONS.md`.
+- **R7. No surface is removed before the base-rate study.** Cuts are decided from measured gate
+  firing rates, not from the audit's opinion.
+
+**Untouched by the 2026-11-28 rulings:** the problem, user and job lines, the headline, the
+invariants, the free-forever boundary, and non-goals 1 to 4 and 6 to 10.
+
 ### 2026-09-05 — product clarity implementation *(user-authorized)*
 The user requested a specification, task list, independent validation, implementation,
 verification, and PR merge for the product and branding review. This authorizes the scoped

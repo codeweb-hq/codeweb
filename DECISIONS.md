@@ -70,3 +70,23 @@ own ADR here. The gate costs roughly a minute per edit (PostToolUse runs
 the full suite) — accepted knowingly at the gate; the operator may trim the
 wiring later by hand. Both charter-silent rulings above are mirrored into
 `CHARTER.md` Open questions in the install change, per `CLAUDE.md`.
+
+## ADR-0002 — Owner delegation and harness changes for the remediation program
+
+Date: 2026-11-28
+Status: accepted
+Context: The operator delegated ownership on 2026-11-28 ("You are the owner and long term
+maintainer of this codebase. You don't have to stop to ask for my approval."). The 2026-11-27 audit
+found that the gate itself misleads: `--prove-red` reports OK on an already-red gate and plants
+only a Python canary; five timing tests flake under load and a clean checkout fails
+`npm ci && sh scripts/check`; the PostToolUse hook runs the full ~115 s gate after every edit and
+its comment claims exit 2 blocks an edit that is already on disk; `hook-protect` misses case
+variants, Bash writes and symlinks; `spec_lint` accepts any `ac_<n>` substring as a pin.
+Decision: CHARTER ruling R3 authorizes harness-layer changes for these defects. The delegated owner
+reviews them in place of the operator. ADR-0001's structure stands: one gate, four enforcement
+moments, the harness manifest, and agent edits blocked by default. Each harness change lands in
+its own commit that names this ADR.
+Consequences: Harness edits in this program are made deliberately, by a lead who records them
+here, not by a task agent working around the block. A future operator can revert any of them
+commit by commit.
+
