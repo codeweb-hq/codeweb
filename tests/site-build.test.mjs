@@ -4,8 +4,9 @@
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { PLUGIN_ROOT, runNode, tmpDir, cleanup } from './helpers.mjs';
 
 const BUILD = join(PLUGIN_ROOT, 'site', 'build.mjs');
@@ -99,6 +100,42 @@ test('footer, hero, quickstart pin and JSON-LD show the published version stamp'
   assert.ok(home.includes(`"softwareVersion":"${version}"`), `JSON-LD should say ${version}`);
   const start = readFileSync(join(OUT, 'start.html'), 'utf8');
   assert.ok(start.includes(`@ghostlygawd/codeweb@${version}`), `the quickstart should pin ${version}`);
+});
+
+// OPS-21: two sources made a fresh build differ from the committed docs/ without any site input
+// changing on purpose, so ci.yml's "Committed site is fresh" went red on unrelated PRs.
+//   1. The footer year came from the build clock: every PR went red on 1 January until someone
+//      rebuilt and committed. The year now comes from the newest released CHANGELOG section.
+//   2. The changelog page rendered [Unreleased]: every PR that added a changelog line (as
+//      CONTRIBUTING asks) also had to rebuild docs/, and the four recorded freshness failures
+//      were all that. The site documents released versions; release.mjs rebuilds it at release.
+const releasedYear = () => readFileSync(join(PLUGIN_ROOT, 'CHANGELOG.md'), 'utf8').match(/^## \[\d[^\]]*\] - (\d{4})-\d{2}-\d{2}/m)[1];
+
+test('footer year comes from the newest release, not the build clock (no January rot)', () => {
+  const dir = tmpDir('codeweb-site-year-');
+  try {
+    // Move this build's clock to a later year: the output must not change.
+    const shift = join(dir, 'clock.mjs');
+    writeFileSync(shift, [
+      'const R = Date; const OFF = Date.parse("2099-07-01T12:00:00Z") - R.now();',
+      'globalThis.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + OFF); } static now() { return R.now() + OFF; } };',
+    ].join('\n') + '\n');
+    const out = join(dir, 'out');
+    const r = runNode(BUILD, ['--out', out], { env: { NODE_OPTIONS: `--import=${pathToFileURL(shift).href}` } });
+    assert.equal(r.status, 0, r.stderr);
+    const home = readFileSync(join(out, 'index.html'), 'utf8');
+    assert.doesNotMatch(home, /© 2099/, 'the build clock leaked into the footer');
+    assert.match(home, new RegExp(`© ${releasedYear()} `), 'footer year is the newest release year');
+  } finally { cleanup(dir); }
+});
+
+test('the changelog page lists released versions only, so a changelog-only PR leaves docs/ fresh', () => {
+  runNode(BUILD, ['--out', OUT]);
+  const html = readFileSync(join(OUT, 'changelog.html'), 'utf8');
+  assert.doesNotMatch(html, /class="cl-ver">\[Unreleased\]/, '[Unreleased] must not render into the committed site');
+  const newest = readFileSync(join(PLUGIN_ROOT, 'CHANGELOG.md'), 'utf8').match(/^## (\[\d[^\]]*\] - \d{4}-\d{2}-\d{2})/m)[1];
+  assert.match(html, new RegExp(`<h2 class="cl-ver">${newest.replace(/[.[\]]/g, '\\$&')}</h2>`), 'the newest release heads the page');
+  assert.match(html, /<div class="prose changelog"><h2 class="cl-ver">\[\d/, 'nothing renders above the newest release');
 });
 
 test('pages are self-contained — no third-party network origins', () => {
