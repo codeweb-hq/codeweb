@@ -6,6 +6,7 @@
 // comments must not count). Without those, a "complexity" number is trivially gameable and useless as
 // a hotspot signal. Determinism + monotonicity make it a sound ranking input.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cyclomatic, nestingDepth } from '../scripts/lib/complexity.mjs';

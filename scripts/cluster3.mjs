@@ -101,7 +101,7 @@ const graph = {
   meta: { ...fragMeta, mode: 'internal', depth: 'symbol', engine: `${fragMeta.engine || 'regex'} + de-hubbed dir-seeded call-cohesion clustering` },
   nodes, edges, domains, overlaps: [],
 };
-safeWritePath(GRAPH, JSON.stringify(graph));
+safeWritePath(GRAPH, JSON.stringify(graph), { origin: 'adopt' }); // SEC-02: built here from the fragment just extracted, so this machine vouches for it
 
 // stats
 // ACTIVATION A1: these lines land inside the user's first ten seconds — counts only, no

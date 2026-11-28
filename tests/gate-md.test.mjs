@@ -1,6 +1,7 @@
 // gate-md — the PR comment the CI gate posts. Budget rules (hard caps + "+N more") and the
 // lost-callers derivation (existing symbols only — new and renamed-to nodes are not "lost").
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gateComment } from '../scripts/lib/gate-md.mjs';

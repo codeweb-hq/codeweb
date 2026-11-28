@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, runNode, MCP_ALLOW_TMP } from './helpers.mjs';
+import { tmpDir, cleanup, script, runNode, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 const NODE = process.execPath;
 const SERVER = script('mcp-server.mjs');
@@ -33,10 +33,10 @@ const AFTER_CLEAN = { meta: { target: 'after-clean' }, nodes: [...BEFORE.nodes, 
 let WS, GP, DBP, DAP, DAC;
 before(() => {
   WS = tmpDir('codeweb-inproc-');
-  GP = join(WS, 'graph.json'); writeFileSync(GP, JSON.stringify(BEFORE));
-  DBP = join(WS, 'before.json'); writeFileSync(DBP, JSON.stringify(BEFORE));
-  DAP = join(WS, 'after-reg.json'); writeFileSync(DAP, JSON.stringify(AFTER_REG));
-  DAC = join(WS, 'after-clean.json'); writeFileSync(DAC, JSON.stringify(AFTER_CLEAN));
+  GP = join(WS, 'graph.json'); writeFileSync(GP, JSON.stringify(BEFORE)); stampGraph(GP);
+  DBP = join(WS, 'before.json'); writeFileSync(DBP, JSON.stringify(BEFORE)); stampGraph(DBP);
+  DAP = join(WS, 'after-reg.json'); writeFileSync(DAP, JSON.stringify(AFTER_REG)); stampGraph(DAP);
+  DAC = join(WS, 'after-clean.json'); writeFileSync(DAC, JSON.stringify(AFTER_CLEAN)); stampGraph(DAC);
 });
 after(() => { if (WS) cleanup(WS); });
 

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { buildContextPack } from '../scripts/lib/context-core.mjs';
 import { buildIndex, normalizeGraph } from '../scripts/lib/graph-ops.mjs';
 import { sourceReader } from '../scripts/lib/cli.mjs';
-import { tmpDir, cleanup, script, MCP_ALLOW_TMP } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 // Deliberately includes a renamed call site and a missing file: graph edges alone
 // must not be reported as complete source evidence.
@@ -88,7 +88,7 @@ test('ac_22: CLI and MCP emit identical context analysis and evidence', () => {
   const root = tmpDir('cw-analysis-parity-');
   try {
     const path = join(root, 'graph.json');
-    writeFileSync(path, JSON.stringify(graphOf(root)));
+    writeFileSync(path, JSON.stringify(graphOf(root))); stampGraph(path);
     const env = { ...process.env, CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1', ...MCP_ALLOW_TMP };
     const cli = spawnSync(process.execPath, [script('context-pack.mjs'), path, 'target', '--limit', '1', '--json'], { encoding: 'utf8', env });
     assert.equal(cli.status, 0, cli.stderr);

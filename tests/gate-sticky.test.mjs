@@ -2,6 +2,7 @@
 // through actions/github-script (T1.7: SEC-16, OPS-15, OPS-06). The GitHub client is a fake with
 // real pagination, so these tests exercise the same calls the Action makes.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { syncGateComment, gateMarker } from '../scripts/lib/gate-sticky.mjs';

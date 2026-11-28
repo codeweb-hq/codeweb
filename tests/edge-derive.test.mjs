@@ -5,6 +5,7 @@
 // short-name/closure-local/role/rb-php filters) directly at the seam; the byte-level guarantee that
 // this factory equals the old inline function stays with IE-EQUIVALENCE + the P1 self-map cmp.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEdgeDeriver, idFile, markPublicApi, resolveTypedIntents } from '../scripts/lib/edge-derive.mjs';

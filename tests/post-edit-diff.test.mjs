@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { structuralRegressions } from '../scripts/lib/graph-ops.mjs';
-import { runNode, tmpDir, cleanup, writeTree, readJSON, script, PLUGIN_ROOT } from './helpers.mjs';
+import { runNode, tmpDir, cleanup, writeTree, readJSON, script, PLUGIN_ROOT, stampGraph } from './helpers.mjs';
 
 const G = (nodes, edges) => ({ nodes, edges });
 const N = (id) => ({ id, label: id.split(':')[1] || id, file: id.split(':')[0], kind: 'function', exports: false, domain: '' });
@@ -193,6 +193,7 @@ test('S18-5: both sidecar AND graph corrupt -> non-blocking unavailable evidence
     mapWithRun(dir);
     writeFileSync(join(dir, '.codeweb', HOOK_BASELINE_NAME), '{nope');
     writeFileSync(join(dir, '.codeweb', 'graph.json'), '{also nope'); // stamp mismatch + unparseable
+    stampGraph(join(dir, '.codeweb', 'graph.json')); // SEC-02: corrupted here, so still this machine's map
     const res = spawnSync(process.execPath, [HOOK],
       { input: JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'x.mjs') } }), encoding: 'utf8' });
     assert.equal(res.status, 0, 'always exit 0');

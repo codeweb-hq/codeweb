@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, stampGraph } from './helpers.mjs';
 import { readStats } from '../scripts/lib/stats.mjs';
 
 const PRE = join(PLUGIN_ROOT, 'hooks', 'pre-edit-impact.mjs');
@@ -28,7 +28,7 @@ function buildMapped() {
   const r = runNode(script('extract-symbols.mjs'), [dir, '--no-ctags', '--out', join(ws, 'fragment.json')]);
   assert.equal(r.status, 0, r.stderr);
   const frag = readJSON(join(ws, 'fragment.json'));
-  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(join(ws, 'graph.json'));
   return { dir, ws, graph: join(ws, 'graph.json') };
 }
 

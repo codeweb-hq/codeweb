@@ -8,7 +8,7 @@ import { runExtract as extractSymbols } from '../scripts/extract-symbols.mjs';
 import { normalizeGraph, gateVerdict } from '../scripts/lib/graph-ops.mjs';
 import { diffGraphs } from '../scripts/lib/diff-core.mjs';
 import { gateComment } from '../scripts/lib/gate-md.mjs';
-import { tmpDir, cleanup, script, runNode, writeTree } from './helpers.mjs';
+import { tmpDir, cleanup, script, runNode, writeTree, stampGraph } from './helpers.mjs';
 import { startServer, initServer } from './mcp-harness.mjs';
 
 const inspect = (s, f = 'a.ts') => sameLineDeclarations(maskJs(s, { statementRegex: true }), f);
@@ -20,7 +20,7 @@ const partial = (source = aBad) => {
   const root = tmpDir('cw-incomplete-'), src = join(root, 'src'), ws = join(root, '.codeweb');
   mkdirSync(src); mkdirSync(ws); writeTree(src, { 'a.js': source, 'b.js': b });
   const gp = join(ws, 'graph.json');
-  writeFileSync(gp, JSON.stringify({ meta: { root: src }, nodes: [], edges: [], overlaps: [] }));
+  writeFileSync(gp, JSON.stringify({ meta: { root: src }, nodes: [], edges: [], overlaps: [] })); stampGraph(gp);
   return { root, src, ws, gp };
 };
 

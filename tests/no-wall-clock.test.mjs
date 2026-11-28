@@ -5,6 +5,7 @@
 // with a kill timeout, and timing budgets live in bench/all.mjs (the CI bench job). This guard
 // keeps a new elapsed-time measurement from sneaking back into tests/.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

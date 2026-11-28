@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { symlinkSync, realpathSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { PLUGIN_ROOT, tmpDir, cleanup, writeTree, runNode, script } from './helpers.mjs';
+import { PLUGIN_ROOT, tmpDir, cleanup, writeTree, runNode, script, stampGraph } from './helpers.mjs';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 
 const INITIALIZE = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'entry-guard-test', version: '0' } } }) + '\n';
@@ -121,6 +121,7 @@ function mappedFixture() {
   assert.equal(r.status, 0, r.stderr);
   const frag = JSON.parse(readFileSync(join(ws, 'fragment.json'), 'utf8'));
   writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  stampGraph(join(ws, 'graph.json')); // SEC-02: hooks serve only a graph this machine vouched for
   return repo;
 }
 

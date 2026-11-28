@@ -17,7 +17,7 @@ import { checkStaleness, SRC_RE, nearestWorkspace, sameFile } from '../scripts/l
 import { loadStaleStamps } from '../scripts/lib/stale-stamps.mjs'; // R3: stamps without the graph parse
 import { readHistory } from '../scripts/lib/history.mjs';          // R1/R8: the progression line
 import { loadNarration } from '../scripts/lib/narration.mjs';      // AI-IDEAS 3: agent-written notes, labeled
-import { trustGraphRoot } from '../scripts/lib/trust.mjs';         // MCP-06/SEC-01: stamps are swept only under a trusted root
+import { trustGraphRoot, workspaceIsLocal, agentText, FOREIGN_NOTICE, keyUnavailableProblem } from '../scripts/lib/trust.mjs'; // MCP-06/SEC-01: stamps are swept only under a trusted root; SEC-02: only a map this machine built is served
 
 const findGraph = (startDir) => nearestWorkspace(startDir)?.path ?? null;
 
@@ -50,6 +50,10 @@ export function preview(raw) {
   const cwd = input?.cwd || process.cwd();
   const graphPath = findGraph(cwd);
   if (!graphPath) return unmappedNudge(cwd);
+  // SEC-02: a .codeweb/ this machine did not build (one committed to the repository, or copied in)
+  // is attacker-writable text. Say so in one line and render nothing from it: no brief, no
+  // sidecar, no narration, no history.
+  if (!workspaceIsLocal(graphPath)) { const k = keyUnavailableProblem(); return k ? `[codeweb] ${k}` : FOREIGN_NOTICE; }
   // finding 23: the brief is a pure function of the graph — the report stage pre-rendered it, so
   // the common path is stat + one small read instead of parse + index of the whole graph (97ms on
   // this repo, 310-328ms at 17k nodes). Stamp mismatch (graph rebuilt since) -> the parse path.
@@ -73,8 +77,10 @@ export function preview(raw) {
   const text = renderBrief(brief);
   // ACTIVATION A7: an EMPTY map must not be announced as "mapped" — renderBrief already leads
   // with the empty verdict, so the prefix only adds the path.
-  if (!brief.size || brief.size.symbols === 0) return `[codeweb] ${text}\n(map file: ${graphPath})`;
-  return `[codeweb] this repo is mapped (${graphPath}).\n${text}`;
+  // SEC-03: the path is repository data too (a directory name can hold a newline).
+  const where = agentText(graphPath, { max: 400 });
+  if (!brief.size || brief.size.symbols === 0) return `[codeweb] ${text}\n(map file: ${where})`;
+  return `[codeweb] this repo is mapped (${where}).\n${text}`;
 }
 
 if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))) {
@@ -83,7 +89,7 @@ if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))
   let msg = null;
   try { msg = preview(raw); } catch { /* fail-open */ }
   if (msg) {
-    try { const input = JSON.parse(raw); bump(findGraph(input?.cwd || process.cwd()), 'briefInjected'); } catch { /* receipt only */ }
+    try { const input = JSON.parse(raw); const gp = findGraph(input?.cwd || process.cwd()); if (workspaceIsLocal(gp)) bump(gp, 'briefInjected'); } catch { /* receipt only */ }
     try {
       process.stdout.write(JSON.stringify({
         hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: msg },

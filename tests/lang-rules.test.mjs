@@ -5,6 +5,7 @@
 // round-trip — the first extractor tests that run at function-call speed. They pin the moved
 // behavior at its new seams; the byte-level guarantee stays with the A/B fragment equivalence.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';

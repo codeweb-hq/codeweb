@@ -3,6 +3,7 @@
 // yet, so this suite fails to import until it is built. Cross-checks applyEdit against the
 // independent naiveApply via the pre-tested structuralRegressions oracle (AE + SE-FAITHFUL core).
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEdit, structuralRegressions, normalizeGraph, fileCycles } from '../scripts/lib/graph-ops.mjs';

@@ -21,7 +21,7 @@ import { spawnSync } from 'node:child_process';
 import { join, dirname, relative, delimiter } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpDir, cleanup, script, writeTree, runNode } from './helpers.mjs';
+import { tmpDir, cleanup, script, writeTree, runNode, stampGraph } from './helpers.mjs';
 
 const SECRET = 'SECRET_TOKEN_9f3c';
 // A caller whose call-site line destructures the secret field: if the explain card's reliance
@@ -54,7 +54,7 @@ function plantedRepo(name, { root, targetFile, callerFile }) {
   };
   mkdirSync(join(dir, '.codeweb'), { recursive: true });
   const gp = join(dir, '.codeweb', 'graph.json');
-  writeFileSync(gp, JSON.stringify(graph));
+  writeFileSync(gp, JSON.stringify(graph)); stampGraph(gp);
   return { dir, gp };
 }
 
@@ -143,7 +143,7 @@ test('SEC-01: node.file "../.." escaping the root — CLI context-pack and the p
   const { dir, gp } = plantedRepo(name, { targetFile: 'src/app.js', callerFile: `${up}/caller.js` });
   const graph = JSON.parse(readFileSync(gp, 'utf8'));
   graph.nodes.push(node(`${up}/secret.js:loadSecret`, `${up}/secret.js`, 'loadSecret'));
-  writeFileSync(gp, JSON.stringify(graph));
+  writeFileSync(gp, JSON.stringify(graph)); stampGraph(gp);
   const cp = runNode(script('context-pack.mjs'), ['--json', '--full-bodies', '--', gp, 'loadSecret']);
   assert.ok(!cp.stdout.includes(SECRET), `context-pack leaked: ${cp.stdout.slice(0, 300)}`);
   assert.equal(JSON.parse(cp.stdout).target[0].body ?? null, null);
@@ -255,7 +255,7 @@ test('MCP-05: a graph outside a .codeweb workspace gets no stats.json; an unpars
   const { dir, gp } = legitWorkspace('stats-guard');
   const loose = join(dir, 'loose');
   mkdirSync(loose, { recursive: true });
-  writeFileSync(join(loose, 'graph.json'), readFileSync(gp));
+  writeFileSync(join(loose, 'graph.json'), readFileSync(gp)); stampGraph(join(loose, 'graph.json')); // SEC-02: a copied graph is vouched for explicitly
   writeFileSync(join(dir, '.codeweb', 'stats.json'), 'not json, keep me\n');
   const res = rpc(dir, [
     { name: 'codeweb_callers', args: { symbol: 'b', graph: 'loose/graph.json' } },
@@ -394,9 +394,11 @@ test('SEC-11: relative CODEWEB_ALLOW_PATHS entries are ignored; "/" and home are
   if (process.platform !== 'win32') assert.equal(broadImplicitRoot('/'), '/');
 });
 
-test('SEC-11: a server started in the home directory refuses path arguments until roots are declared or opted in', () => {
+test('SEC-11: a server started in the home directory refuses path arguments until roots are declared or opted in', async () => {
   const { dir } = legitWorkspace('home-cwd');
   const homeEnv = { HOME: dir, USERPROFILE: dir };
+  const { stampOrigin } = await import('../scripts/lib/trust.mjs');
+  stampOrigin(join(dir, '.codeweb'), 'graph.json', { home: dir }); // SEC-02: the server's HOME holds the key that vouches
   const [refused] = rpc(dir, [{ name: 'codeweb_callers', args: { symbol: 'b', graph: '.codeweb/graph.json' } }], homeEnv);
   assert.equal(refused?.result?.isError, true, textOf(refused));
   assert.match(textOf(refused), /home directory/);
@@ -415,7 +417,7 @@ test('SEC-01: a meta.root with ".." after an in-repo symlink is refused (CLI ref
   // realpath(dir/linkA/../..) = dir (inside the workspace); the text form resolves to dir/.. (outside).
   const graph = JSON.parse(readFileSync(gp, 'utf8'));
   graph.meta.root = `${dir}/linkA/../..`;
-  writeFileSync(gp, JSON.stringify(graph));
+  writeFileSync(gp, JSON.stringify(graph)); stampGraph(gp);
   const beforeBytes = readFileSync(gp, 'utf8');
   const rf = runNode(script('refresh.mjs'), ['--json', '--', gp]);
   assert.equal(rf.status, 2, `refresh must refuse a non-normalized root: ${rf.stdout}${rf.stderr}`);
@@ -446,7 +448,7 @@ test('SEC-01: review\'s duplication check never reads a node.file outside the ro
   };
   mkdirSync(join(dir, '.codeweb'), { recursive: true });
   const gp = join(dir, '.codeweb', 'graph.json');
-  writeFileSync(gp, JSON.stringify(graph));
+  writeFileSync(gp, JSON.stringify(graph)); stampGraph(gp);
   const cli = runNode(script('review.mjs'), ['--changed', 'src/a.js', '--json', '--', gp]);
   assert.deepEqual(JSON.parse(cli.stdout).verdict.checks.newDuplications, [], `CLI review read the outside file: ${cli.stdout.slice(0, 400)}`);
   const [mcp] = rpc(dir, [{ name: 'codeweb_review', args: { changed: 'src/a.js' } }]);
@@ -475,7 +477,7 @@ test('SEC-01: codemod --write refuses a node.file outside the root and touches n
   };
   mkdirSync(join(dir, '.codeweb'), { recursive: true });
   const gp = join(dir, '.codeweb', 'graph.json');
-  writeFileSync(gp, JSON.stringify(g));
+  writeFileSync(gp, JSON.stringify(g)); stampGraph(gp);
   const r = runNode(script('codemod.mjs'), ['--merge', `fa.js:dup,${up}/victim.js:dup`, '--into', 'fa.js:dup', '--write', '--json', '--', gp]);
   assert.equal(r.status, 2, `codemod --write must refuse: ${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /refuses file paths outside graph\.meta\.root/);

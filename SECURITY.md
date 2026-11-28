@@ -19,7 +19,8 @@ working directory. It never allows `/` or your home directory implicitly. Set `C
 to a list of absolute paths to allow more directories.
 
 codeweb writes `graph.json`, `report.html`, findings Markdown, caches, and sidecars under
-`<target>/.codeweb/`. codeweb does not modify source files. `codemod --write` is a separate,
+`<target>/.codeweb/`. Outside the target it writes only its key and stamps under `~/.codeweb/`.
+codeweb does not modify source files. `codemod --write` is a separate,
 explicit CLI option and is not available through MCP.
 
 codeweb does not write through a symbolic link in its `.codeweb` workspace. A map refuses a
@@ -44,6 +45,33 @@ codeweb does not:
 The local activity ledger remains in `.codeweb/stats.json` and is never transmitted. Set
 `CODEWEB_NO_STATS=1` to disable the ledger. codeweb runs with an empty `node_modules` directory.
 The optional wasm grammar improves extraction.
+
+## Running on a repository you did not write
+
+A repository can commit its own `.codeweb/` directory. Everything in it is text the repository
+author chose, so the hooks and the MCP server use a map only when your machine built it.
+
+When codeweb writes `graph.json` or its scan cache, it records an HMAC-SHA256 of the file in
+`.codeweb/.origin`. The key is a random secret in `~/.codeweb/key`, created on first use and
+readable only by you. The workspace `.gitignore` keeps `.origin` out of git.
+
+If `.origin` is missing or does not match, the hooks print one line asking you to run `codeweb_map`
+and show nothing from the map. The MCP tools return the same request as an error. A `.codeweb/` you
+copy from another machine also gets this notice; run `codeweb_map` once to rebuild it there.
+
+If codeweb cannot write its key, for example because your home directory is read-only, a map
+prints one warning. The hooks and the MCP server then name the key problem instead of asking for
+a rebuild.
+
+The hooks and the MCP server look for `.codeweb/` from the working directory up to the repository
+root, the nearest folder that holds `.git`. Outside a repository they climb only through folders
+you own, and they never use `~/.codeweb` from a folder below your home directory.
+
+In hook output, codeweb escapes control characters in file names, symbol names and summaries. It
+quotes unusual names and cuts each value at 120 characters, so a name cannot add a line that looks
+like codeweb's own. The session brief states that these values are repository data.
+
+The CLI scripts still read any graph you name on the command line.
 
 ## Supply chain
 

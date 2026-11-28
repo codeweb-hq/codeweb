@@ -3,6 +3,7 @@
 // end-to-end runs against real git repos are slow, so they live in bench/corpus-smoke.e2e.mjs and
 // run in the corpus-smoke CI job.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBudget, expectGatePassFrom, rowResult } from '../bench/corpus-smoke.mjs';

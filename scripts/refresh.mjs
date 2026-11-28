@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: refresh.mjs [graph.json] [--cache <path>] [--snapshot | --baseline] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
 import { die, emitJson, finish, SCAN_CACHE_NAME, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
-import { safeWritePath, checkGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
+import { safeWritePath, checkGraphRoot, workspaceIsLocal } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
 import { analysisSummary } from './lib/analysis-completeness.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
@@ -49,7 +49,10 @@ if (rootProblem) die(`cannot refresh: ${rootProblem}`, 2);
 const prevPath = join(dirname(abs), 'graph.prev.json');
 // SEC-06: a refused write (a symlinked workspace or file) ends the run with one line, never a stack
 // trace, so the MCP server hands the agent the reason rather than a dump.
-const writeOrDie = (p, data) => { try { safeWritePath(p, data); } catch (e) { die(`cannot refresh: ${e.message}`, 2); } };
+// SEC-02: refresh keeps the old graph's domains and target, so its output is this machine's only
+// when its input was: a foreign graph (and its snapshots) stays foreign until a full map.
+const local = workspaceIsLocal(abs);
+const writeOrDie = (p, data) => { try { safeWritePath(p, data, { origin: local ? 'adopt' : 'drop' }); } catch (e) { die(`cannot refresh: ${e.message}`, 2); } };
 if (snapshot) writeOrDie(prevPath, rawBefore);
 
 if (!root) die(`cannot refresh: graph.meta.root is missing or not on disk (got ${(graph.meta && graph.meta.root) || 'none'}) — refresh re-extracts from the recorded target root`, 2);

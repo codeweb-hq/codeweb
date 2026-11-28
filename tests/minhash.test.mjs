@@ -7,6 +7,7 @@
 //     stage uses — J≥0.7 under 32×4 bands and J≥0.5 under 64×3 bands.
 // N3: identical inputs (any iteration order) → identical signatures and band keys, twice.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signature, bandKeys, estimate } from '../scripts/lib/minhash.mjs';

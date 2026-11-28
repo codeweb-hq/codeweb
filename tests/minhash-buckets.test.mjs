@@ -9,6 +9,7 @@
 // band-hash keys) lands behind: grouping identity = exact row tuple, so it must stay EXACTLY the
 // string-key grouping, provably, not probabilistically.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signature, bandKeys, lshCandidatePairs } from '../scripts/lib/minhash.mjs';

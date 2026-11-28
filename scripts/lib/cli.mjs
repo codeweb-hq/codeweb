@@ -8,9 +8,10 @@
 
 import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
+import { homedir } from 'node:os';
 import { normalizeGraph } from './graph-ops.mjs';
 import { sha1 } from './hash.mjs';
-import { confinedRead, confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
+import { confinedRead, confinedReader, confinedStatter, trustGraphRoot, realpathOrNull } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
 // SEC-06: the crash-safe writer lives with the other write guards; re-exported for its importers.
 export { atomicWrite } from './trust.mjs';
 import { npxCommand } from './client-setup.mjs'; // CLI-22: the no-map remedy names a version
@@ -290,17 +291,56 @@ export function manifestEntryFiles(root, relFiles) {
   return entries;
 }
 
-// THE .codeweb walk-up (Spec E, finished by D3b): walk from a directory toward the FS root
-// (≤40 levels) to the nearest workspace holding `.codeweb/<filename>`. Previously restated four
-// ways (findTarget here, twice in mcp-server, once in session-brief) — codeweb's own campaign
-// flagged the original pair; this is the one answer to "which graph am I talking to".
-export function nearestWorkspace(startDir, filename = 'graph.json') {
-  let dir = resolve(startDir);
-  for (let i = 0; i < 40; i++) {
-    const path = join(dir, '.codeweb', filename);
-    if (existsSync(path)) return { root: dir, path };
+// THE .codeweb walk-up (Spec E, finished by D3b): walk from a directory toward the nearest
+// workspace holding `.codeweb/<filename>`. Previously restated four ways (findTarget here, twice
+// in mcp-server, once in session-brief) — codeweb's own campaign flagged the original pair; this
+// is the one answer to "which graph am I talking to".
+// SEC-02: the walk stops at the repository root (the nearest directory holding a `.git` directory
+// or file). It used to climb 40 levels, so a stray ~/.codeweb or a /tmp/.codeweb on a shared host
+// applied to every unmapped repo below it. Outside a repository it climbs only through directories
+// the current user owns, and never into the home directory from below it (~/.codeweb holds
+// codeweb's own key and stamps; it maps the home directory only when you start there).
+// Home is matched by identity, not spelling: the MCP server's cwd is a realpath (/private/tmp/...)
+// while HOME may be spelled through a symlink (/tmp/..., a symlinked home), and the reverse.
+function homeMatcher(home) {
+  if (!home) return () => false;
+  const spelled = resolve(home);
+  const real = realpathOrNull(spelled) || spelled;
+  return (dir) => dir === spelled || dir === real || realpathOrNull(dir) === real;
+}
+
+export function walkBoundary(startDir, { home = homedir(), uid = process.getuid?.() } = {}) {
+  const start = resolve(startDir);
+  for (let dir = start, i = 0; i < 40; i++) {
+    if (existsSync(join(dir, '.git'))) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
+    dir = parent;
+  }
+  const isHome = homeMatcher(home);
+  let last = start;
+  for (let dir = dirname(start), i = 0; i < 40 && dir !== last; i++) {
+    if (isHome(dir)) break;
+    if (uid != null) { try { if (statSync(dir).uid !== uid) break; } catch { break; } }
+    last = dir;
+    dir = dirname(dir);
+  }
+  return last;
+}
+
+export function nearestWorkspace(startDir, filename = 'graph.json', { home = homedir() } = {}) {
+  const start = resolve(startDir);
+  const isHome = homeMatcher(home);
+  let dir = start;
+  const stop = walkBoundary(dir, { home });
+  for (let i = 0; i < 40; i++) {
+    const path = join(dir, '.codeweb', filename);
+    // ~/.codeweb is codeweb's own state directory (key, stamps). It is a workspace only when the
+    // walk starts at home: a home directory under git (dotfiles) is a repository root, and its
+    // .codeweb must not apply to every project below it.
+    if ((dir === start || !isHome(dir)) && existsSync(path)) return { root: dir, path };
+    const parent = dirname(dir);
+    if (dir === stop || parent === dir) break;
     dir = parent;
   }
   return null;

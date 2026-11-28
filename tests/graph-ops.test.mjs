@@ -4,6 +4,7 @@
 // on (a guarantee the subprocess tests cannot give) and locks the iterative-Tarjan + recursion
 // safety the reviewer flagged.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

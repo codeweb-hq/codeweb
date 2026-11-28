@@ -46,6 +46,18 @@ export function appendHistory(graphPath, row) {
   catch (e) { if (/symbolic link/.test(e?.message || '')) { try { process.stderr.write(`[codeweb] ${e.message}\n`); } catch { /* stderr closed */ } } }
 }
 
+// SEC-02: history.jsonl is committed by design (the workspace .gitignore whitelists it), so a
+// cloned repository chooses its rows. Each field is kept only when it has the type metricsRow
+// writes: `at` an ISO timestamp, every metric a finite number. Anything else is dropped.
+const ROW_COUNTS = ['symbols', 'files', 'confirmed', 'candidates', 'coupling', 'cycles'];
+const ISO_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+function cleanRow(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  const out = { at: typeof r.at === 'string' && ISO_AT.test(r.at) ? r.at : null };
+  for (const k of ROW_COUNTS) if (typeof r[k] === 'number' && Number.isFinite(r[k])) out[k] = r[k];
+  return out;
+}
+
 /** Read the last `tail` rows (oldest -> newest). Fail-open — [] on absence/corruption; a torn
  *  final line (crash mid-append) is skipped, not fatal. */
 export function readHistory(graphPath, tail = 8) {
@@ -55,7 +67,7 @@ export function readHistory(graphPath, tail = 8) {
     // scripts/-scoped self-gate wired the bare name into a false history->trend ref edge.)
     for (const row of readFileSync(historyPathOf(graphPath), 'utf8').split('\n')) {
       if (!row.trim()) continue;
-      try { rows.push(JSON.parse(row)); } catch { /* torn tail line */ }
+      try { const r = cleanRow(JSON.parse(row)); if (r) rows.push(r); } catch { /* torn tail line */ }
     }
     return rows.slice(-tail);
   } catch { return []; }
