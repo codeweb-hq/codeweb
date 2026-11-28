@@ -189,3 +189,248 @@ test('ac_27: CI gate contains a new diagnostic in a changed file and renders its
     assert.doesNotMatch(text, /github\.com\/sponsors\//, 'no sponsor ask on an inconclusive gate');
   } finally { cleanup(repo); }
 });
+
+// OPS-02 / OPS-03 (T2.6): cycles are identified by the edges that close them and duplication by
+// body, so refactors inside a cycle and file moves pass while real regressions stay red.
+function gitFixture(tree) {
+  const repo = tmpDir('codeweb-gate26-');
+  const git = (...args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r;
+  };
+  git('init', '-q');
+  const identity = fixtureGitIdentity();
+  git('config', 'user.email', identity.email);
+  git('config', 'user.name', identity.name);
+  git('config', 'commit.gpgsign', 'false');
+  writeTree(repo, tree);
+  git('add', '-A'); git('commit', '-q', '-m', 'base');
+  return { repo, git, base: git('rev-parse', 'HEAD').stdout.trim() };
+}
+const gate = (repo, base) => runNode(script('ci-gate.mjs'), ['--base', base, '--repo', repo, '--target', 'src']);
+const shown = (r) => `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
+
+const CYCLE3 = {
+  'src/a.js': "import { bee } from './b.js';\nexport function alpha(x) {\n  return bee(x) + 1;\n}\n",
+  'src/b.js': "import { sea } from './c.js';\nexport function bee(x) {\n  return sea(x) * 2;\n}\n",
+  'src/c.js': "import { alpha } from './a.js';\nexport function sea(x) {\n  return x + 1;\n}\nexport function useAlpha(x) {\n  return alpha(x) - 1;\n}\n",
+};
+
+test('OPS-02: shrinking a cycle passes with no new or broken cycle', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture(CYCLE3);
+  try {
+    // move useAlpha from c to b: a new b -> a edge, but a and b were already in one cycle
+    writeTree(repo, {
+      'src/b.js': "import { sea } from './c.js';\nimport { alpha } from './a.js';\nexport function bee(x) {\n  return sea(x) * 2;\n}\nexport function useAlpha(x) {\n  return alpha(x) - 1;\n}\n",
+      'src/c.js': "export function sea(x) {\n  return x + 1;\n}\n",
+    });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /cycles \+0 −0/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+test('OPS-02: renaming a file inside a cycle passes', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, git, base } = gitFixture(CYCLE3);
+  try {
+    git('mv', 'src/c.js', 'src/sea.js');
+    writeTree(repo, { 'src/b.js': CYCLE3['src/b.js'].replace('./c.js', './sea.js') });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /cycles \+0 −0/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+test('OPS-02: adding a back-import that closes a cycle still fails', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({
+    'src/a.js': CYCLE3['src/a.js'],
+    'src/b.js': "export function bee(x) {\n  return x * 2;\n}\n",
+  });
+  try {
+    writeTree(repo, { 'src/b.js': "import { alpha } from './a.js';\nexport function bee(x) {\n  return x > 9 ? alpha(x - 1) : x * 2;\n}\n" });
+    const r = gate(repo, base);
+    assert.equal(r.status, 1, shown(r));
+    assert.match(r.stdout, /New dependency cycles/, shown(r));
+    assert.match(r.stdout, /src\/a\.js → src\/b\.js/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+const RECORDS = (name, v = 'row') => `export function ${name}(rows) {
+  const out = [];
+  for (const ${v} of rows) {
+    if (!${v} || typeof ${v} !== 'object') continue;
+    const id = String(${v}.id || '').trim();
+    if (!id) continue;
+    const label = (${v}.label || id).toLowerCase();
+    const tags = Array.isArray(${v}.tags) ? ${v}.tags.filter(Boolean) : [];
+    out.push({ id, label, tags, score: Number(${v}.score) || 0 });
+  }
+  out.sort((x, y) => y.score - x.score);
+  return out;
+}
+`;
+
+test('OPS-03: moving a file that holds an existing duplicate passes', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, git, base } = gitFixture({ 'src/one.js': RECORDS('normalizeRecords'), 'src/two.js': RECORDS('normalizeRecords') });
+  try {
+    git('mv', 'src/two.js', 'src/records.js');
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /overlaps \+0 −0/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+test('OPS-03: a copy under a new name fails and names both sites', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({ 'src/one.js': RECORDS('normalizeRecords') });
+  try {
+    // a lightly edited paste: new name, one changed and one extra statement (84% token similarity)
+    const copy = RECORDS('cleanRecords')
+      .replace('Number(row.score) || 0', 'Number(row.score) * 2 || 0')
+      .replace('    out.push(', '    if (tags.length > 9) tags.length = 9;\n    out.push(');
+    writeTree(repo, { 'src/two.js': copy });
+    const r = gate(repo, base);
+    assert.equal(r.status, 1, shown(r));
+    assert.match(r.stdout, /New duplication findings/, shown(r));
+    assert.match(r.stdout, /cleanRecords\\?` \(new\) duplicates \\?`normalizeRecords/, shown(r));
+    assert.match(r.stdout, /src\/one\.js:1/, shown(r));
+    assert.match(r.stdout, /src\/two\.js:1/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+test('OPS-03: a copy with renamed identifiers fails; an unrelated new function passes', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({ 'src/one.js': RECORDS('normalizeRecords') });
+  try {
+    writeTree(repo, { 'src/two.js': RECORDS('cleanRecords', 'rec').replace('Number(rec.score) || 0', 'Number(rec.score) * 2 || 0') });
+    const renamed = gate(repo, base);
+    assert.equal(renamed.status, 1, shown(renamed));
+    assert.match(renamed.stdout, /cleanRecords\\?` \(new\) duplicates \\?`normalizeRecords/, shown(renamed));
+    writeTree(repo, { 'src/two.js': `export function histogram(values, buckets) {
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const width = (hi - lo) / buckets || 1;
+  const counts = new Array(buckets).fill(0);
+  for (const v of values) {
+    const i = Math.min(buckets - 1, Math.floor((v - lo) / width));
+    counts[i] += 1;
+  }
+  return counts.map((c, i) => ({ from: lo + i * width, count: c }));
+}
+` });
+    const unrelated = gate(repo, base);
+    assert.equal(unrelated.status, 0, shown(unrelated));
+    assert.match(unrelated.stdout, /overlaps \+0 −0/, shown(unrelated));
+  } finally { cleanup(repo); }
+});
+
+// T2.3 verifier: a top-level import must not pull the imported module's diagnostics into the change.
+const HEADERS = `export class Headers {
+  build(src) {
+    let obj = Object.create(null),
+      n = 0;
+    for (const k of Object.keys(src)) { obj[k] = src[k]; n++; }
+    return n ? obj : null;
+  }
+}
+`;
+
+test('T2.6: a harmless top-level import does not make the gate inconclusive', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({
+    'src/headers.js': HEADERS,
+    'src/util.js': "export function trim(v) {\n  return String(v).trim();\n}\n",
+  });
+  try {
+    writeTree(repo, { 'src/util.js': "import { Headers } from './headers.js';\nexport function trim(v) {\n  return String(v).trim();\n}\n" });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /Pre-existing analysis limits/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+test('T2.6: a changed callee does not pull diagnostics outside the caller file\'s top-level code', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({
+    'src/util.js': "export function trim(v) {\n  return String(v).trim();\n}\n",
+    'src/main.js': "import { trim } from './util.js';\n" + HEADERS.replace('export class Headers', 'class Headers') + "trim(' x ');\nnew Headers().build({});\n",
+  });
+  try {
+    writeTree(repo, { 'src/util.js': "export function trim(v) {\n  return String(v ?? '').trim();\n}\n" });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+  } finally { cleanup(repo); }
+});
+
+// T2.3 verifier: an import that stays must not hide a removed call. Lost callers count call, ref
+// and inherit edges; a symbol still exported or imported is listed but does not block.
+test('T2.6: removing a call while keeping its import still reports the lost caller', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({
+    'src/b.js': "export function helper(x) {\n  return x * 2;\n}\n",
+    'src/a.js': "import { helper } from './b.js';\nexport function useIt(x) {\n  return helper(x) + 1;\n}\n",
+  });
+  try {
+    writeTree(repo, { 'src/a.js': "import { helper } from './b.js';\nexport function useIt(x) {\n  return x + 1;\n}\n" });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /Exported or imported symbols that lost all callers \(not blocking\)/, shown(r));
+    assert.match(r.stdout, /- `helper` · src\/b\.js:1/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+// T2.6 verifier: ids of same-name declarations carry their line, so a shift can hand an id to a
+// sibling and make an untouched declaration look added. An unchanged body under the same label in
+// the same file is not new code and must not read as a copy.
+const OVERLOAD_7 = (name) => `export function ${name}<
+  Input extends ReadonlyArray<string>,
+  Output extends Record<string, number> = Record<string, number>,
+>(params: {
+  input: Input;
+  output: Output;
+}): Pipeline<Input, Output>;
+`;
+const PIPELINE = `export type Pipeline<I, O> = { input: I; output: O };
+export function pipeline(): Pipeline<[], {}>;
+export function pipeline<Input extends ReadonlyArray<string>>(params: {
+  input: Input;
+}): Pipeline<Input, {}>;
+${OVERLOAD_7('pipeline')}export function pipeline(params?: any): any {
+  return params ?? {};
+}
+`;
+
+// T2.6 re-verify: same-label copies inside one file. Labels are bare names, so "the file already held
+// this body under this label" must compare counts, or a pasted second copy reads as old code.
+const NORMALIZE = `  normalize(input) {
+    const out = [];
+    for (const item of input) {
+      if (item == null) continue;
+      const key = String(item.key).trim().toLowerCase();
+      const value = typeof item.value === 'string' ? item.value.trim() : item.value;
+      if (!key) continue;
+      out.push({ key, value, seen: out.length });
+    }
+    out.sort((a, b) => a.key.localeCompare(b.key));
+    return out;
+  }
+`;
+test('T2.6: a method pasted into another class in the same file is a new copy', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({ 'src/model.js': `export class A {\n${NORMALIZE}}\n` });
+  try {
+    writeTree(repo, { 'src/model.js': `export class A {\n${NORMALIZE}}\n\nexport class Bz {\n${NORMALIZE}}\n` });
+    const r = gate(repo, base);
+    assert.equal(r.status, 1, shown(r));
+    assert.match(r.stdout, /\\?`normalize\\?` \(new\) duplicates \\?`normalize\\?`/, shown(r));
+    assert.match(r.stdout, /Sites: src\/model\.js:2 · src\/model\.js:17/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+test('T2.6: a line shift that swaps same-name overload ids is not a new copy', { skip: hasGit ? false : 'git not available' }, () => {
+  // the 3-line overload sits 3 lines above the 7-line one; mini.ts holds a copy of the 7-line one
+  const { repo, base } = gitFixture({
+    'src/pipeline.ts': PIPELINE,
+    'src/mini.ts': "import type { Pipeline } from './pipeline';\n" + OVERLOAD_7('miniPipeline') + 'export function miniPipeline(params?: any): any {\n  return params ?? null;\n}\n',
+  });
+  try {
+    writeTree(repo, { 'src/pipeline.ts': '// one\n// two\n// three\n' + PIPELINE });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /overlaps \+0 −0/, shown(r));
+  } finally { cleanup(repo); }
+});

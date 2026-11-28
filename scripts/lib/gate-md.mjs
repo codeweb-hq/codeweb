@@ -79,6 +79,8 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
     const n = byId.get(id);
     return n?.file ? sourceLocation(n.file, n.line, source) : code(id);
   };
+  // A lost-caller line names the symbol as well as its location.
+  const named = (id) => { const n = byId.get(id); return n?.label ? `${code(n.label)} · ${symbol(id)}` : symbol(id); };
   const target = normalizeTarget(source?.target);
   const commit = [source?.commit, source?.ref].find((sha) => /^[a-f0-9]{40,64}$/i.test(sha || ''));
   const L = [];
@@ -150,8 +152,12 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
     return details.join('\n');
   }, 5);
   if (p.overlaps.added.length) L.push('Compare the implementations and their callers before extracting shared logic; similarity alone does not establish interchangeability.');
-  section('Symbols that lost all callers', lost, (id) => `- ${symbol(id)}`, 5);
+  section('Symbols that lost all callers', lost, (id) => `- ${named(id)}`, 5);
   if (lost.length) L.push('Check entry points, callbacks, and dynamic dispatch before restoring a caller or removing the symbol. No mapped callers does not prove a symbol is unused.');
+  // T2.6: exported or still-imported symbols that lost every mapped caller are listed, not blocking.
+  const exempt = (p.verdict?.checks?.lostCallers || []).filter((l) => l.exempted && !added.has(l.id) && !renamedTo.has(l.id)).map((l) => l.id);
+  section('Exported or imported symbols that lost all callers (not blocking)', exempt, (id) => `- ${named(id)}`, 5);
+  if (exempt.length) L.push('Code outside this repository may still call these. If nothing does, the export or import can go too.');
   section('Renames (not churn)', p.nodes.renamed, (r) => `- ${code(r.from)} → ${code(r.to)}${r.sim != null ? ` (body ${(r.sim * 100).toFixed(0)}%)` : ''}`, 5);
   // R7: trajectory — a verdict says "this PR"; the series says "the gate is working".
   if (Array.isArray(history) && history.length >= 2) {

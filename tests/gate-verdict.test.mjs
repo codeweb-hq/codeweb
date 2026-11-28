@@ -108,3 +108,16 @@ test('GV-SIMULATE-TEXT: simulate speaks for its own check, not the gate (COPY.md
     assert.equal(j.verdict.ok, j.projected.ok, 'legacy projected shape stays in lock-step');
   } finally { cleanup(dir); }
 });
+
+// OPS-02 (T2.6): a cycle is new only when a file edge closes or extends one.
+test('cycleDelta: shrink and rename are not new; extend and merge are; only a broken cycle is removed', async () => {
+  const { cycleDelta } = await import('../scripts/lib/graph-ops.mjs');
+  const abc = [['a', 'b', 'c']];
+  assert.deepEqual(cycleDelta(abc, [['a', 'b']]), { added: [], removed: [] }, 'a shrunk cycle is neither new nor removed');
+  assert.deepEqual(cycleDelta(abc, [['a', 'b', 'sea']], new Map([['c', 'sea']])).added, [], 'a renamed member keeps its cycle');
+  assert.deepEqual(cycleDelta(abc, [['a', 'b', 'sea']]).added, [['a', 'b', 'sea']], 'without the rename map the new file extends it');
+  assert.deepEqual(cycleDelta(abc, [['a', 'b', 'c', 'd']]).added, [['a', 'b', 'c', 'd']], 'an extended cycle is new');
+  assert.deepEqual(cycleDelta([['a', 'b'], ['c', 'd']], [['a', 'b', 'c', 'd']]).added, [['a', 'b', 'c', 'd']], 'merging two cycles is new');
+  assert.deepEqual(cycleDelta([], [['x', 'y']]).added, [['x', 'y']], 'a cycle among fresh files is new');
+  assert.deepEqual(cycleDelta(abc, []).removed, abc, 'a broken cycle is removed');
+});

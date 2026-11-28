@@ -472,6 +472,34 @@ export function fileCycles(graph) {
   return out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 
+// OPS-02: which cycles are new. An after-cycle is new only when its files were not all in one
+// before-cycle (renamed files mapped through `fileMap` first). A strongly connected component whose
+// files span two before-groups must hold an edge between them, so this is exactly "a file edge
+// that closes or extends a cycle". A cycle that shrank, or kept its files under new names, is never
+// new. A before-cycle counts as removed only when no after-cycle keeps two of its files: narrowing
+// a cycle is not removing it.
+export function cycleDelta(beforeCycles, afterCycles, fileMap = new Map()) {
+  const groupOf = new Map();
+  beforeCycles.forEach((c, i) => { for (const f of c) groupOf.set(fileMap.get(f) || f, i); });
+  const added = afterCycles.filter((c) => {
+    const g = groupOf.get(c[0]);
+    return g === undefined || c.some((f) => groupOf.get(f) !== g);
+  });
+  const afterGroupOf = new Map();
+  afterCycles.forEach((c, i) => { for (const f of c) afterGroupOf.set(f, i); });
+  const removed = beforeCycles.filter((c) => {
+    const seen = new Set();
+    for (const f of c) {
+      const g = afterGroupOf.get(fileMap.get(f) || f);
+      if (g === undefined) continue;
+      if (seen.has(g)) return false;
+      seen.add(g);
+    }
+    return true;
+  });
+  return { added, removed };
+}
+
 // Round 2, #23 (T-23.1 seam): break-cycles' per-cycle candidate/verify logic, hoisted verbatim so
 // the advisor keeps argv/IO/rendering only and the cut logic lives beside fileCycles (one truth).
 // STRUCTURAL is deliberately NOT CYCLE_KINDS: candidates must be SEVERABLE dependencies
@@ -574,8 +602,7 @@ export function baselineSummary(graph) {
 /** The after-side comparison against a summary ({cycles: [key...], callIn: {id: count}}). */
 export function regressionsAgainstSummary(summary, after) {
   const a = normalizeGraph(after);
-  const beforeCycles = new Set(summary.cycles);
-  const newCycles = fileCycles(a).filter((c) => !beforeCycles.has(cycleKey(c)));
+  const newCycles = cycleDelta(summary.cycles.map((k) => k.split('|')), fileCycles(a)).added;
   const ai = buildIndex(a);
   const afterIds = new Set(a.nodes.map((n) => n.id));
   const lostCallers = [];
@@ -604,7 +631,8 @@ export function structuralRegressions(before, after) {
 // incremental pass): pass the list via newDuplications, or null when this scope can't see it.
 // AC-41: `completeness` takes a precomputed scopedCompleteness().blocking (diff-core shares one
 // classification between payload and verdict); otherwise the change scope is derived from the graphs.
-export function gateVerdict(before, after, { exemptExported = false, newDuplications = null, scope = 'edges-only', onIncomplete = 'warn', completeness } = {}) {
+// OPS-02: `fileMap` (before file -> after file) lets renamed files keep their cycles.
+export function gateVerdict(before, after, { exemptExported = false, newDuplications = null, scope = 'edges-only', onIncomplete = 'warn', completeness, fileMap } = {}) {
   let newCycles, lostCallers;
   if (exemptExported) {
     const b = normalizeGraph(before), a = normalizeGraph(after);
@@ -615,14 +643,18 @@ export function gateVerdict(before, after, { exemptExported = false, newDuplicat
     lostCallers = [...aOrph]
       .filter((id) => bIds.has(id) && !bOrph.has(id))
       .map((id) => ({ id, exported: false, exempted: false }));
-    for (const n of a.nodes) { // the exempt set, listed: exported survivors that lost every in-edge
-      if (n.exports && bIds.has(n.id) && !aIx.hasIncoming.has(n.id) && bIx.hasIncoming.has(n.id)) {
-        lostCallers.push({ id: n.id, exported: true, exempted: true });
-      }
+    // T2.6: callers are call, ref and inherit edges. An import binds a name without using it, so
+    // an import that survives a removed call no longer hides the loss.
+    const usage = (ix, id) => ix.callIn.has(id) || ix.refIn.has(id) || ix.inheritIn.has(id);
+    for (const n of a.nodes) { // the exempt set, listed: exported or still-imported survivors that lost every caller
+      if (!bIds.has(n.id) || n.kind === 'module' || aOrph.has(n.id)) continue;
+      const imported = aIx.importIn.has(n.id);
+      const lostAll = (n.exports && !aIx.hasIncoming.has(n.id) && bIx.hasIncoming.has(n.id))
+        || ((n.exports || imported) && usage(bIx, n.id) && !usage(aIx, n.id));
+      if (lostAll) lostCallers.push({ id: n.id, exported: !!n.exports, exempted: true, ...(!n.exports ? { imported: true } : {}) });
     }
     lostCallers.sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-    const bCycles = new Set(fileCycles(b).map((c) => c.join('|')));
-    newCycles = fileCycles(a).filter((c) => !bCycles.has(c.join('|')));
+    newCycles = cycleDelta(fileCycles(b), fileCycles(a), fileMap).added;
   } else {
     const sr = structuralRegressions(before, after);
     const aExports = new Map(normalizeGraph(after).nodes.map((n) => [n.id, !!n.exports]));
