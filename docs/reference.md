@@ -291,7 +291,7 @@ your agents meet them:
 Register it from npm (or a clone):
 
 ```
-claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp
+claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp
 claude mcp add codeweb -- node /abs/path/to/codeweb/scripts/mcp-server.mjs   # clone variant
 ```
 

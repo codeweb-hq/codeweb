@@ -32,7 +32,7 @@ test('C4: the install chooser is labeled by situation, and the npx form is the c
   const readme = read('README.md');
   assert.match(readme, /Using Claude Code\?/, 'plugin path labeled by who you are');
   assert.match(readme, /Cursor, Windsurf/, 'the MCP path routes the non-Claude agent user');
-  assert.match(readme, /npx -y @ghostlygawd\/codeweb \./, 'the short from-your-project-dir form is the displayed one');
+  assert.match(readme, /npx -y @ghostlygawd\/codeweb@\d+\.\d+\.\d+ \./, 'the short from-your-project-dir form is the displayed one');
   const start = read('site/content/start.html');
   assert.match(start, /Claude Code plugin/);
   assert.match(start, /temporary evaluation/, 'the temporary path is explicit');

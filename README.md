@@ -19,7 +19,7 @@
 **See what your AI edits affect.**
 
 ```bash
-npx -y @ghostlygawd/codeweb .
+npx -y @ghostlygawd/codeweb@0.16.0 .
 ```
 
 **Structural checks for AI code changes.** codeweb's gate builds
@@ -73,7 +73,7 @@ The map also shows relationships that are not visible in one file. These relatio
 
 ```
 cd your-project
-npx -y @ghostlygawd/codeweb .
+npx -y @ghostlygawd/codeweb@0.16.0 .
 ```
 
 For a repository with 3,000 symbols, the first map takes approximately 3 seconds. Open
@@ -242,9 +242,12 @@ provides one recipe for Claude Code, Cursor, Windsurf, Gemini CLI, or Codex. Pri
 and check local setup from your project:
 
 ```bash
-npx -y @ghostlygawd/codeweb setup --client cursor
-npx -y @ghostlygawd/codeweb doctor
+npx -y @ghostlygawd/codeweb@0.16.0 setup --client cursor
+npx -y @ghostlygawd/codeweb@0.16.0 doctor
 ```
+
+Every recipe pins a release, so your client keeps running that version until you change the
+number after `@ghostlygawd/codeweb@`. Doctor warns about an older recipe without a version.
 
 Setup prints configuration without replacing files. Doctor checks the local server and graph;
 a successful local check does not prove an editor connection. Restart your client, ask your
@@ -253,7 +256,7 @@ agents to run `codeweb_callers`, and check a returned source location.
 **Map a repository without an AI agent:** Run one command from your project directory:
 ```
 cd your-project
-npx -y @ghostlygawd/codeweb .    # ~3 s for 3,000 symbols — then open .codeweb/report.html
+npx -y @ghostlygawd/codeweb@0.16.0 .    # ~3 s for 3,000 symbols — then open .codeweb/report.html
 ```
 
 For a temporary evaluation, use the `npx` command. It creates the map without a permanent
@@ -319,7 +322,7 @@ See [the recorded scope](reports/paperclip-pilot/readiness-01/PACKAGED-ACCEPTANC
 **The plugin registers the server automatically.** To register the standalone server, run:
 
 ```
-claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp
+claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp
 ```
 
 **Requires Codeweb 0.15.0 or later.** Use the installed MCP server, or register a source

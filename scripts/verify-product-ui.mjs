@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve, relative, extname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, die } from './lib/cli.mjs';
-import { clientRecipes } from './lib/client-setup.mjs';
+import { clientRecipes, npxCommand } from './lib/client-setup.mjs';
 import { resolvePlaywright, findChromium } from '../bench/experiments/report-scale.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -100,8 +100,8 @@ try {
     const panel = page.locator(`[data-setup-client="${recipe.id}"]`);
     assert.equal(await page.locator('[data-setup-client]:visible').count(), 1);
     assert.equal(await panel.locator('pre code').textContent(), recipe.content);
-    assert.equal(await page.locator('#setup-command').textContent(), `npx -y @ghostlygawd/codeweb setup --client ${recipe.id}`);
-    assert.equal(await page.locator('#doctor-command').textContent(), `npx -y @ghostlygawd/codeweb doctor --client ${recipe.id} --config ${recipe.configPath}`);
+    assert.equal(await page.locator('#setup-command').textContent(), `${npxCommand()} setup --client ${recipe.id}`);
+    assert.equal(await page.locator('#doctor-command').textContent(), `${npxCommand()} doctor --client ${recipe.id} --config ${recipe.configPath}`);
     await panel.getByRole('button', { name: 'Copy recipe' }).click();
     await panel.getByRole('status').filter({ hasText: 'Copied.' }).waitFor();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), recipe.content);

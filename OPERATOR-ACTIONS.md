@@ -92,8 +92,9 @@ What the run does, in order (task T0.2):
 2. `publish` finds the existing v0.16.1 GitHub Release. It is public, but npm lacks 0.16.1, so
    the run demotes it to a draft. Then it attaches the `.vsix`, publishes to npm, waits until
    `npm view` serves 0.16.1, and marks the release public and Latest again.
-3. `site` writes `0.16.1` to `site/data/published-version.json`, rebuilds `docs/`, and pushes a
-   `site: advertise published v0.16.1` commit to `main`. That push rebuilds Pages.
+3. `site` writes `0.16.1` to `site/data/published-version.json`, moves the plugin's npm pin and
+   every npx recipe pin (README, `docs/*.md`, the editor lens) to it, rebuilds `docs/`, and pushes
+   a `site: advertise published v0.16.1` commit to `main`. That push rebuilds Pages.
 
 Until this run succeeds, the site advertises 0.16.0, the version npm serves.
 
@@ -107,8 +108,8 @@ npm view @ghostlygawd/codeweb dist-tags.latest           # 0.16.1
 ```
 
 The `mcp-registry` workflow starts by itself after the release run succeeds. The live start
-page's npm quickstart should pin `@ghostlygawd/codeweb@0.16.1`, and the footer should say
-`v0.16.1`.
+page's npm quickstart and setup recipes should pin `@ghostlygawd/codeweb@0.16.1`, the README's
+npx commands should too, and the footer should say `v0.16.1`.
 
 One thing to know about the provenance. This run is dispatched on `main`, so the signed
 statement names the tip of `main` as its source commit, even though the tarball is built from

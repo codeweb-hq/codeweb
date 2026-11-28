@@ -345,6 +345,7 @@ jobs:
   # site/data/published-version.json, and only this job moves it, after the publish verified.
   # PLG-10: stamp-site moves the plugin's npm pin (.claude-plugin/marketplace.json) in the same
   # commit, so plugin installs follow verified publishes only.
+  # T5.6: the npx recipe pins (README, docs/*.md, the editor lens) move in the same commit.
   # Pages deploys from main:/docs, and a push by GITHUB_TOKEN still starts pages-build-deployment
   # (the weekly ledger commits prove it), so the push below is the Pages rebuild. A prerelease
   # never becomes the site stamp. Protecting main needs a way for this push through; see the
@@ -387,6 +388,9 @@ jobs:
           for attempt in 1 2 3; do
             node scripts/release-steps.mjs stamp-site "$VERSION"
             node site/build.mjs
+            # T5.6: stamp-site also moves the npx recipe pins in README, docs/*.md and the editor
+            # lens; -u stages those tracked files, the explicit paths add any new docs/ page.
+            git add -u
             git add site/data/published-version.json .claude-plugin/marketplace.json docs
             if git diff --cached --quiet; then
               echo "site already advertises the published version — nothing to push"

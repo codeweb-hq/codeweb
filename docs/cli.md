@@ -3,12 +3,12 @@
 The tables the code actually implements. When something here disagrees with `--help`, `--help`
 wins and this file has a bug — please report it.
 
-## Bins (`npm i -g @ghostlygawd/codeweb`, or `npx -y -p @ghostlygawd/codeweb <bin>`)
+## Bins (`npm i -g @ghostlygawd/codeweb`, or `npx -y -p @ghostlygawd/codeweb@0.16.0 <bin>`)
 
 | bin | what it runs | typical call |
 |---|---|---|
 | `codeweb` | map, setup, diagnostics, review, or PR gate | `codeweb .` — map the current repo into `./.codeweb/` |
-| `codeweb-mcp` | the MCP stdio server (28 read-only tools) | `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp` |
+| `codeweb-mcp` | the MCP stdio server (28 read-only tools) | `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp` |
 | `codeweb-query` | graph queries (`scripts/query.mjs`) | `codeweb-query --impact <symbol>` from a mapped repo |
 | `codeweb-diff` | the regression gate (`scripts/diff.mjs`) | `codeweb-diff before.json after.json` — exit 1 on a regression |
 
@@ -35,7 +35,7 @@ children's output are **stderr** — `codeweb . | grep mapped` and `codeweb . 2>
 
 ## Package subcommands
 
-Run these commands through an installed `codeweb` bin or replace `codeweb` with `npx -y @ghostlygawd/codeweb`.
+Run these commands through an installed `codeweb` bin or replace `codeweb` with `npx -y @ghostlygawd/codeweb@0.16.0`.
 Each subcommand supports `--help`.
 
 | Command | Required input | Result |

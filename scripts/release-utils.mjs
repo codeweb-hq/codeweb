@@ -10,7 +10,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg } from './lib/claim-surfaces.mjs';
+import { auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg, auditNpxPins } from './lib/claim-surfaces.mjs';
 
 export const readText = (p) => readFileSync(p, 'utf8');
 export const writeText = (p, s) => writeFileSync(p, s);
@@ -437,6 +437,7 @@ export function checkConsistency(root) {
   problems.push(...auditPilotFraming(root));
   problems.push(...auditDemoCounts(root));
   problems.push(...auditOldOrg(root));
+  problems.push(...auditNpxPins(root)); // T5.6 (CLI-22, SEC-19)
 
   // VER-F7: the requirements companion (docs/requirements/*.yaml, digest-baselined 2026-07-29)
   // references SPEC ACs by id; a renumbered or dropped AC would silently orphan its trace

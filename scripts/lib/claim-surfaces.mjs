@@ -6,7 +6,7 @@
 // surface and the drafts test imports the same list. Pure functions over a repo root, so tests
 // can pin them on fixture trees.
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (root, rel) => readFileSync(join(root, rel), 'utf8');
@@ -253,4 +253,66 @@ export function auditOldOrg(root) {
     });
   }
   return problems;
+}
+
+// T5.6 (CLI-22, SEC-19): an npx recipe that launches codeweb names the version npm serves
+// (site/data/published-version.json). An unpinned recipe runs npm's `latest` on every agent start,
+// so one bad publish reaches every configured editor; a pin npm does not serve fails to install.
+// Built pages and product.json carry `{{version}}`, filled by site/build.mjs from the same stamp;
+// literal pins (README, docs/*.md, the editor lens) move with the stamp in release-steps stamp-site.
+// Group 1 is whatever follows `@` after the package name, or undefined when nothing does.
+const NPX_RECIPE_RE = /npx\s+(?:(?:-y|--yes)\s+)?(?:(?:-p|--package)(?:\s+|=))?@ghostlygawd\/codeweb(?![\w-])(?:@([^\s`'"<>)\]]*))?/g;
+const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
+// Dated records keep the command they recorded: audits, specs, reviews, receipts, the changelog,
+// the ADR log, and the terminal recordings under assets/screens.
+const PIN_SKIP_DIRS = new Set([...OLD_ORG_SKIP_DIRS, 'bench', 'reports', 'evidence', 'docs/specs', 'docs/decisions',
+  'docs/proposals', 'assets/screens']);
+const PIN_SKIP_FILES = new Set([...OLD_ORG_SKIP_FILES, 'DECISIONS.md']);
+const isPinRecord = (rel) => PIN_SKIP_FILES.has(rel) || /^docs\/[\w-]*review-\d{4}-\d{2}-\d{2}\.md$/.test(rel);
+
+function walkPinSurfaces(root, rel = '', out = []) {
+  for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (!PIN_SKIP_DIRS.has(r)) walkPinSurfaces(root, r, out); }
+    else if (e.isFile() && OLD_ORG_TEXT.test(e.name) && !isPinRecord(r)) out.push(r);
+  }
+  return out;
+}
+
+const publishedVersion = (root) => JSON.parse(read(root, 'site/data/published-version.json')).version;
+
+/** Every npx recipe outside the records that is unpinned, floating, or pinned to another version
+ *  than the one npm serves, as `rel:line …`. Skipped when the repo has no stamp (fixture trees). */
+export function auditNpxPins(root) {
+  if (!existsSync(join(root, 'site', 'data', 'published-version.json'))) return [];
+  const want = publishedVersion(root);
+  const fix = `pin @ghostlygawd/codeweb@${want}, the version npm serves (site/data/published-version.json); in site/content and product.json write @{{version}}`;
+  const problems = [];
+  for (const rel of walkPinSurfaces(root).sort()) {
+    const text = read(root, rel);
+    if (!text.includes('@ghostlygawd/codeweb')) continue;
+    text.split('\n').forEach((line, i) => {
+      for (const m of line.matchAll(NPX_RECIPE_RE)) {
+        const pin = m[1];
+        if (pin === want || pin === '{{version}}' || pin?.startsWith('${')) continue;
+        const what = pin === undefined || pin === '' ? 'has no version, so it runs npm latest on every start'
+          : SEMVER.test(pin) ? `pins ${pin}, which is not the version npm serves` : `pins the floating tag "${pin}"`;
+        problems.push(`${rel}:${i + 1} npx recipe "${m[0]}" ${what} — ${fix}`);
+      }
+    });
+  }
+  return problems;
+}
+
+/** release-steps stamp-site: move every literal recipe pin on the audited surfaces to `version`.
+ *  Unpinned and floating recipes are left for auditNpxPins to report. Returns the changed files. */
+export function writeNpxPins(root, version) {
+  const changed = [];
+  for (const rel of walkPinSurfaces(root)) {
+    const before = read(root, rel);
+    if (!before.includes('@ghostlygawd/codeweb@')) continue;
+    const after = before.replace(NPX_RECIPE_RE, (m, pin) => (pin && SEMVER.test(pin) ? m.slice(0, m.length - pin.length) + version : m));
+    if (after !== before) { writeFileSync(join(root, rel), after); changed.push(rel); }
+  }
+  return changed;
 }

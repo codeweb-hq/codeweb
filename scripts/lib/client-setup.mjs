@@ -1,5 +1,5 @@
 // One recipe source for the CLI, local diagnostics, and setup page.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,11 +12,12 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
  *  publish); package.json can be ahead of npm, and an unpublished pin breaks installs (0.16.1).
  *  The npm tarball ships no site/, so an installed copy pins its own version: npm served it. */
 export function pinnedVersion(root = PACKAGE_ROOT) {
-  const stamp = join(root, 'site', 'data', 'published-version.json');
-  if (existsSync(stamp)) return JSON.parse(readFileSync(stamp, 'utf8')).version;
-  return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+  for (const file of [join(root, 'site', 'data', 'published-version.json'), join(root, 'package.json')]) {
+    try { const { version } = JSON.parse(readFileSync(file, 'utf8')); if (version) return version; } catch { /* next source */ }
+  }
+  return null; // a bare copy of scripts/ (the evidence runtime): importing cli.mjs must not throw
 }
-export const packageSpec = (root) => `${PACKAGE_NAME}@${pinnedVersion(root)}`;
+export const packageSpec = (root) => { const v = pinnedVersion(root); return v ? `${PACKAGE_NAME}@${v}` : PACKAGE_NAME; };
 /** The shell prefix for one-shot commands: `${npxCommand()} .` maps the current directory. */
 export const npxCommand = (root) => `npx -y ${packageSpec(root)}`;
 
