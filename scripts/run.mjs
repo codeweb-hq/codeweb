@@ -21,7 +21,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { SCAN_CACHE_NAME, parseArgs } from './lib/cli.mjs';
+import { SCAN_CACHE_NAME, parseArgs, parsePort, PORT_RANGE_HINT } from './lib/cli.mjs';
 import { ensureWorkspace, safeWrite } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
@@ -48,7 +48,7 @@ const USAGE = `usage: run.mjs [<SRC>] [--target <label>] [--out-dir <dir>] [--op
   --out-dir <dir>  where the artifacts go (default: <SRC>/.codeweb — where MCP + hooks find them)
   --doctor         diagnose this installation and target without creating or changing a map
   --open           open report.html when the map is built
-  --serve          after the map, serve the workspace at http://127.0.0.1:<port> (localhost only)
+  --serve          after the map, serve report.html at http://127.0.0.1:<port> (localhost only)
   --port <n>       with --serve: the port to serve on (default: a free port the system picks)
   --full           recompute every stage (skip the fragment memo + edge cache)
   --allow-empty    permit a target with no supported source (writes an empty map)
@@ -74,7 +74,7 @@ const { opts: flags, pos } = parseArgs(process.argv.slice(2), {
     doctor: { type: 'bool', default: false },
     open: { type: 'bool', default: false },
     serve: { type: 'bool', default: false },         // AI-IDEAS/reach: give the report a real origin, localhost only
-    port: { type: 'number', default: null, min: 0 }, // CLI-14: --serve's port, forwarded to serve.mjs
+    port: { type: 'string', default: null },         // CLI-14: --serve's port, checked below, forwarded to serve.mjs
     full: { type: 'bool', default: false },
     'allow-empty': { type: 'bool', default: false }, // forwarded to extract: skip the empty-map guard
     stages: { type: 'string', default: null },       // finding #42: partial pipeline (trend fast path)
@@ -102,6 +102,8 @@ if (opts.stages !== null && opts.stages !== 'through-overlap') { console.error(`
 const partial = opts.stages === 'through-overlap';
 // CLI-14: --port only means something to --serve; refuse it before any work rather than ignore it.
 if (opts.port !== null && !opts.serve) { console.error(`[run] --port needs --serve (it picks the port --serve listens on)\n${USAGE}`); process.exit(2); }
+// A bad port used to surface only after the whole map, as a RangeError from serve.mjs.
+if (opts.port !== null && parsePort(opts.port) === null) { console.error(`[run] --port ${PORT_RANGE_HINT} (got "${opts.port}")`); process.exit(2); }
 // Resolve the target against the CALLER's cwd (not the plugin root the stages run in) — a relative
 // <SRC> must mean the same thing as a relative --out-dir. Fail here with one clean line, not a
 // stage-level stack trace. API.md F2: a wrong path is an INPUT error — exit 2 like the sibling
@@ -162,7 +164,8 @@ const S = (p) => join(ROOT, p);
 const stageFailed = (label, e) => {
   const why = typeof e?.status === 'number' ? `exit ${e.status}` : (e?.code || e?.signal || null);
   console.error(`\n[run] stage '${label}' failed${why ? ` (${why})` : ''} — aborting`);
-  process.exit(1);
+  // CLI-14: serve exits 2 for a busy port, an input error after a good map; keep that code.
+  process.exit(label === 'serve' && e?.status === 2 ? 2 : 1);
 };
 const run = (label, file, args, useEnv) => {
   console.error(`\n[run] ${label}`);
@@ -414,4 +417,4 @@ if (opts.json) {
   }
 }
 // reach: --serve keeps the process alive serving THIS workspace on localhost (Ctrl-C to stop).
-if (!partial && opts.serve) run('serve', S('scripts/serve.mjs'), [ws, ...(opts.port !== null ? ['--port', String(opts.port)] : [])], false);
+if (!partial && opts.serve) run('serve', S('scripts/serve.mjs'), [ws, ...(opts.port !== null ? ['--port', String(parsePort(opts.port))] : [])], false);

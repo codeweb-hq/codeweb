@@ -122,6 +122,16 @@ export function parseArgs(argv, spec) {
   return { opts, pos };
 }
 
+/**
+ * CLI-14: a TCP port as typed on the command line: a whole decimal number from 0 to 65535, else
+ * null. parseInt read `1.5` as 1, and an out-of-range number made server.listen throw a RangeError
+ * that no 'error' handler sees, so callers refuse with one line before doing any work.
+ */
+export function parsePort(v) {
+  return /^\d{1,5}$/.test(String(v)) && Number(v) <= 65535 ? Number(v) : null;
+}
+export const PORT_RANGE_HINT = 'must be a whole number from 0 to 65535';
+
 /** Set the exit code WITHOUT killing pending stdout writes. Callers must fall off the end. */
 export function finish(code = 0) {
   process.exitCode = code;
