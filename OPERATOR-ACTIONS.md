@@ -56,8 +56,16 @@ The values are case-sensitive. They bind to the repo's current home, and the rep
 not match.
 
 npm also checks that `package.json` `repository.url` matches the repo exactly. At tag `v0.16.1`
-it is `https://github.com/codeweb-hq/codeweb.git`, which matches. Trusted publishing works only
-on GitHub-hosted runners, and the release jobs run on `ubuntu-latest`.
+it is `https://github.com/codeweb-hq/codeweb.git`. That should match. npm accepted 0.16.0 with
+provenance under the same URL shape (npm normalizes it to `git+https://….git`). But npm's docs
+do not say whether the `.git` suffix is tolerated for trusted publishing, so it is not proven.
+
+If the 0.16.1 publish fails with `E422` or a repository mismatch, 0.16.1 cannot be repaired in
+place: the tag commit cannot be edited. Ship 0.16.2 instead, with `repository.url` set to exactly
+`https://github.com/codeweb-hq/codeweb`.
+
+Trusted publishing works only on GitHub-hosted runners, and the release jobs run on
+`ubuntu-latest`.
 
 npm's requirements, from https://docs.npmjs.com/trusted-publishers: npm CLI 11.5.1 or later and
 Node 22.14.0 or later. The workflow installs npm 11.21.3 and fails early if Node is older than
