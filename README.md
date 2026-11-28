@@ -468,8 +468,8 @@ The planned paid half is a separate hosted service, **codeweb Teams**: the gate 
 held across every repo in an org. Billing lives only in that service, so a payment problem
 degrades the hosted tier and **never breaks** your local tooling or your CI.
 
-Hosted availability is not established by this repository’s local checks. The pricing page
-retains the sign-up doorway.
+codeweb Teams is not open for installs yet. To hear when it opens, select
+**Watch → Custom → Releases** on [the GitHub repository](https://github.com/codeweb-hq/codeweb).
 
 Read the full contract on
 [the boundary page](https://codeweb-hq.github.io/codeweb/boundary.html), and the planned Teams

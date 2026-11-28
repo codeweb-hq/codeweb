@@ -33,9 +33,9 @@ Current status within that pick:
 - **C/C++ support** — the most-requested missing language, unblocked by amendment A2, which
   ratified official tree-sitter org releases as a second trusted source. The provenance bar
   itself is unchanged (`scripts/grammars/PROVENANCE.md`).
-- **The hosted Teams build** — green-lit by amendment A1; it lives in a separate repository so
-  the local product keeps taking no accounts, no telemetry, and no license keys. Hosted
-  availability is not verified by this repository’s readiness evidence; pricing remains intent.
+- **The hosted Teams build** — green-lit by amendment A1 and planned as a separate service in a
+  separate repository, so the local product keeps taking no accounts, no telemetry, and no
+  license keys. Teams is not open for installs (CHARTER R5); pricing remains intent.
 
 **0.15.0 delivered.** Known unsupported same-line JS/TS declarations now
 produce bounded diagnostics and an inconclusive gate result. This contains the reported

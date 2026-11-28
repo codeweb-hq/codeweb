@@ -44,7 +44,8 @@ function sourceLocation(file, line, source) {
  * through its first annoying red X.
  * opts.upgrade (REVENUE §3 row 1): set false when the caller renders its own dashboard link — the
  * hosted service appends a footer pointing at the customer's real dashboard, and two dashboard
- * links in one comment, one of them marketing, is worse than either alone.
+ * links in one comment, one of them marketing, is worse than either alone. The line never renders
+ * under a verdict other than a pass, whatever the caller passes (CHARTER R5).
  * opts.graph is the after graph for symbol locations. opts.source optionally supplies
  * { repositoryUrl, ref, target } for immutable GitHub links; missing/invalid context stays text.
  */
@@ -112,9 +113,14 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
   L.push('');
   // R7: the footer finally links home — this comment is codeweb's highest-frequency impression
   // on people who never installed it.
-  L.push('<sub>codeweb structural review (same verdict as the gate). Reproduce locally: `node scripts/ci-gate.mjs --base <base-sha> --target <dir>` · [map your own repo with codeweb →](https://github.com/GhostlyGawd/codeweb) · free & local · [support the project](https://github.com/sponsors/GhostlyGawd)</sub>');
-  // REVENUE §3 row 1: the attribution above is unconditional; this one line is the upgrade moment,
-  // and it answers the suppression lever. Footer region only — never the verdict or the findings.
-  if (upgrade && !placementsSuppressed()) L.push(TEAMS_DASHBOARD_LINE);
+  // The attribution is unconditional; the sponsor link is an ask, so it answers the suppression
+  // lever like every other ask (CLI-21, OPS-31).
+  const asks = !placementsSuppressed();
+  L.push('<sub>codeweb structural review (same verdict as the gate). Reproduce locally: `node scripts/ci-gate.mjs --base <base-sha> --target <dir>` · [map your own repo with codeweb →](https://github.com/GhostlyGawd/codeweb) · free & local' +
+    (asks ? ' · [support the project](https://github.com/sponsors/GhostlyGawd)' : '') + '</sub>');
+  // REVENUE §3 row 1: this one line is the upgrade moment. Footer region only — never the verdict
+  // or the findings — and only under a pass (CHARTER R5): an upsell under a red X reads as ransom.
+  const passed = p.ok === true && p.status !== 'inconclusive';
+  if (upgrade && passed && asks) L.push(TEAMS_DASHBOARD_LINE);
   return L.join('\n') + '\n';
 }
