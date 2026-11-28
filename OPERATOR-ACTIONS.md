@@ -33,8 +33,17 @@ merge runs the old token-based workflow and fails again.
    | Repository | `codeweb` |
    | Workflow filename | `release.yml` (file name only, no `.github/workflows/` path) |
    | Environment name | leave empty |
+   | Allowed actions | allow direct publishing with `npm publish`; dist-tag management can stay off |
 
-4. Click **Set up connection** (or **Save**).
+4. Save the trusted publisher.
+
+The **Allowed actions** row matters. npm always allows `npm stage publish` (which waits for a
+maintainer to approve it on npmjs.com), but direct `npm publish` must be allowed explicitly.
+The workflow runs `npm publish --tag latest` (or `--tag next` for a prerelease), which sets the
+dist-tag as part of the publish.
+
+npm's requirements, from https://docs.npmjs.com/trusted-publishers: npm CLI 11.5.1 or later
+(the workflow installs 11.21.3) and Node 22.14.0 or later (the workflow uses the latest Node 22).
 
 The values are case-sensitive and bind to the repo's current home. The repo moved from
 `GhostlyGawd/codeweb` to `codeweb-hq/codeweb`, so a publisher configured for the old owner would
@@ -54,6 +63,18 @@ The tag `v0.16.1` already exists, so the run checks out the tag commit (`69f0584
 tree. It does not pack the tip of `main` (finding OPS-11). The log line reads
 `tag v0.16.1 already exists — releasing its commit 69f0584…`.
 
+What the run does, in order (task T0.2):
+
+1. `gate` waits for the `ci` and `check` push runs on `69f0584` and requires both green. They
+   passed on 2026-10-31.
+2. `publish` finds the existing v0.16.1 GitHub Release. It is public, but npm lacks 0.16.1, so
+   the run demotes it to a draft. Then it attaches the `.vsix`, publishes to npm, waits until
+   `npm view` serves 0.16.1, and marks the release public and Latest again.
+3. `site` writes `0.16.1` to `site/data/published-version.json`, rebuilds `docs/`, and pushes a
+   `site: advertise published v0.16.1` commit to `main`. That push rebuilds Pages.
+
+Until this run succeeds, the site advertises 0.16.0, the version npm serves.
+
 ### Step 3. Verify
 
 ```sh
@@ -63,7 +84,9 @@ npm view @ghostlygawd/codeweb homepage                   # https://codeweb-hq.gi
 npm view @ghostlygawd/codeweb dist-tags.latest           # 0.16.1
 ```
 
-The `mcp-registry` workflow starts by itself after the release run succeeds.
+The `mcp-registry` workflow starts by itself after the release run succeeds. The live start
+page's npm quickstart should pin `@ghostlygawd/codeweb@0.16.1`, and the footer should say
+`v0.16.1`.
 
 One thing to know about the provenance. This run is dispatched on `main`, so the signed
 statement names the tip of `main` as its source commit, even though the tarball is built from
@@ -82,8 +105,12 @@ the tagged commit.
 3. Delete the repo secret: `gh secret delete NPM_TOKEN -R codeweb-hq/codeweb`.
 
 If Step 2 fails with `E404` or `ENEEDAUTH` on publish, the trusted publisher does not match.
-Recheck the four form values against the table above, then re-run the same dispatch. The run is
+Recheck the form values against the table above, then re-run the same dispatch. The run is
 safe to repeat.
+
+When you protect `main` (section 7 and task T0.7), give `github-actions[bot]` the same narrow
+bypass as the weekly ledger commit. Without it, the `site` job cannot push the version stamp,
+and the release run ends red after npm has already published.
 
 ## 1. GitHub repo settings (SEO F1 · two browser steps, once · highest reach)
 

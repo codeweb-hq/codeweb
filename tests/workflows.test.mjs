@@ -17,10 +17,14 @@ const gate = wf('codeweb-gate.yml');
 
 // ---- finding #2: the release path runs the suite, guards dispatch, pins its toolchain ----------
 
-test('release.yml: publish needs the test job — no publish path skips the suite', () => {
-  assert.match(release, /^\s*needs:\s*test\s*$/m, 'publish must declare needs: test');
-  assert.match(release, /npm test/, 'a release job step must run the suite');
-  assert.match(release, /check-consistency/, 'a release job step must run the consistency gate');
+// OPS-22: the old `test` job re-ran a subset (ubuntu, Node 22, npm test + consistency). The gate
+// now requires the repo's FULL CI (ci.yml: os x node matrix, no-AST, bench, consistency + site
+// freshness; check.yml: scripts/check) to be green for the exact commit being released.
+test('release.yml: publish needs the CI gate, which requires green ci and check runs for the release commit', () => {
+  assert.match(release, /^\s*needs:\s*gate\s*$/m, 'publish must declare needs: gate');
+  assert.match(release, /release-steps\.mjs ci-green/, 'the gate job runs the full-CI check');
+  assert.match(release, /--sha "\$\{?SHA\}?"/, 'the check is keyed on the resolved release commit');
+  assert.match(release, /actions: read/, 'reading workflow runs needs actions: read');
 });
 
 test('release.yml: dispatched refs must be ancestors of origin/main, checked before tag creation', () => {
@@ -64,13 +68,70 @@ test('release.yml: npm publishes through trusted publishing — no token, npm >=
 
 test('release.yml: a dispatch that reuses an existing tag publishes from the tag commit, not main', () => {
   // OPS-11: re-dispatching 0.16.1 from main's tip (4 ledger commits ahead) would have packed
-  // main's tree under the 0.16.1 version.
-  assert.match(release, /git checkout --detach "v\$\{?VERSION\}?\^\{commit\}"/, 'an existing tag is checked out before packing');
-  const checkoutAt = release.search(/git checkout --detach "v/);
+  // main's tree under the 0.16.1 version. The gate resolves an existing tag to its commit; the
+  // publish job checks out exactly that commit, and CI is checked for that same commit.
+  assert.match(release, /git rev-parse "v\$\{?VERSION\}?\^\{commit\}"/, 'an existing tag resolves to its commit');
+  assert.match(release, /ref: \$\{\{ needs\.gate\.outputs\.sha \}\}/, 'publish checks out the resolved release commit');
+  const checkoutAt = release.indexOf('needs.gate.outputs.sha }}');
   const guardAt = release.indexOf('Verify version matches package.json');
   const publishAt = release.indexOf('npm publish --provenance');
-  assert.ok(checkoutAt !== -1 && checkoutAt < guardAt, 'the tag checkout happens before the package.json version guard');
-  assert.ok(checkoutAt < publishAt, 'the tag checkout happens before npm publish');
+  assert.ok(checkoutAt !== -1 && checkoutAt < guardAt, 'the release-commit checkout happens before the package.json version guard');
+  assert.ok(checkoutAt < publishAt, 'the release-commit checkout happens before npm publish');
+});
+
+// ---- OPS-09 / OPS-26 / OPS-23 / UX-02: announce only what was verified ------------------------
+
+test('release.yml: draft release, attach .vsix, npm publish, verify npm view, then mark Latest', () => {
+  // OPS-09: v0.16.1 went "Latest" on GitHub 16 s before npm failed. The release now stays a
+  // draft until npm serves the version.
+  const steps = [
+    ['draft release', release.search(/gh release create "\$TAG"[^\n]*\\\n(?:[^\n]*\\\n)*[^\n]*--draft/)],
+    ['.vsix upload', release.indexOf('gh release upload')],
+    ['npm publish', release.indexOf('npm publish --provenance')],
+    ['npm view verify', release.indexOf('Verify npm serves the version')],
+    ['mark Latest', release.indexOf('--draft=false')],
+  ];
+  for (const [name, at] of steps) assert.ok(at !== -1, `${name} step is missing`);
+  for (let i = 1; i < steps.length; i++) {
+    assert.ok(steps[i - 1][1] < steps[i][1], `${steps[i - 1][0]} must come before ${steps[i][0]}`);
+  }
+  assert.match(release, /--draft=false --latest\b/, 'a stable release is marked Latest only at the end');
+});
+
+test('release.yml: a missing publish credential fails the job; no green "prep only" path', () => {
+  // OPS-26: the old step printed a notice and exited 0 when the token was missing.
+  assert.doesNotMatch(release, /prep only/i);
+  assert.match(release, /ACTIONS_ID_TOKEN_REQUEST_URL/, 'the job checks the OIDC credential is present before publishing');
+  const oidcAt = release.indexOf('ACTIONS_ID_TOKEN_REQUEST_URL');
+  const failAt = release.indexOf('exit 1', oidcAt);
+  assert.ok(failAt !== -1 && failAt - oidcAt < 400, 'a missing OIDC credential exits 1');
+});
+
+test('release.yml: a prerelease publishes to the npm next tag, never latest', () => {
+  assert.match(release, /release-steps\.mjs dist-tag/, 'the gate computes the dist-tag');
+  assert.match(release, /npm publish --provenance --access public --tag "\$DIST_TAG"/, 'every publish names its dist-tag');
+});
+
+test('release.yml: the site stamp is written after npm verifies, then Pages rebuilds from the push', () => {
+  // UX-02: the live quickstart pinned 0.16.1, which npm never had. The site now stamps the
+  // published version, written by this job only after npm serves it.
+  const siteAt = release.search(/^ {2}site:\s*$/m);
+  assert.ok(siteAt !== -1, 'a site job exists');
+  const site = release.slice(siteAt);
+  assert.match(site, /needs:\s*\[gate, publish\]/, 'the site job runs only after a verified publish');
+  const viewAt = site.search(/npm view "\$PKG@\$VERSION" version/);
+  const stampAt = site.indexOf('release-steps.mjs stamp-site');
+  const buildAt = site.indexOf('node site/build.mjs');
+  const pushAt = site.indexOf('git push');
+  assert.ok(viewAt !== -1 && viewAt < stampAt && stampAt < buildAt && buildAt < pushAt,
+    'order: npm view (fails if empty) -> stamp -> site build -> push to main (Pages rebuilds)');
+});
+
+test('ci.yml: the site version stamp must exist on npm before the site build', () => {
+  const at = ci.indexOf('published-version.json');
+  assert.ok(at !== -1, 'ci reads the site stamp');
+  assert.ok(at < ci.indexOf('node site/build.mjs'), 'the npm check runs before the site build');
+  assert.match(ci, /npm view "\$N@\$V" version/);
 });
 
 // ---- finding #3: CI breadth (matrix), AST tier can't silently un-test itself, gate sees deps ---

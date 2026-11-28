@@ -541,3 +541,73 @@ export function rollChangelog(md, version, date, repo = 'https://github.com/Ghos
   }
   return out;
 }
+
+// ---- release workflow helpers (T0.2: the release announces only what it verified) ----------
+// .github/workflows/release.yml calls these through scripts/release-steps.mjs.
+
+const STABLE = /^\d+\.\d+\.\d+$/;
+export const isPrerelease = (v) => /^\d+\.\d+\.\d+-[\w.]+$/.test(v);
+
+/** OPS-23: the npm dist-tag for a version. A prerelease goes to `next`, so `npx` users who ask
+ *  for the default `latest` never land on a release candidate. */
+export function npmDistTag(version) {
+  return isPrerelease(version) ? 'next' : 'latest';
+}
+
+/** OPS-22: the workflows whose push runs must all be green for the commit being released.
+ *  ci.yml is the os x node matrix, no-AST, bench and consistency (site freshness included);
+ *  check.yml is the harness gate. product-ui runs on pull requests only, so it has no push run. */
+export const RELEASE_CI_WORKFLOWS = ['ci.yml', 'check.yml'];
+
+/**
+ * OPS-22: decide whether CI is green for one commit. `runsByWorkflow` maps a workflow file to
+ * the push runs `gh run list --commit <sha> --event push --json status,conclusion` returned.
+ * Any finished run that did not succeed is red at once, even while another run is going. A
+ * workflow with no run yet is pending until `graceExpired`, then red: a commit CI never ran on
+ * (a tag on a branch commit, a bot commit) cannot be released.
+ */
+export function ciVerdict(runsByWorkflow, { graceExpired = true } = {}) {
+  const entries = Object.entries(runsByWorkflow);
+  if (!entries.length) return { state: 'red', reason: 'no CI workflows to check' };
+  const waiting = [];
+  for (const [wf, runs] of entries) {
+    if (!runs.length) {
+      if (graceExpired) return { state: 'red', reason: `no push run of ${wf} for this commit` };
+      waiting.push(`${wf}: no run yet`);
+      continue;
+    }
+    const bad = runs.find((r) => r.status === 'completed' && r.conclusion !== 'success');
+    if (bad) return { state: 'red', reason: `${wf} concluded ${bad.conclusion || 'without a result'}` };
+    const open = runs.filter((r) => r.status !== 'completed').length;
+    if (open) waiting.push(`${wf}: ${open} run(s) not finished`);
+  }
+  if (waiting.length) return { state: 'pending', reason: waiting.join('; ') };
+  return { state: 'green', reason: `${entries.map(([wf]) => wf).join(' and ')} succeeded` };
+}
+
+const cmpStable = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+};
+
+/** UX-02: the site stamp after `published` reached npm, or null to leave it alone. Only a stable
+ *  version newer than the current stamp moves it: a prerelease, a re-release of the same
+ *  version, or a patch to an older line never rolls the site back or onto an RC. */
+export function nextSiteStamp(current, published) {
+  if (!STABLE.test(published)) return null;
+  if (STABLE.test(current || '') && cmpStable(published, current) <= 0) return null;
+  return published;
+}
+
+/** UX-02: where the site reads the version it advertises. Only the release job writes it, after
+ *  `npm view` confirms npm serves that version. */
+export const PUBLISHED_VERSION_FILE = join('site', 'data', 'published-version.json');
+
+export function readPublishedVersion(root) {
+  return JSON.parse(readText(join(root, PUBLISHED_VERSION_FILE))).version;
+}
+
+export function writePublishedVersion(root, version) {
+  writeText(join(root, PUBLISHED_VERSION_FILE), JSON.stringify({ version }, null, 2) + '\n');
+}

@@ -2,8 +2,8 @@
 /**
  * codeweb static site builder — zero dependencies, native Node modules only.
  *
- * Reads the canonical version from package.json and the canonical product facts
- * from site/data/product.json, renders the data-driven blocks (proof stats, tool
+ * Reads the published version from site/data/published-version.json and the canonical
+ * product facts from site/data/product.json, renders the data-driven blocks (proof stats, tool
  * grid, evidence ledger, tiers …), bundles the design system into one same-origin
  * stylesheet, fills the templates, and writes the static site into docs/.
  *
@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mcpToolCount } from '../scripts/release-utils.mjs';
+import { mcpToolCount, readPublishedVersion } from '../scripts/release-utils.mjs';
 import { parseArgs } from '../scripts/lib/cli.mjs';
 import { clientRecipes } from '../scripts/lib/client-setup.mjs';
 
@@ -32,7 +32,6 @@ const ASSETS = join(DOCS, 'assets');
 const read = (p) => readFileSync(p, 'utf8');
 const readSite = (...p) => read(join(SITE, ...p));
 
-const pkg = JSON.parse(read(join(ROOT, 'package.json')));
 const product = JSON.parse(readSite('data', 'product.json'));
 // COMPREHENSION C1: a tool card without a description once rendered the literal word
 // "undefined" on the live product page. Missing data fails the build, not the visitor.
@@ -41,7 +40,10 @@ for (const phase of product.toolPhases) {
     if (!t.desc) throw new Error(`product.json: tool "${t.name}" has no desc`);
   }
 }
-const VERSION = pkg.version;
+// UX-02: the site advertises the version npm serves, not package.json. A version bump lands on
+// main before npm has it (0.16.1 never reached npm, and the start page pinned it anyway). The
+// release job moves this stamp only after `npm view` confirms the publish.
+const VERSION = readPublishedVersion(ROOT);
 const YEAR = String(new Date().getFullYear());
 const BASE = product.pagesBase.replace(/\/?$/, '/');
 // #3 (IMPROVEMENTS.md): the tool/language counts in site prose derive from the same sources the

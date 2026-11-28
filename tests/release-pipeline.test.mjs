@@ -1,0 +1,111 @@
+// T0.2: the release announces only what it verified. Unit tests for the pure helpers the release
+// workflow calls (scripts/release-utils.mjs) and the thin CLI around them
+// (scripts/release-steps.mjs). The workflow ordering itself is pinned in workflows.test.mjs.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { PLUGIN_ROOT, runNode, script, tmpDir, cleanup, writeTree } from './helpers.mjs';
+import {
+  npmDistTag, ciVerdict, nextSiteStamp, readPublishedVersion, RELEASE_CI_WORKFLOWS,
+} from '../scripts/release-utils.mjs';
+
+// ---- OPS-23: prereleases never move `latest` ------------------------------------------------
+
+test('npmDistTag: a prerelease publishes to next, a stable version to latest', () => {
+  assert.equal(npmDistTag('1.0.0-rc.1'), 'next');
+  assert.equal(npmDistTag('0.17.0-beta'), 'next');
+  assert.equal(npmDistTag('0.16.1'), 'latest');
+});
+
+test('release-steps dist-tag prints the tag the publish command passes', () => {
+  const rc = runNode(script('release-steps.mjs'), ['dist-tag', '1.0.0-rc.1']);
+  assert.equal(rc.status, 0, rc.stderr);
+  assert.equal(rc.stdout.trim(), 'next');
+  const stable = runNode(script('release-steps.mjs'), ['dist-tag', '0.16.1']);
+  assert.equal(stable.stdout.trim(), 'latest');
+});
+
+test('release-steps rejects a version that is not semver', () => {
+  const r = runNode(script('release-steps.mjs'), ['dist-tag', 'banana']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /semver/);
+});
+
+// ---- OPS-22: release only a commit whose full CI is green -----------------------------------
+
+const ok = { status: 'completed', conclusion: 'success' };
+const failed = { status: 'completed', conclusion: 'failure' };
+const running = { status: 'in_progress', conclusion: '' };
+
+test('ciVerdict: the release gate reads both the ci and the check workflows', () => {
+  assert.deepEqual(RELEASE_CI_WORKFLOWS, ['ci.yml', 'check.yml']);
+});
+
+test('ciVerdict: green only when every required workflow has a run and all runs succeeded', () => {
+  assert.equal(ciVerdict({ 'ci.yml': [ok], 'check.yml': [ok, ok] }).state, 'green');
+});
+
+test('ciVerdict: any failed run is red, even while another run is still going', () => {
+  const v = ciVerdict({ 'ci.yml': [ok], 'check.yml': [failed, running] });
+  assert.equal(v.state, 'red');
+  assert.match(v.reason, /check\.yml/);
+  assert.match(v.reason, /failure/);
+});
+
+test('ciVerdict: cancelled and skipped runs are not green', () => {
+  assert.equal(ciVerdict({ 'ci.yml': [{ status: 'completed', conclusion: 'cancelled' }], 'check.yml': [ok] }).state, 'red');
+  assert.equal(ciVerdict({ 'ci.yml': [{ status: 'completed', conclusion: 'skipped' }], 'check.yml': [ok] }).state, 'red');
+});
+
+test('ciVerdict: a run still in progress is pending, not green', () => {
+  const v = ciVerdict({ 'ci.yml': [running], 'check.yml': [ok] });
+  assert.equal(v.state, 'pending');
+  assert.match(v.reason, /ci\.yml/);
+});
+
+test('ciVerdict: a commit CI never ran on is pending during the grace period, then red', () => {
+  assert.equal(ciVerdict({ 'ci.yml': [], 'check.yml': [ok] }, { graceExpired: false }).state, 'pending');
+  const v = ciVerdict({ 'ci.yml': [], 'check.yml': [ok] });
+  assert.equal(v.state, 'red');
+  assert.match(v.reason, /no push run of ci\.yml/);
+});
+
+test('ciVerdict: no workflows at all is red, never vacuously green', () => {
+  assert.equal(ciVerdict({}).state, 'red');
+});
+
+// ---- UX-02: the site stamps only a version npm actually serves ------------------------------
+
+test('nextSiteStamp: a newer stable published version moves the stamp', () => {
+  assert.equal(nextSiteStamp('0.16.0', '0.16.1'), '0.16.1');
+  assert.equal(nextSiteStamp('0.9.9', '0.10.0'), '0.10.0', 'numeric, not string, comparison');
+});
+
+test('nextSiteStamp: prereleases, re-releases and older versions leave the stamp alone', () => {
+  assert.equal(nextSiteStamp('0.16.1', '0.17.0-rc.1'), null);
+  assert.equal(nextSiteStamp('0.16.1', '0.16.1'), null);
+  assert.equal(nextSiteStamp('0.17.0', '0.16.2'), null);
+});
+
+test('the committed stamp is a stable version no newer than package.json', () => {
+  const stamp = readPublishedVersion(PLUGIN_ROOT);
+  const pkg = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8')).version;
+  assert.match(stamp, /^\d+\.\d+\.\d+$/);
+  assert.ok(stamp === pkg || nextSiteStamp(stamp, pkg) === pkg, `stamp ${stamp} must not be ahead of package.json ${pkg}`);
+});
+
+test('release-steps stamp-site writes the stamp only when it moves forward', () => {
+  const root = tmpDir('codeweb-stamp-');
+  try {
+    writeTree(root, { 'site/data/published-version.json': '{ "version": "0.16.0" }\n' });
+    const r = runNode(script('release-steps.mjs'), ['stamp-site', '0.16.1', '--root', root]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readPublishedVersion(root), '0.16.1');
+    const again = runNode(script('release-steps.mjs'), ['stamp-site', '0.17.0-rc.1', '--root', root]);
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stdout, /unchanged/);
+    assert.equal(readPublishedVersion(root), '0.16.1', 'a prerelease never becomes the site stamp');
+  } finally { cleanup(root); }
+});

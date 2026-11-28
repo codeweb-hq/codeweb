@@ -134,6 +134,18 @@ jobs:
       # "fail on regression" gate, applied to its marketing.
       - name: Check consistency
         run: node scripts/check-consistency.mjs
+      # UX-02: the site advertises site/data/published-version.json (moved by release.yml only
+      # after npm verifies). A stamp npm does not serve would put a failing install command on the
+      # live start page, which is what happened with 0.16.1.
+      - name: Site version stamp is published on npm
+        run: |
+          V="$(node -p "require('./site/data/published-version.json').version")"
+          N="$(node -p "require('./package.json').name")"
+          GOT="$(npm view "$N@$V" version 2>/dev/null || true)"
+          if [ "$GOT" != "$V" ]; then
+            echo "::error::site/data/published-version.json says $V, but npm view $N@$V is empty"
+            exit 1
+          fi
       # The website is a zero-dependency, deterministic build — it must build cleanly.
       - name: Build site
         run: node site/build.mjs

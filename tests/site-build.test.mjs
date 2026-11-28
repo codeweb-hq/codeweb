@@ -88,11 +88,17 @@ test('every page links the shared stylesheet and sets a canonical URL', () => {
   }
 });
 
-test('footer version is in lock-step with package.json', () => {
+// UX-02: the site advertises the version npm serves (site/data/published-version.json, written by
+// the release job after npm verifies), never an unreleased package.json bump. The live start page
+// once pinned @0.16.1 while npm ended at 0.16.0.
+test('footer, hero, quickstart pin and JSON-LD show the published version stamp', () => {
   runNode(BUILD, ['--out', OUT]);
-  const version = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8')).version;
+  const version = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'site', 'data', 'published-version.json'), 'utf8')).version;
   const home = readFileSync(join(OUT, 'index.html'), 'utf8');
   assert.ok(home.includes(`codeweb v${version}`), `footer should show v${version}`);
+  assert.ok(home.includes(`"softwareVersion":"${version}"`), `JSON-LD should say ${version}`);
+  const start = readFileSync(join(OUT, 'start.html'), 'utf8');
+  assert.ok(start.includes(`@ghostlygawd/codeweb@${version}`), `the quickstart should pin ${version}`);
 });
 
 test('pages are self-contained — no third-party network origins', () => {
