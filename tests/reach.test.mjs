@@ -114,7 +114,7 @@ test('RE6: the acquisition ledger runs on a schedule and appends where the docs 
   assert.match(wf, /acquisition-ledger\.jsonl/, 'appends the JSONL series');
   assert.match(wf, /api\.npmjs\.org\/downloads|npmjs\.org/, 'snapshots npm downloads (the 14-day-expiry problem)');
   const renderer = read('scripts/render-acquisition.mjs');
-  assert.match(wf, /render-acquisition\.mjs row/, 'the row is built by the renderer');
+  assert.match(wf, /render-acquisition\.mjs snapshot/, 'the row is fetched and built by the renderer');
   assert.match(renderer, /npmPeriodStart/, 'preserves the npm reporting-window start');
   assert.match(renderer, /npmPeriodEnd/, 'preserves the npm reporting-window cutoff');
   assert.match(wf, /downloads\/range\/2026-07-19:\$\{CUTOFF\}/, 'fetches the completed daily npm range');

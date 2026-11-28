@@ -4,6 +4,7 @@
 // Every input is an aggregate public counter or a public search result. No user-level data.
 //
 //   node scripts/render-acquisition.mjs <npm-range.json> [output.svg]   render the chart
+//   node scripts/render-acquisition.mjs snapshot --repo <owner/name> [--ledger <file>]  fetch + append
 //   node scripts/render-acquisition.mjs row --dir <dir> --repo <owner/name> [--ledger <file>]
 //   node scripts/render-acquisition.mjs check-measured [ledger]          exit 1 on a 2-week null
 //   node scripts/render-acquisition.mjs progress [ledger] [charter]      kill-criteria report
@@ -175,6 +176,7 @@ function externalRepoSet(search, { repository, pathFilter = null }) {
   for (const item of Array.isArray(search.items) ? search.items : []) {
     const name = item?.repository?.full_name;
     if (typeof name !== 'string' || self.has(name.toLowerCase())) continue;
+    if (item.repository.fork === true) continue; // a fork inherits config; it is not a new adopter
     if (pathFilter && !pathFilter.test(String(item.path || ''))) continue;
     repos.add(name.toLowerCase());
   }
@@ -316,6 +318,122 @@ export function killCriteriaProgress(rows, criteria, { today = new Date().toISOS
   return { status, daysLeft, goals, text: lines.join('\n') };
 }
 
+// ---- Fetching the public payloads (PRD-22) ------------------------------------------------------
+// Measured 2026-08-18 (run 32143218144): a refused search used to be a silent null. Since then,
+// runs 43888621677 and 45226455033 recorded nulls from HTTP 429: four searches sent back to back
+// on one token hit the search rate limit. So a rate-limited request is retried with backoff, the
+// searches are spaced apart, and every failure names its cause.
+
+const DEFAULT_RATE_WAIT_MS = 60_000;
+const MAX_RATE_WAIT_MS = 120_000;
+export const SEARCH_SPACING_MS = 10_000;
+const sleepFor = (ms) => new Promise((done) => { setTimeout(done, ms); });
+const printWarning = (line) => process.stdout.write(`${line}\n`);
+
+function rateLimited(res) {
+  if (res.status === 429) return true;
+  return res.status === 403
+    && (res.headers.get('retry-after') != null || res.headers.get('x-ratelimit-remaining') === '0');
+}
+
+function rateLimitWait(res, now = Date.now()) {
+  const retryAfter = res.headers.get('retry-after');
+  if (retryAfter != null && Number.isFinite(Number(retryAfter))) {
+    return Math.min(Math.max(0, Number(retryAfter)) * 1000, MAX_RATE_WAIT_MS);
+  }
+  const reset = Number(res.headers.get('x-ratelimit-reset'));
+  if (res.headers.get('x-ratelimit-remaining') === '0' && Number.isFinite(reset) && reset > 0) {
+    return Math.min(Math.max(1000, (reset * 1000) - now), MAX_RATE_WAIT_MS);
+  }
+  return DEFAULT_RATE_WAIT_MS;
+}
+
+// GET a JSON document. Returns { status, body }; body is null when the request never answered 200
+// with JSON, and the caller records that as null (not measured), never as zero.
+export async function fetchJson(url, {
+  headers = {},
+  label = url,
+  attempts = 3,
+  fetchImpl = fetch,
+  sleep = sleepFor,
+  warn = printWarning,
+} = {}) {
+  const unmeasured = '— recorded as null (not measured, NOT zero)';
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    let res;
+    try {
+      res = await fetchImpl(url, { headers });
+    } catch (err) {
+      warn(`::warning::${label} unavailable (network error: ${err?.message || err}) ${unmeasured}.`);
+      return { status: 0, body: null };
+    }
+    if (res.status === 200) {
+      try {
+        return { status: 200, body: JSON.parse(await res.text()) };
+      } catch {
+        warn(`::warning::${label} answered HTTP 200 with a body that is not JSON ${unmeasured}.`);
+        return { status: 200, body: null };
+      }
+    }
+    if (rateLimited(res)) {
+      if (attempt < attempts) {
+        await sleep(rateLimitWait(res));
+        continue;
+      }
+      warn(`::warning::${label} rate limited (HTTP ${res.status}) after ${attempts} attempts ${unmeasured}. Two null weeks in a row fail this job.`);
+      return { status: res.status, body: null };
+    }
+    if ([401, 403, 422].includes(res.status)) {
+      warn(`::warning::${label} refused (HTTP ${res.status}) ${unmeasured}. If code search keeps refusing the built-in token, set the CODE_SEARCH_TOKEN secret (a fine-grained PAT, no permissions required). See OPERATOR-ACTIONS.md §8.`);
+    } else {
+      warn(`::warning::${label} unavailable (HTTP ${res.status}) ${unmeasured}.`);
+    }
+    return { status: res.status, body: null };
+  }
+  return { status: 0, body: null };
+}
+
+const githubHeaders = (token) => ({
+  Accept: 'application/vnd.github+json',
+  'User-Agent': 'codeweb-acquisition-ledger',
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+});
+const searchQuery = (q) => encodeURIComponent(q);
+
+// Every public payload the ledger row needs. npm endpoints get no credential. The four searches
+// are spaced SEARCH_SPACING_MS apart so they stay under GitHub's per-minute search limits.
+export async function fetchLedgerSources({
+  repository,
+  searchToken = '',
+  defaultToken = '',
+  fetchImpl = fetch,
+  sleep = sleepFor,
+  warn = printWarning,
+  spacingMs = SEARCH_SPACING_MS,
+} = {}) {
+  const get = (url, label, token) => fetchJson(url, {
+    label, fetchImpl, sleep, warn, headers: token === undefined ? {} : githubHeaders(token),
+  }).then((r) => r.body);
+  const notSelf = [...new Set([repository, ...SELF_REPOS])].map((r) => `-repo:${r}`).join(' ');
+  const api = 'https://api.github.com';
+  const out = {
+    npm: await get('https://api.npmjs.org/downloads/point/last-week/@ghostlygawd/codeweb', 'npm weekly downloads'),
+    registry: await get('https://registry.npmjs.org/@ghostlygawd%2Fcodeweb', 'npm registry document'),
+    repo: await get(`${api}/repos/${repository}`, 'repo counters', defaultToken),
+  };
+  const searches = [
+    ['openIssueSearch', `${api}/search/issues?q=${searchQuery(`repo:${repository} type:issue state:open`)}&per_page=1`, 'open issue search', defaultToken],
+    ['issueSearch', `${api}/search/issues?q=${searchQuery(`repo:${repository} type:issue`)}&per_page=100`, 'issue author search', defaultToken],
+    ['gateSearch', `${api}/search/code?q=${searchQuery(`"codeweb-gate" path:.github/workflows ${notSelf}`)}&per_page=100`, 'gate adoption search', searchToken],
+    ['configSearch', `${api}/search/code?q=${searchQuery(`"@ghostlygawd/codeweb" ${notSelf}`)}&per_page=100`, 'config reference search', searchToken],
+  ];
+  for (const [index, [key, url, label, token]] of searches.entries()) {
+    if (index > 0) await sleep(spacingMs);
+    out[key] = await get(url, label, token);
+  }
+  return out;
+}
+
 // ---- CLI ---------------------------------------------------------------------------------------
 
 function readJson(file) {
@@ -331,6 +449,24 @@ function flag(args, name, fallback = undefined) {
   return i === -1 ? fallback : args[i + 1];
 }
 
+const maintainersFromEnv = () => String(process.env.LEDGER_MAINTAINERS || '')
+  .split(',').map((m) => m.trim()).filter(Boolean);
+
+async function snapshot(args) {
+  const repository = flag(args, 'repo');
+  if (!repository) throw new Error('usage: render-acquisition.mjs snapshot --repo <owner/name> [--ledger <file>]');
+  const ledger = resolve(flag(args, 'ledger', DEFAULT_LEDGER));
+  const defaultToken = process.env.DEFAULT_TOKEN || process.env.GITHUB_TOKEN || '';
+  const sources = await fetchLedgerSources({
+    repository,
+    defaultToken,
+    searchToken: process.env.CODE_SEARCH_TOKEN || defaultToken,
+  });
+  const row = buildLedgerRow({ repository, maintainers: maintainersFromEnv(), ...sources });
+  appendFileSync(ledger, `${JSON.stringify(row)}\n`);
+  return row;
+}
+
 function appendRow(args) {
   const dir = flag(args, 'dir');
   const repository = flag(args, 'repo');
@@ -339,7 +475,7 @@ function appendRow(args) {
   const input = (name) => readJson(join(dir, `${name}.json`));
   const row = buildLedgerRow({
     repository,
-    maintainers: String(process.env.LEDGER_MAINTAINERS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    maintainers: maintainersFromEnv(),
     npm: input('npm') || {},
     repo: input('repo') || {},
     registry: input('registry'),
@@ -352,8 +488,12 @@ function appendRow(args) {
   return row;
 }
 
-function cli(argv) {
+async function cli(argv) {
   const [command, ...args] = argv;
+  if (command === 'snapshot') {
+    process.stdout.write(`appended: ${JSON.stringify(await snapshot(args))}\n`);
+    return 0;
+  }
   if (command === 'row') {
     process.stdout.write(`appended: ${JSON.stringify(appendRow(args))}\n`);
     return 0;
@@ -382,5 +522,5 @@ function cli(argv) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = cli(process.argv.slice(2));
+  process.exitCode = await cli(process.argv.slice(2));
 }

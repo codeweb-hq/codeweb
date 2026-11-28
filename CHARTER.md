@@ -175,10 +175,11 @@ is untouched. `.github/workflows/acquisition-ledger.yml` appends one row a week 
 `bench/acquisition-ledger.jsonl`, built by `buildLedgerRow` in `scripts/render-acquisition.mjs`:
 - `externalConfigRefs` counts distinct public repos, other than this one under either of its
   names, that name `@ghostlygawd/codeweb` in an MCP config (`.mcp.json`, `mcp.json`,
-  `claude_desktop_config.json`), `.claude/settings*.json`, `.codex/config.toml`, `package.json`
-  or a GitHub workflow, plus repos whose workflows reference `codeweb-gate`. The source is GitHub
-  code search. Directory and scraper pages that only mention the package do not count. One page
-  of 100 results is read, so above 100 the count is a lower bound.
+  `claude_desktop_config.json`), `.claude/settings.json`, `.claude/settings.local.json`,
+  `.codex/config.toml`, `package.json` or a GitHub workflow, plus repos whose workflows reference
+  `codeweb-gate`. The source is GitHub code search. Forks, and directory and scraper pages that
+  only mention the package, do not count. One page of 100 results is read, so above 100 the count
+  is a lower bound.
 - `externalIssueAuthors` counts distinct authors of issues (not pull requests) in this repo,
   cumulative. Maintainers, bots, members and collaborators are excluded, and so are issues closed
   as not planned or labelled spam or invalid. The count errs low on purpose.

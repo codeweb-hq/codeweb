@@ -1,7 +1,7 @@
 # VER-F1 (PLAN finding 7): the Weekly Vitals, mechanized. SPEC.md's kill criteria assume main
 # is continuously watched ("red on main twice in a row"), but between pushes NOTHING executed —
 # an 18-day quiet stretch (2026-07-29 → 08-16) ran zero CI of any kind, so no tripwire could
-# trip. This runs the SHIP-GATE vitals on a schedule: the full gate, prove-red (a harness that
+# trip. This runs the SHIP-GATE vitals every week: the full gate, prove-red (a harness that
 # cannot fail proves nothing), and the bench budget gate. A failed run notifies the repo owner
 # through GitHub's own workflow-failure notification — no new channel, no telemetry.
 #
@@ -11,8 +11,12 @@
 # gate, it does not change it).
 name: weekly vitals
 on:
-  schedule:
-    - cron: '30 6 * * 1'   # Mondays 06:30 UTC — right after the acquisition snapshot
+  # Runs when the Monday acquisition snapshot finishes (whatever its result), so the kill-criteria
+  # step reads the row that run just committed. Before T11.2 this was a 06:30 cron that only
+  # assumed the 06:00 snapshot had finished.
+  workflow_run:
+    workflows: ['acquisition ledger']
+    types: [completed]
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -38,7 +42,7 @@ jobs:
       - name: Bench budgets hold (SPEC kill criterion sensor)
         run: npm run bench:all -- --gate
       # T11.2 (PRD-11, PRD-02): progress against CHARTER.md's dated "Market kill criteria", read
-      # from the acquisition ledger the 06:00 run just appended to, plus its last eight rows.
+      # from the acquisition ledger the triggering run just appended to, plus its last eight rows.
       # always(): a red gate must not hide the market read. Fails once the deadline passes with
       # either threshold unmet, which is the trip the charter asks for.
       - name: Market kill criteria progress

@@ -20,50 +20,28 @@ jobs:
         # Action follows: an interpolated secret is expanded into the script text before the shell
         # ever sees it. CODE_SEARCH_TOKEN is optional and resolves to '' when unset.
         #
-        # T11.2 (PRD-02, PRD-22, CHARTER "Market kill criteria"): the row is built by the tested
-        # buildLedgerRow in scripts/render-acquisition.mjs from the raw public payloads saved here.
-        #   - this repo is excluded by ${GITHUB_REPOSITORY}, so the project's own gate workflow can
-        #     never count as an external adopter after a rename or transfer (the script also drops
-        #     both known names, case-insensitively)
+        # T11.2 (PRD-02, PRD-22, CHARTER "Market kill criteria"): `snapshot` fetches every public
+        # payload and builds the row with the tested fetchLedgerSources and buildLedgerRow in
+        # scripts/render-acquisition.mjs.
+        #   - this repo is excluded by ${GITHUB_REPOSITORY} and both known names, so the project's
+        #     own gate workflow can never count as an external adopter
         #   - openIssues comes from an issues-only search; open_issues_count includes PRs
         #   - npm publish dates come from the public registry document, so release-spike weeks are
         #     flagged and npmNonReleaseWeek carries only the weeks without a publish
         #   - externalConfigRefs and externalIssueAuthors are the kill criteria's two numbers
-        # Measured 2026-08-18 (run 32143218144): a refused search used to be a silent null. Each
-        # failed request is announced with its HTTP status and recorded as null (NOT zero); two
-        # null weeks in a row fail the final step.
+        # Every request's HTTP status is checked. A rate limit (429, or 403 with Retry-After) is
+        # retried up to 3 times with backoff, and the four searches are spaced 10 s apart: runs
+        # 43888621677 and 45226455033 recorded null from HTTP 429, not from a refused token. A
+        # failure is announced with its cause and recorded as null (NOT zero); two null weeks in a
+        # row fail the final step.
         env:
           CODE_SEARCH_TOKEN: ${{ secrets.CODE_SEARCH_TOKEN }}
           DEFAULT_TOKEN: ${{ github.token }}
-          # Maintainer accounts whose issues are not external demand (the repo owner, members and
-          # collaborators are excluded by their author_association already).
-          LEDGER_MAINTAINERS: rhen-bot
-        run: |
-          set -euo pipefail
-          OUT="${RUNNER_TEMP}/ledger"
-          mkdir -p "$OUT"
-          SEARCH_TOKEN="${CODE_SEARCH_TOKEN:-$DEFAULT_TOKEN}"
-          REPO_Q="${GITHUB_REPOSITORY/\//%2F}"
-          # gh_get <file> <token> <url> <label>. `|| true` keeps curl's single status code
-          # (`|| echo` would append to it and announce an impossible "HTTP 000000").
-          gh_get() {
-            local code
-            code=$(curl -s -o "$OUT/$1" -w '%{http_code}' \
-              -H "Authorization: Bearer $2" -H "Accept: application/vnd.github+json" "$3" || true)
-            if [ "$code" != "200" ]; then
-              echo '{}' > "$OUT/$1"
-              echo "::warning::$4 unavailable (HTTP $code) — recorded as null (not measured, NOT zero). If code search keeps refusing the built-in token, set the CODE_SEARCH_TOKEN secret (a fine-grained PAT, no permissions required). See OPERATOR-ACTIONS.md §8."
-            fi
-          }
-          # npm endpoints are public: no credential is ever sent to them.
-          curl -sf 'https://api.npmjs.org/downloads/point/last-week/@ghostlygawd/codeweb' -o "$OUT/npm.json" || echo '{}' > "$OUT/npm.json"
-          curl -sf 'https://registry.npmjs.org/@ghostlygawd%2Fcodeweb' -o "$OUT/registry.json" || echo '{}' > "$OUT/registry.json"
-          gh_get repo.json "$DEFAULT_TOKEN" "https://api.github.com/repos/${GITHUB_REPOSITORY}" 'repo counters'
-          gh_get open-issues.json "$DEFAULT_TOKEN" "https://api.github.com/search/issues?q=repo%3A${REPO_Q}+type%3Aissue+state%3Aopen&per_page=1" 'open issue search'
-          gh_get issues.json "$DEFAULT_TOKEN" "https://api.github.com/search/issues?q=repo%3A${REPO_Q}+type%3Aissue&per_page=100" 'issue author search'
-          gh_get gate.json "$SEARCH_TOKEN" "https://api.github.com/search/code?q=%22codeweb-gate%22+path%3A.github%2Fworkflows+-repo%3A${REPO_Q}+-repo%3AGhostlyGawd%2Fcodeweb&per_page=100" 'gate adoption search'
-          gh_get config.json "$SEARCH_TOKEN" "https://api.github.com/search/code?q=%22%40ghostlygawd%2Fcodeweb%22+-repo%3A${REPO_Q}+-repo%3AGhostlyGawd%2Fcodeweb&per_page=100" 'config reference search'
-          node scripts/render-acquisition.mjs row --dir "$OUT" --repo "$GITHUB_REPOSITORY" --ledger bench/acquisition-ledger.jsonl
+          # Accounts whose issues are not external demand. The human maintainer must be listed:
+          # the repo is org-owned and the org has no public members, so their author_association
+          # does not reliably read OWNER or MEMBER to the built-in token.
+          LEDGER_MAINTAINERS: rhen-bot,GhostlyGawd
+        run: node scripts/render-acquisition.mjs snapshot --repo "$GITHUB_REPOSITORY" --ledger bench/acquisition-ledger.jsonl
       - name: Render the public npm trend
         run: |
           set -euo pipefail

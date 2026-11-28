@@ -24,3 +24,7 @@ The ledger rows also carry the demand fields behind `CHARTER.md`'s "Market kill 
 `package.json` or workflow) and `externalIssueAuthors` (distinct outside issue authors). The
 weekly vitals run prints progress against the criteria with
 `node scripts/render-acquisition.mjs progress`.
+
+Series break: rows that carry `externalIssueAuthors` take `openIssues` from an issues-only
+search. Earlier rows used the repository's `open_issues_count`, which counts open pull requests
+too, so the two parts of that series are not comparable.

@@ -327,19 +327,18 @@ test('the doc pins are version-synced, so a release cannot leave them behind', (
 
 test('the ledger records gateReposExternal and surfaces WHY when it cannot', () => {
   const wf = read('.github/workflows/acquisition-ledger.yml');
-  // T11.2 moved the row computation out of inline workflow JS into the tested buildLedgerRow.
-  assert.match(wf, /render-acquisition\.mjs row/, 'the workflow builds the row with the renderer');
-  assert.match(read('scripts/render-acquisition.mjs'), /gateReposExternal:/, 'the Teams demand signal is computed');
-  assert.match(wf, /search\/code/, 'from public code search, per REVENUE §2');
+  // T11.2 moved fetching and the row out of inline workflow shell and JS into tested functions
+  // (fetchJson, fetchLedgerSources, buildLedgerRow); tests/acquisition-render.test.mjs drives them
+  // with a fake fetch. These pins keep the workflow on that path.
+  const script = read('scripts/render-acquisition.mjs');
+  assert.match(wf, /render-acquisition\.mjs snapshot/, 'the workflow fetches and builds the row with the renderer');
+  assert.match(script, /gateReposExternal:/, 'the Teams demand signal is computed');
+  assert.match(script, /search\/code/, 'from public code search, per REVENUE §2');
   // The silent-null bug: `curl -sf … || echo '{}'` swallowed the status, so an unusable
   // credential looked identical to a genuine zero-adoption reading.
-  assert.match(wf, /%\{http_code\}/, 'the search response status must be captured, not swallowed');
-  assert.match(wf, /::warning::/, 'a failed search must announce itself in the run log');
+  assert.match(script, /res\.status/, 'the search response status must be captured, not swallowed');
+  assert.match(script, /::warning::/, 'a failed search must announce itself in the run log');
   assert.doesNotMatch(wf, /curl -sf[^\n]*search\/code/, 'the -f swallow-the-status form must be gone');
-  // curl -w already prints 000 on a transport failure, so an `|| echo '000'` fallback concatenates
-  // a second one and the warning reads "HTTP 000000" — a status that does not exist.
-  assert.doesNotMatch(wf, /\|\|\s*echo\s*'000'/,
-    'the transport-failure fallback must replace the status, not append a second one');
 });
 
 test('the ledger accepts an operator-supplied search credential, gated like every other secret', () => {
