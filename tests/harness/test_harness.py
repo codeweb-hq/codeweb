@@ -565,6 +565,23 @@ class TestSpecLint(unittest.TestCase):
                      "        self.assertRunByGate('tests/a.test.mjs')\n")}
         self.assertEqual(self._lint(spec, extra), 0)
 
+    def test_docstring_or_bare_string_is_not_a_pin(self):
+        spec = _built_spec("node --test tests/a.test.mjs")
+        for body in ('"""tests/a.test.mjs"""\n        self.assertTrue(True)\n',
+                     'self.assertTrue(True)\n        "tests/a.test.mjs"\n'):
+            extra = {"tests/a.test.mjs": "",
+                     "tests/test_x.py": _pin_module(
+                         "def test_ac_1_works(self):\n        " + body)}
+            self.assertEqual(self._lint(spec, extra), 1, body)
+
+    def test_string_in_an_assertion_message_still_counts(self):
+        built = GOOD_SPEC.replace("status: next", "status: built")
+        extra = {"tests/test_x.py": _pin_module(
+            "def test_ac_1_works(self):\n"
+            "        self.assertTrue(True, 'true must hold')\n")}
+        spec = built.replace("check: `true`", "check: `true must hold`")
+        self.assertEqual(self._lint(spec, extra), 0)
+
     def test_pin_for_ac_10_does_not_satisfy_ac_1(self):
         built = GOOD_SPEC.replace("status: next", "status: built")
         extra = {"tests/test_x.py": _pin_module(

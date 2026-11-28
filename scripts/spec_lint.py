@@ -11,7 +11,8 @@ Enforced, each as an exit-1 failure with the exact expected grammar:
        - the pin is a method named `test_ac_<n>` or `test_ac_<n>_*` on a
          `*TestCase` class in a `tests/**/test*.py` file (a comment or a
          string mentioning ac_<n> is not a pin);
-       - the pin's string literals hold the check command verbatim, or its
+       - the pin's string literals (not docstrings or bare string
+         statements) hold the check command verbatim, or its
          argv as one list/tuple literal, or every `tests/...` file the
          check names (the gate's product-test stage runs those files);
        - every repo file the check names exists, and a
@@ -72,7 +73,12 @@ def collect_pins(tests_dir: Path) -> dict:
                 if not m:
                     continue
                 strings, seqs = [], []
+                # A docstring or a bare string statement runs nothing.
+                inert = {id(n.value) for n in ast.walk(fn)
+                         if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
                 for node in ast.walk(fn):
+                    if id(node) in inert:
+                        continue
                     if isinstance(node, ast.Constant) and isinstance(node.value, str):
                         strings.append(node.value)
                     elif isinstance(node, (ast.List, ast.Tuple)) and node.elts and all(
