@@ -167,9 +167,11 @@ export function syncTargets(version, count) {
     },
     {
       // DOCS/COMPREHENSION: marketplace.json said 1.0.0 while every other surface said the real
-      // version — the one manifest the sync never touched.
+      // version — the one manifest the sync never touched. T5.5: set metadata.version by key, not
+      // the first "version" in the file, because plugins[].source.version is the npm pin that only
+      // release-steps stamp-site moves.
       file: '.claude-plugin/marketplace.json',
-      subs: [[/("version":\s*")[^"]+(")/, `$1${version}$2`]],
+      subs: [[/^[\s\S]+$/, (text) => setMarketplaceVersion(text, version)]],
     },
     {
       // SEO F2: the MCP-registry manifest tracks the package version (top-level + the npm
@@ -628,6 +630,16 @@ export function writePublishedVersion(root, version) {
  *  version npm serves. stamp-site moves this pin together with the site stamp, so the plugin can
  *  never point at a version a failed publish left off npm. Only `source.version` changes. */
 export const PLUGIN_MARKETPLACE_FILE = join('.claude-plugin', 'marketplace.json');
+
+/** Set marketplace.json's metadata.version, leaving everything else (the plugin npm pin included)
+ *  as it was. The file is two-space JSON, the format writePluginPin also writes. */
+export function setMarketplaceVersion(text, version) {
+  let m;
+  try { m = JSON.parse(text); } catch { return text; } // unparseable: leave it for checkConsistency to report
+  if (!m.metadata || typeof m.metadata !== 'object') return text;
+  m.metadata.version = version;
+  return JSON.stringify(m, null, 2) + '\n';
+}
 
 export function writePluginPin(root, version) {
   const file = join(root, PLUGIN_MARKETPLACE_FILE);

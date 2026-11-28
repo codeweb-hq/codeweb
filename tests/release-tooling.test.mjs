@@ -92,6 +92,24 @@ test('syncTargets rewrites version + tool count via backref-preserving subs', ()
   assert.match(s, /42 MCP tools/);
 });
 
+test('version-sync sets marketplace metadata.version and never touches the plugin npm pin (T5.5)', () => {
+  // The pin is the version npm serves and only release-steps stamp-site moves it. Key order must
+  // not matter: here the plugin entry, with its pinned source.version, comes before metadata.
+  const target = syncTargets('9.9.9', 42).find((t) => t.file === '.claude-plugin/marketplace.json');
+  assert.ok(target, 'syncTargets owns marketplace.json');
+  const before = JSON.stringify({
+    name: 'codeweb',
+    plugins: [{ name: 'codeweb', source: { source: 'npm', package: '@ghostlygawd/codeweb', version: '0.16.0' } }],
+    metadata: { description: 'x', version: '0.1.0' },
+  }, null, 2) + '\n';
+  let after = before;
+  for (const [re, rep] of target.subs) after = after.replace(re, rep);
+  const m = JSON.parse(after);
+  assert.equal(m.metadata.version, '9.9.9');
+  assert.equal(m.plugins[0].source.version, '0.16.0', 'the npm pin is left alone');
+  assert.equal(after, before.replace('"version": "0.1.0"', '"version": "9.9.9"'), 'formatting and every other byte are preserved');
+});
+
 test('checkConsistency catches drift, applySync repairs it (round-trip)', () => {
   const root = tmpDir('codeweb-rel-');
   try {
