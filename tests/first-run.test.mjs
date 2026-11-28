@@ -46,7 +46,13 @@ test('FR1: marketplace.json exists and satisfies the marketplace-add contract', 
   assert.ok(Array.isArray(m.plugins) && m.plugins.length >= 1, 'plugins array present');
   const entry = m.plugins.find((x) => x.name === plugin.name);
   assert.ok(entry, `an entry named "${plugin.name}" matching plugin.json`);
-  assert.equal(entry.source, './', 'the plugin is this repo root');
+  // PLG-10 (T5.5): the plugin installs from the npm package, the same curated `files` bundle npx
+  // users get, instead of copying this whole repository (.git, CLAUDE.md, tests, reports) into
+  // every plugin cache. Claude Code and Codex both resolve an npm source. No version pin: the
+  // source follows the `latest` dist-tag, which moves only after the release workflow has
+  // published and verified a version, so the plugin can never point at an unpublished one.
+  const pkg = readJSON(join(PLUGIN_ROOT, 'package.json'));
+  assert.deepEqual(entry.source, { source: 'npm', package: pkg.name }, 'the plugin is the published npm package');
 });
 
 test('FR2: bare run maps the current directory into ./.codeweb; usage states both defaults', () => {
