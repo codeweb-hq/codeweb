@@ -25,7 +25,7 @@ export function openScanCache({ opts, root, rel, files, jsonFiles, scannerVersio
   const fileSig = sha1([...files.map(rel), ...jsonFiles.map(rel)].sort().join('\n'));
   let oldCache = null;
   if (opts.cache) { try { const c = JSON.parse(readFileSync(opts.cache, 'utf8')); if (c && c.version === scannerVersion && c.engine === engineMode) oldCache = c; } catch { /* corrupt/absent -> cold */ } }
-  const newCache = opts.cache ? { version: scannerVersion, engine: engineMode, rulesSig, fileSig, files: {} } : null;
+  const newCache = opts.cache ? { version: scannerVersion, engine: engineMode, rulesSig, fileSig, files: Object.create(null) } : null;
   // finding 10: the STAMP TIER. A file whose mtime+size match its cache entry reuses every cached
   // per-file product (nodes, ranges, dynamic flag, re-export table, bindings, edges) without being
   // READ — warm extract drops from O(repo bytes) to O(changed bytes + one stat sweep). It trusts

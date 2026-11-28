@@ -63,7 +63,7 @@ export async function scanFiles(run) {
   const typedIntentsByFile = new Map(); // rel -> [{from, recvType, method}] Java/C# typed-receiver calls, resolved globally after all nodes exist
   // v7 STALENESS STAMPS: per-file size+mtime recorded in meta.sources so query tools can cheaply
   // detect that the graph no longer matches disk ("aware" — an agent must know its map is stale).
-  const sources = {};
+  const sources = Object.create(null);
   // v10 CONFIDENCE CALIBRATION: files using dynamic dispatch (computed member calls, getattr,
   // non-literal require, event emitters) hide call edges no static map can see. Record WHERE, so
   // answer-time tools can say "0 callers, but this repo routes calls dynamically in N file(s) —
@@ -205,7 +205,7 @@ export async function scanFiles(run) {
         engForFile = await ast.tsEngineGet(); // FIRST real need -> the one-time WASM init happens here
         if (engForFile) {
           tsResult = engForFile.extractJsTs(text, r);
-          fileCx = {};
+          fileCx = Object.create(null);
           if (newCache) { newCache.files[r].ast = { tsr: tsResult }; newCache.files[r].cx = fileCx; }
         }
       }

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jU+EX1iER91VzZRKrzGOjSFh+XV8GWvdz0u1pM0fLNs='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--cw-head--><title>Live demo — axios call graph, mapped by codeweb</title>
 <meta name="description" content="Click around a real codeweb map: axios, 280 symbols across 7 domains — findings, force graph, treemap, and coupling matrix. Built read-only by the deterministic pipeline.">
@@ -288,7 +289,7 @@
   // folds to neutral, labels always carry identity. Lightness ordering survives every CVD type
   // by construction. The ramp lives in CSS vars (--n0..--n7): DOM surfaces reference the var,
   // the canvas resolves the same vars once per draw (cvColors) — both flip with the theme.
-  var domSlot = {};
+  var domSlot = Object.create(null);
   var SLOTS = 8;
   function slotOf(nm) { return nm in domSlot ? domSlot[nm] : -1; }
   function colorOf(nm) { var i = slotOf(nm); return i >= 0 ? 'var(--n' + i + ')' : 'var(--nX)'; }
@@ -668,7 +669,7 @@
   // ---------- MATRIX ----------
   function renderMatrix() {
     var v = document.getElementById('view-matrix');
-    var idx = {}; domainNames.forEach(function (d, i) { idx[d] = i; });
+    var idx = Object.create(null); domainNames.forEach(function (d, i) { idx[d] = i; });
     var M = domainNames.map(function () { return domainNames.map(function () { return 0; }); });
     AE.forEach(function (e) {
       var a = nodeById.get(e.from), b = nodeById.get(e.to); if (!a || !b) return;
@@ -834,7 +835,7 @@
     // repulsion could ONLY spread it by flinging nodes ±185k px). Positions are never persisted
     // (lastPos is in-memory), so layout stays a pure function of (graph, interaction sequence): a
     // symbol with its own lastPos replays continuity after a collapse; a genuinely new one hatches.
-    var SP = 38, domK = {};
+    var SP = 38, domK = Object.create(null);
     W.nodes.forEach(function (nd, i) {
       var self = lastPos.get(nd.id);
       if (self) { nd.x = self.x; nd.y = self.y; }                       // continuity: keep last known position

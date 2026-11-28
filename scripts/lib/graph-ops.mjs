@@ -43,8 +43,8 @@ export function roleOf(file) {
 // map. Scope defaults to product with a COUNTED exclusion (never silent), --all restores.
 export const roleOfNode = (n) => n.role || roleOf(n.file || '');
 export function productScope(nodes, includeAll = false) {
-  if (includeAll) return { kept: nodes, excluded: 0, excludedByRole: {} };
-  const kept = [], excludedByRole = {};
+  if (includeAll) return { kept: nodes, excluded: 0, excludedByRole: Object.create(null) };
+  const kept = [], excludedByRole = Object.create(null);
   for (const n of nodes) {
     const r = roleOfNode(n);
     if (r === 'product') kept.push(n);
@@ -566,7 +566,7 @@ export function baselineSummary(graph) {
   const g = normalizeGraph(graph);
   const cycles = fileCycles(g).map(cycleKey);
   const bi = buildIndex(g);
-  const callIn = {};
+  const callIn = Object.create(null);
   for (const [id, callers] of bi.callIn) if (callers.size) callIn[id] = callers.size;
   return { cycles, callIn };
 }

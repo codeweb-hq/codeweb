@@ -47,7 +47,7 @@ graph.edges = graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
 const droppedEdges = beforeEdges - graph.edges.length;
 
 if (graph.domains.length === 0) {
-  const counts = {};
+  const counts = Object.create(null);
   for (const n of graph.nodes) counts[n.domain] = (counts[n.domain] || 0) + 1;
   graph.domains = Object.entries(counts).map(([name, nodes]) => ({ name, nodes, summary: '' }));
 }
@@ -201,7 +201,7 @@ function buildMermaid(g) {
     '```mermaid',
     'flowchart LR',
   ];
-  const cnt = {};
+  const cnt = Object.create(null);
   (g.nodes || []).forEach((n) => { cnt[n.domain] = (cnt[n.domain] || 0) + 1; });
   const domains = (g.domains && g.domains.length ? g.domains.map((d) => d.name) : Object.keys(cnt));
   domains.forEach((d) => out.push(`  ${mmId(d)}["${mdText(d).replace(/"/g, '&quot;')} (${cnt[d] || 0})"]`));

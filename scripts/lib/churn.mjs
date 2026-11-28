@@ -30,9 +30,12 @@ export function churnFromGit(root, { cacheDir = null, maxCommits = CHURN_WINDOW 
       if (c && c.head === headSha && c.window === maxCommits && c.counts) return c.counts;
     } catch { /* absent/corrupt -> recompute */ }
   }
-  const counts = {};
+  // SEC-12: git reports any path, `__proto__` included, so count in a Map. fromEntries defines
+  // own properties, so the plain result (and the cache) keeps a `__proto__` path as data.
+  const tally = new Map();
   const r = git(['log', `--max-count=${maxCommits}`, '--format=', '--name-only']);
-  if (r.status === 0) for (const f of r.stdout.split(/\r?\n/)) if (f.trim()) counts[f.trim()] = (counts[f.trim()] || 0) + 1;
+  if (r.status === 0) for (const f of r.stdout.split(/\r?\n/)) if (f.trim()) tally.set(f.trim(), (tally.get(f.trim()) || 0) + 1);
+  const counts = Object.fromEntries(tally);
   if (cachePath && r.status === 0) { try { atomicWrite(cachePath, JSON.stringify({ head: headSha, window: maxCommits, counts })); } catch { /* cache is best-effort */ } }
   return counts;
 }
