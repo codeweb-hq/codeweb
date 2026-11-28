@@ -67,7 +67,7 @@ code.
 ```
 git clone https://github.com/axios/axios.git
 git -C axios checkout a209bfb1        # v1.18.1 — the pin these numbers were measured at
-git clone https://github.com/GhostlyGawd/codeweb.git
+git clone https://github.com/codeweb-hq/codeweb.git
 node codeweb/scripts/run.mjs axios/lib --target axios
 # open axios/lib/.codeweb/report.html · overlap.md · optimize.md (the map lands inside the target)
 ```

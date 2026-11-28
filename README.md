@@ -2,7 +2,7 @@
 
 <img src="assets/brand/banner.png" alt="codeweb — See what your AI edits affect." width="100%">
 
-[![CI](https://github.com/GhostlyGawd/codeweb/actions/workflows/ci.yml/badge.svg)](https://github.com/GhostlyGawd/codeweb/actions/workflows/ci.yml)
+[![CI](https://github.com/codeweb-hq/codeweb/actions/workflows/ci.yml/badge.svg)](https://github.com/codeweb-hq/codeweb/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/%40ghostlygawd%2Fcodeweb?style=flat-square&color=c6f24e)](https://www.npmjs.com/package/@ghostlygawd/codeweb)
 [![license: MIT](https://img.shields.io/npm/l/%40ghostlygawd%2Fcodeweb?style=flat-square&color=8a8794)](LICENSE)
 
@@ -220,14 +220,14 @@ your code; never executes it.**
 **Using Claude Code?** Install the plugin to add the `/codeweb` command, automatic pre-edit
 impact cards, and all 28 tools:
 ```
-/plugin marketplace add GhostlyGawd/codeweb
+/plugin marketplace add codeweb-hq/codeweb
 /plugin install codeweb
 ```
 Restart Claude Code to register the `/codeweb` command, agents, and skill.
 
 **Using Codex?** Install the bundled coding skill and local MCP server:
 ```bash
-codex plugin marketplace add GhostlyGawd/codeweb
+codex plugin marketplace add codeweb-hq/codeweb
 codex plugin add codeweb@codeweb
 ```
 Reload Codex, then use `$codeweb` to inspect callers before an edit, compare existing
@@ -261,7 +261,7 @@ installation.
 
 **Run the engine from a clone:**
 ```
-git clone https://github.com/GhostlyGawd/codeweb.git
+git clone https://github.com/codeweb-hq/codeweb.git
 node codeweb/scripts/run.mjs /path/to/your/project
 ```
 

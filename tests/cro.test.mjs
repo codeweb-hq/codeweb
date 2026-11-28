@@ -24,7 +24,7 @@ test('C3: peak conviction has an ask — demo CTA and report footer', () => {
   assert.match(build, /Map your repo/, 'the demo top bar gets a real CTA');
   assert.match(build, /start\.html/, 'and it lands on the conversion page');
   const tpl = read('scripts/report-template.html');
-  assert.match(tpl, /github\.com\/GhostlyGawd\/codeweb/, 'the shared report finally links home');
+  assert.match(tpl, /github\.com\/codeweb-hq\/codeweb/, 'the shared report finally links home');
   assert.match(tpl, /get it for your repo/i, 'one discreet footer line — harvesting, not persuading');
 });
 

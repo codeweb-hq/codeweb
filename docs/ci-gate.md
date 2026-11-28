@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0          # required — the gate diffs against the PR base sha
-      - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
+      - uses: codeweb-hq/codeweb/.github/actions/codeweb-gate@v0.16.1
         with:
           target: src             # subdirectory to analyze (default: .)
           comment: true           # post the structural review as a sticky PR comment
@@ -86,7 +86,7 @@ matrix — each package gets its own verdict, comment, and (with `history: true`
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
+      - uses: codeweb-hq/codeweb/.github/actions/codeweb-gate@v0.16.1
         with:
           target: ${{ matrix.target }}
 ```

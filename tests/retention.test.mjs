@@ -257,7 +257,7 @@ test('R7: the gate comment links home and can render a cross-PR trend line', asy
     orphans: { added: [] },
   };
   const plain = gateComment(p);
-  assert.match(plain, /github\.com\/GhostlyGawd\/codeweb/, 'the highest-frequency impression finally links home');
+  assert.match(plain, /github\.com\/codeweb-hq\/codeweb/, 'the highest-frequency impression finally links home');
   const withHistory = gateComment(p, { history: [{ confirmed: 12 }, { confirmed: 9 }, { confirmed: 9 }] });
   assert.match(withHistory, /12 → 9 → 9|12 -> 9 -> 9/, 'trajectory: the reason teams keep a gate through its first red X');
   assert.ok(!/undefined/.test(withHistory));

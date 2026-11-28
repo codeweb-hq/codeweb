@@ -90,3 +90,20 @@ Consequences: Harness edits in this program are made deliberately, by a lead who
 here, not by a task agent working around the block. A future operator can revert any of them
 commit by commit.
 
+
+## ADR-0004 — The npm scope stays @ghostlygawd after the org move
+
+Date: 2026-11-28
+Status: accepted
+Context: The repo moved to the `codeweb-hq` GitHub org, and the MCP registry name moved to
+`io.github.codeweb-hq/codeweb`. The npm package is still `@ghostlygawd/codeweb`, a personal
+scope with one maintainer (PRD-07, PRD-15). T5.1 moved every repo, site and registry reference
+to codeweb-hq and had to decide the scope too.
+Decision: The package keeps the `@ghostlygawd/codeweb` name for now. A rename breaks every
+existing install, every `npx -y @ghostlygawd/codeweb` line in users' docs and CI, and every MCP
+client config that names the package. It also needs an npm org and a trusted publisher for it,
+which only the account owner can set up (OPERATOR-ACTIONS.md). The consistency gate's old-org
+rule does not match the npm scope, so this stays a deliberate exception.
+Consequences: The GitHub org and the npm scope stay split until an npm `codeweb-hq` org exists.
+Revisit then: publish `@codeweb-hq/codeweb`, and keep `@ghostlygawd/codeweb` as a deprecated
+package that depends on it, so existing installs keep working.

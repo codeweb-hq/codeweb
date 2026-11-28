@@ -51,9 +51,9 @@ publish is the only test.
   with 2FA. The workflow does not support this yet. Ask an agent to switch the publish step to
   `npm stage publish` first, or the run fails at publish.
 
-The values are case-sensitive. They bind to the repo's current home, and the repo moved from
-`GhostlyGawd/codeweb` to `codeweb-hq/codeweb`, so a publisher configured for the old owner would
-not match.
+The values are case-sensitive. They bind to the repo's current home, and the repo moved from the
+maintainer's personal account to `codeweb-hq/codeweb`, so a publisher configured for the old owner
+would not match.
 
 npm also checks that `package.json` `repository.url` matches the repo exactly. At tag `v0.16.1`
 it is `https://github.com/codeweb-hq/codeweb.git`. That should match. npm accepted 0.16.0 with

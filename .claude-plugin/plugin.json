@@ -6,8 +6,8 @@
     "name": "GhostlyGawd",
     "email": "141867403+GhostlyGawd@users.noreply.github.com"
   },
-  "homepage": "https://github.com/GhostlyGawd/codeweb",
-  "repository": "https://github.com/GhostlyGawd/codeweb",
+  "homepage": "https://github.com/codeweb-hq/codeweb",
+  "repository": "https://github.com/codeweb-hq/codeweb",
   "hooks": "./hooks/hooks.json",
   "mcpServers": {
     "codeweb": {

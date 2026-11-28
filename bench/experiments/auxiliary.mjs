@@ -286,7 +286,7 @@ function checkASelfContained(realGraph) {
   // ...and a page whose ONLY remote URLs are hyperlinks must NOT trip it. Without this half the
   // detector could pass by flagging everything, which is the defect being repaired: the report
   // footer's project/docs/sponsor links are inert until clicked and are not network references.
-  const linksOnly = '<html><body><p>See <a href="https://github.com/GhostlyGawd/codeweb">codeweb</a> ' +
+  const linksOnly = '<html><body><p>See <a href="https://github.com/codeweb-hq/codeweb">codeweb</a> ' +
     'and <a href="https://example.com/docs" target="_blank">the gate docs</a>. ' +
     'Plain text mentioning https://example.org/ too.</p></body></html>';
   const linkOffenders = externalRefs(linksOnly);

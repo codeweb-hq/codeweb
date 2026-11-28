@@ -16,8 +16,8 @@ on them.
 
 | Target | Status | Evidence / what is owed |
 |---|---|---|
-| Official MCP registry | **Live** | `io.github.GhostlyGawd/codeweb` at **0.14.0** — published by `.github/workflows/mcp-registry.yml` (OIDC, no secret). Verify: `curl 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb'` |
-| glama.ai | **Live (auto-indexed), claim owed** | Listed at https://glama.ai/mcp/servers/GhostlyGawd/codeweb. Re-checked 2026-09-02: still renders "Unclaimed" and "limited discoverability". Claiming needs a Glama account — see §1 |
+| Official MCP registry | **Live under the old namespace; new name owed** | The entry is `io.github.codeweb-hq/codeweb`, published by `.github/workflows/mcp-registry.yml` (OIDC, no secret) with the first npm release whose `mcpName` carries it. Re-checked 2026-11-28: the registry still lists codeweb only under the personal-account namespace, latest 0.15.0; deprecating those rows is operator-owed (OPERATOR-ACTIONS.md §11). Verify: `curl 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb'` |
+| glama.ai | **Live (auto-indexed), claim owed** | Listed at https://glama.ai/mcp/servers/codeweb-hq/codeweb. Re-checked 2026-09-02: still renders "Unclaimed" and "limited discoverability". Claiming needs a Glama account — see §1 |
 | mcp.directory | **Submitted 2026-09-02, review still pending** | `POST /api/submit-server` → 200 `{"ok":true,"message":"Server submitted for review!"}`. Their policy says within 24 h; `https://mcp.directory/servers/codeweb` was **still 404** at the end-of-mission sweep. No further action is possible from our side — it is their queue |
 | punkpeye/awesome-mcp-servers | **PR open, mergeable** | https://github.com/punkpeye/awesome-mcp-servers/pull/13510 — re-checked 2026-09-02: `state=OPEN`, `mergeable=MERGEABLE`, not a draft. Waiting on their maintainer |
 | appcypher/awesome-mcp-servers | **Not possible** | Repository is archived — GitHub refuses new PRs. Entry text kept in §3 if it is ever unarchived |
@@ -37,9 +37,9 @@ Claiming requires signing in to Glama, which needs an account. `/admin` redirect
 **Operator steps (~3 min):**
 
 1. Sign in at https://glama.ai/ with the GhostlyGawd GitHub account.
-2. Open https://glama.ai/mcp/servers/GhostlyGawd/codeweb and press **Claim**.
+2. Open https://glama.ai/mcp/servers/codeweb-hq/codeweb and press **Claim**.
 3. Once verified, the admin panel at
-   https://glama.ai/mcp/servers/GhostlyGawd/codeweb/admin allows editing the description and
+   https://glama.ai/mcp/servers/codeweb-hq/codeweb/admin allows editing the description and
    categories. Suggested description (83 chars, fits their limit):
 
    > Deterministic call/import graph over 28 MCP tools; PR gate. Zero deps, fully local.
@@ -72,7 +72,7 @@ and paste the fields below.
 |---|---|
 | **Display Name** | `codeweb` |
 | **Category** | `Linting` |
-| **Link** | `https://github.com/GhostlyGawd/codeweb` |
+| **Link** | `https://github.com/codeweb-hq/codeweb` |
 | **Author Name** | `GhostlyGawd` |
 | **Author Link** | `https://github.com/GhostlyGawd` |
 
@@ -100,7 +100,7 @@ possible from either side until a maintainer unarchives it. The prepared line, f
 their `Development Tools` section, is kept here so it can be reused:
 
 ```markdown
-- <img src="https://codeweb-hq.github.io/codeweb/assets/favicon.svg" height="14" /> [GhostlyGawd/codeweb](https://github.com/GhostlyGawd/codeweb) - Deterministic call/import graph over a repository, exposed as 28 tools for impact, callers, duplication, dead code, and hotspots across 13 languages. Static analysis only, so the same code always produces the same map. Also ships a CI gate that fails a PR on a new dependency cycle, a new body-confirmed duplication, or a symbol that lost every caller. Zero required dependencies; runs locally and reads code, never executes it.
+- <img src="https://codeweb-hq.github.io/codeweb/assets/favicon.svg" height="14" /> [codeweb-hq/codeweb](https://github.com/codeweb-hq/codeweb) - Deterministic call/import graph over a repository, exposed as 28 tools for impact, callers, duplication, dead code, and hotspots across 13 languages. Static analysis only, so the same code always produces the same map. Also ships a CI gate that fails a PR on a new dependency cycle, a new body-confirmed duplication, or a symbol that lost every caller. Zero required dependencies; runs locally and reads code, never executes it.
 ```
 
 ---
@@ -134,7 +134,7 @@ with these values.
 | Field | Value |
 |---|---|
 | Plugin name | `codeweb` |
-| Repository | `https://github.com/GhostlyGawd/codeweb` |
+| Repository | `https://github.com/codeweb-hq/codeweb` |
 | Marketplace manifest | `.claude-plugin/marketplace.json` (repo root) |
 | Version | `0.14.0` (the released tag; `npm view @ghostlygawd/codeweb version` is the source of truth) |
 | License | MIT |
