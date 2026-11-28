@@ -181,7 +181,7 @@ const runJsonStage = (label, file, args, jsonPath, render) => {
   const t0 = Date.now();
   try {
     // Any stdout the stage prints is progress (CLI.md 6.1) — straight to our stderr, uncaptured.
-    execFileSync(node, [file, ...args, '--json-out', jsonPath], { stdio: ['ignore', 2, 'inherit'], env: process.env, cwd: ROOT });
+    execFileSync(node, [file, '--json-out', jsonPath, ...args], { stdio: ['ignore', 2, 'inherit'], env: process.env, cwd: ROOT });
   } catch (e) { stageFailed(label, e); }
   let out = '';
   try { out = readFileSync(jsonPath, 'utf8'); } catch (e) { stageFailed(label, e); }
