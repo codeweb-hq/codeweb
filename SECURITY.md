@@ -5,7 +5,9 @@ codeweb is a local, read-only code-analysis tool.
 ## Data access
 
 codeweb reads source files under the selected target and files in `<target>/.codeweb/`. codeweb
-also reads `codeweb.rules.json` and an lcov file when you supply them.
+also reads `codeweb.rules.json` and an lcov file when you supply them. One known gap: when `rg` is
+not installed, mapping follows a symlinked file inside the target even if it points outside the
+target. Symlinked directories are not followed. This is tracked for a fix.
 
 codeweb treats `graph.json` as data. When codeweb reads a file that a graph at
 `<dir>/.codeweb/graph.json` names, the path cannot reach outside `<dir>`, and codeweb does not

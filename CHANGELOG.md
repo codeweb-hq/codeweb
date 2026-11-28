@@ -14,6 +14,8 @@ so the notes that ship with the package stay short.
 ## [Unreleased]
 
 ### Security
+- A planted or edited `graph.json` can no longer make codeweb read files outside its repository. A graph's root comes from where the graph sits; a recorded `meta.root` is accepted only if it is absolute, normalized and inside that directory, and every source read the graph names goes through one confined reader (MCP-06, SEC-01).
+- MCP path arguments (`graph`, `rules`, `before`, `after`, `target`, `out`) must resolve inside the client's declared roots, the server's working directory (never `/` or the home directory implicitly), or a `CODEWEB_ALLOW_PATHS` entry; `stats.json` is written only beside a `.codeweb/graph.json` (MCP-09, SEC-11, MCP-05).
 - MCP tool arguments can no longer become command-line flags in the tools the server spawns. `codeweb_codemod {graph: "--write"}` used to switch the "read-only" tool into write mode and delete source. Every caller value now goes in flag-value position after `--`, the server requires `graph` to be an existing file, and `codemod` refuses `--write` under MCP. `parseArgs` honors `--` (MCP-01, SEC-04).
 
 ### Changed

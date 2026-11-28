@@ -59,6 +59,8 @@
     <div class="prose changelog"><h2 class="cl-ver">[Unreleased]</h2>
 <h3 class="cl-grp">Security</h3>
 <ul>
+<li>A planted or edited <code>graph.json</code> can no longer make codeweb read files outside its repository. A graph's root comes from where the graph sits; a recorded <code>meta.root</code> is accepted only if it is absolute, normalized and inside that directory, and every source read the graph names goes through one confined reader (MCP-06, SEC-01).</li>
+<li>MCP path arguments (<code>graph</code>, <code>rules</code>, <code>before</code>, <code>after</code>, <code>target</code>, <code>out</code>) must resolve inside the client's declared roots, the server's working directory (never <code>/</code> or the home directory implicitly), or a <code>CODEWEB_ALLOW_PATHS</code> entry; <code>stats.json</code> is written only beside a <code>.codeweb/graph.json</code> (MCP-09, SEC-11, MCP-05).</li>
 <li>MCP tool arguments can no longer become command-line flags in the tools the server spawns. <code>codeweb_codemod {graph: "--write"}</code> used to switch the "read-only" tool into write mode and delete source. Every caller value now goes in flag-value position after <code>--</code>, the server requires <code>graph</code> to be an existing file, and <code>codemod</code> refuses <code>--write</code> under MCP. <code>parseArgs</code> honors <code>--</code> (MCP-01, SEC-04).</li>
 </ul>
 <h3 class="cl-grp">Changed</h3>
