@@ -32,9 +32,15 @@ export function writeLoadedCorpus(dir, { files = 60, fnsPerFile = 21, seed = 0xC
     '}',
   ].join('\n');
 
+  // T3.1: a bare call reaches another file only through an import, so every file imports the
+  // callees it uses from the files that define them (anchors live in mod0).
+  const fileOf = (name) => (name.startsWith('anchor') ? 0 : Number(name.split('_')[1]));
   let clusterSeq = 0;
   for (let f = 0; f < files; f++) {
     const out = [];
+    const used = new Map(); // defining file -> Set(names)
+    const use = (name) => { const d = fileOf(name); if (d === f) return; if (!used.has(d)) used.set(d, new Set()); used.get(d).add(name); };
+    for (const a of ['anchor0', 'anchor1', 'anchor2', 'anchor3']) use(a); // the shared helper's callees
     if (f === 0) {
       out.push('export function anchor0(v) { return v + 1; }');
       out.push('export function anchor1(v) { return v + 2; }');
@@ -53,6 +59,7 @@ export function writeLoadedCorpus(dir, { files = 60, fnsPerFile = 21, seed = 0xC
       if (cs.length < 4) { // the first few functions: pad with anchors to stay candidates
         for (const a of ['anchor0', 'anchor1', 'anchor2', 'anchor3']) { if (cs.length < 4) cs.push(a); }
       }
+      for (const c of cs) use(c);
       out.push(`export function ${names[self]}(x) {`);
       out.push(`  const a = ${cs[0]}(x) + ${cs[1] ? cs[1] + '(x)' : '1'};`);
       out.push(`  const b = ${cs[2] ? cs[2] + '(a)' : 'a'} - ${cs[3] ? cs[3] + '(x)' : '2'};`);
@@ -65,7 +72,8 @@ export function writeLoadedCorpus(dir, { files = 60, fnsPerFile = 21, seed = 0xC
     // plant one same-name shared helper per file, cycling 15 distinct names -> 4 copies each at 60 files
     out.push(sharedBody(clusterSeq % 15));
     clusterSeq++;
-    writeFileSync(join(dir, `mod${f}.mjs`), out.join('\n') + '\n');
+    const imports = [...used.keys()].sort((a, b) => a - b).map((d) => `import { ${[...used.get(d)].sort().join(', ')} } from './mod${d}.mjs';`);
+    writeFileSync(join(dir, `mod${f}.mjs`), [...imports, ...out].join('\n') + '\n');
   }
   return { files, fns: files * fnsPerFile, plantedClusters: Math.min(15, files), copiesPerCluster: Math.floor(files / 15) };
 }

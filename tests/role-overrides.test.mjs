@@ -73,7 +73,8 @@ test('R5: a rules-file role flip with a warm cache re-derives edges (the #10 gat
   const dir = tmpDir('codeweb-roles-');
   try {
     writeTree(dir, {
-      'src/lib/prod.js': 'export function useIt() {\n  return probe(helper);\n}\n',
+      // T3.1: an alias the engine cannot resolve, naming helper.js — the fallback's evidence
+      'src/lib/prod.js': "import { helper } from '@/helper';\nexport function useIt() {\n  return probe(helper);\n}\n",
       'src/bench/helper.js': 'export function helper() { return 1; }\n',
     });
     const cache = join(dir, 'cache.json');

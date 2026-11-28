@@ -18,11 +18,11 @@ import * as nativeFs from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url'; // finding #40 (T-40.3): main-guard idiom (the hooks' verbatim compare)
 import { parseArgs, sameFile } from './lib/cli.mjs';
-import { SRC_RE } from './lib/common.mjs'; // discovery scope shared with hooks
+import { SRC_EXTS } from './lib/languages.mjs'; // the extensions discovery looks for (SRC_RE is built from the same list)
 import { sha1 } from './lib/hash.mjs'; // one truth — codeweb's own gate flagged the duplicate on this branch
 // ENG-26: runExtract is the orchestrator; each stage is its own module (lib/extract-*.mjs), and
 // every per-language decision reads the one table in lib/languages.mjs.
-import { ExtractError, loadRoleFor, listFiles, createPkgOf } from './lib/extract-discover.mjs'; // stage 1: discover
+import { ExtractError, loadRoleFor, listFiles, createPkgOf, createCrateOf } from './lib/extract-discover.mjs'; // stage 1: discover
 import { createCtags, createAstTier, ctagsAvailable } from './lib/extract-engines.mjs'; // optional ctags + tree-sitter accelerators
 import { openScanCache } from './lib/extract-cache.mjs'; // scan cache load (signatures, stamp tier)
 import { createMaskCache, scanFiles } from './lib/extract-scan.mjs'; // stage 2: per-file symbol discovery
@@ -72,7 +72,11 @@ export { EXTRACTION_MANIFESTS } from './lib/extract-discover.mjs';
 // what EXISTING C++ files resolve to, because a quoted `#include "x.h"` had no candidate before.
 // v21: COD-9 cached declaration diagnostics; invalidate unqualified old caches.
 // v22: multiline control-head regex masking in diagnostic scanning.
-export const SCANNER_VERSION = 26; // per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
+// v27: T3.1 (ENG-31, ENG-03) — the cross-file bare-name fallback needs evidence in the calling file
+// (import, star import, package visibility), stays in the caller's language family, never reaches
+// another owner's method, skips builtins, and `.d.ts` files make no calls. Cached edges and binds
+// (the bind now records `ev`) embed the old verdicts and must not replay.
+export const SCANNER_VERSION = 27; // evidence-gated bare-name fallback (T3.1); builds on the per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
 // the bare-name fallback excludes closure-local targets (closureLocalIds), and symbolSig annotates
 // eligibility so a nesting flip invalidates cached edges. A previous-version cache is discarded at
 // load (one cold rebuild, never a crash) — the read gate (lib/extract-cache.mjs) only accepts an exact
@@ -118,7 +122,7 @@ export async function runExtract(opts = {}) {
   // no supported source at all, say what was looked for and where, and stop — a green run over
   // nothing is the kind of silent lie the rest of the pipeline is engineered against.
   // `--allow-empty` keeps intentionally-sparse targets (CI skeletons, new repos) workable.
-  const SUPPORTED_EXTS = SRC_RE.source.match(/\(([^)]+)\)/)[1].split('|').map((e) => `.${e}`);
+  const SUPPORTED_EXTS = SRC_EXTS.map((e) => `.${e}`);
   if (files.length === 0 && !opts.allowEmpty) {
     // ACTIVATION A6: the two real escapes lead — wrong directory (most common) and non-native
     // language (the agent fallback exists precisely for this). --allow-empty is the niche one.
@@ -144,6 +148,7 @@ export async function runExtract(opts = {}) {
     opts, input, fs, root, rel, roleFor, files, jsonFiles, useCtags, ast, ...cache,
     scannerVersion: SCANNER_VERSION, codewebVersion: CODEWEB_VERSION,
     pkgOf: createPkgOf(root, fs),
+    crateOf: createCrateOf(root, fs), // T3.1: a Rust package's own crate name is `crate` to its tests/examples
     maskedOnce: createMaskCache(), // finding 8: one mask per file per language
     ctagsSymbols: createCtags(files, () => cache.oldCache == null),
     cacheDirty: !cache.oldCache,

@@ -10,7 +10,7 @@ import { gateMarker, normalizeTarget } from './gate-sticky.mjs';
 
 const cap = (arr, n) => ({ head: arr.slice(0, n), more: Math.max(0, arr.length - n) });
 const REASONS = { new: 'new in this change', 'changed-file': 'in a changed file', 'changed-symbol': 'in a changed symbol',
-  neighbor: 'in a mapped caller/callee of a changed symbol', removed: 'an unmapped ambiguous call this change removed or resolved',
+  neighbor: 'in a mapped caller/callee of a changed symbol', removed: 'an unmapped call this change removed or resolved',
   'pre-existing': 'pre-existing; on-incomplete is fail' };
 // One digest line per location: two diagnostics with the same file, line, code and evidence (two
 // ambiguous calls on one line, or one location seen in both snapshots) render once.
@@ -116,7 +116,7 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
   // OPS-32: both snapshots print target-prefixed paths; only the analyzed head is ever linked.
   const diagnosticSource = (d) => (d.snapshot === 'after' || d.snapshot === 'current') ? source : source ? { target: source.target } : null;
   // The code is on every line, so two codes at one location never read as a duplicate line.
-  const diagnosticLine = (d) => `- ${plain(d.snapshot)}: ${sourceLocation(d.file, d.line, diagnosticSource(d))} ${code(d.code)}${d.evidence != null ? ` — ${plain(d.evidence)}` : ''}` +
+  const diagnosticLine = (d) => `- ${plain(d.snapshot)}: ${sourceLocation(d.file, d.line, diagnosticSource(d))}${d.symbol ? ` in ${code(d.symbol)}` : ''} ${code(d.code)}${d.evidence != null ? ` — ${plain(d.evidence)}` : ''}` +
     (REASONS[d.reason] ? ` (${REASONS[d.reason]})` : '');
   const blockingDiagnostics = distinct(p.analysis?.completeness?.diagnostics || []);
   section('Incomplete analysis locations', blockingDiagnostics, diagnosticLine, 5);
@@ -130,7 +130,7 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
     L.push('**Pre-existing analysis limits (not blocking)**');
     const facts = [];
     if (pre.diagnosticCount) facts.push(`${pre.diagnosticCount} known extraction limit(s) in ${pre.files} file(s) outside this change`);
-    if (pre.recallLimits) facts.push(`${pre.recallLimits} ambiguous call target(s) dropped from the map (recall limit)`);
+    if (pre.recallLimits) facts.push(`${pre.recallLimits} call(s) dropped from the map: no unique target with import or package evidence (recall limit)`);
     if (pre.excluded) facts.push(`${pre.excluded} in generated or vendored files`);
     L.push(`${facts.join(' · ')}.`);
     for (const d of distinct(pre.diagnostics || [])) L.push(diagnosticLine(d));

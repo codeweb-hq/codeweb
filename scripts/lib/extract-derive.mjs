@@ -10,9 +10,9 @@ import { sha1 } from './hash.mjs';
 import { langOfPath } from './languages.mjs';
 
 export function deriveEdges(run) {
-  const { opts, input, files, jsonFiles, rel, nodes, nodeIdSet, fileSyms, byName, pkgOf, roleFor, resolver, closureLocalIds, kindById,
+  const { opts, input, files, jsonFiles, rel, nodes, nodeIdSet, fileSyms, byName, pkgOf, crateOf, roleFor, resolver, closureLocalIds, kindById,
     newCache, oldCache, rulesSig, symbolSig, bindSig, pkgSig, rexSig, rexStable, deltaDirty, bindReplayed, textOf, maskedOnce,
-    aliasByFile, nsAliasByFile, classAliasByFile, externalByFile, namespaceOnlyByFile, importEdges, reExportEdges,
+    aliasByFile, nsAliasByFile, classAliasByFile, externalByFile, namespaceOnlyByFile, evidenceByFile, importEdges, reExportEdges,
     sources, dispatchByFile, typedIntentsByFile } = run;
   const { readFileSync, statSync } = run.fs;
 
@@ -25,10 +25,10 @@ export function deriveEdges(run) {
   // method), closureLocalIds (WS-D-review magnet fix), legacyFallback (the env read stays here);
   // KEYWORDS/parseSignature/isTestFile/buildInnermostIndex are the lib's own pure-module imports.
   // The edge loop below (cache replay/record) + #17 delta/dirty-label computation stay orchestration.
-  const { deriveFileEdges } = createEdgeDeriver({ byName, pkgOf, roleFor, resolveFileMember: resolver.resolveFileMember, closureLocalIds, legacyFallback: LEGACY_FALLBACK, kindById });
+  const { deriveFileEdges } = createEdgeDeriver({ byName, pkgOf, crateOf, roleFor, resolveFileMember: resolver.resolveFileMember, closureLocalIds, legacyFallback: LEGACY_FALLBACK, kindById });
 
   const edges = [];
-  let ambiguousDropped = 0, shortNameDropped = 0, edgedCount = 0;
+  let ambiguousDropped = 0, shortNameDropped = 0, unresolvedDropped = 0, edgedCount = 0;
   // Every successfully-read file derives edges — NOT only files with discovered symbols. A test file
   // whose only "functions" are anonymous callbacks (`test('…', () => { foo() })`) discovers zero
   // symbols; excluding it dropped its module-scope call to `foo` entirely, so the imported prod symbol
@@ -57,16 +57,16 @@ export function deriveEdges(run) {
       || (deltaDirty && prev && prev.cand && !prev.cand.some((n) => deltaDirty.has(n)) && bindReplayed.has(r));
     let result;
     if (prev && cacheEntry && prev.hash === cacheEntry.hash && prev.edges && prev.ids && deltaOk) {
-      result = { edges: decodeEntryEdges(prev), hasModule: !!prev.hasModule, ambiguous: prev.ambiguous || 0, short: prev.short || 0, cand: prev.cand, analysis: prev.edgeAnalysis || { count: 0, diagnostics: [] } }; // reuse (#19: decode fresh objects)
+      result = { edges: decodeEntryEdges(prev), hasModule: !!prev.hasModule, ambiguous: prev.ambiguous || 0, short: prev.short || 0, unresolved: prev.unresolved || 0, cand: prev.cand, analysis: prev.edgeAnalysis || { count: 0, diagnostics: [] } }; // reuse (#19: decode fresh objects)
     } else {
       // finding 10: text + mask only on the derive path — an edge-cache hit never touches the file
       const text = textOf(f, rec);
       const mask = langOfPath(r)?.mask;
       const lines = (mask ? maskedOnce(r, mask, text) : text).split(/\r?\n/); // no calls from docstrings/comments/strings
-      result = deriveFileEdges(r, lines, rec.ranges, aliasByFile.get(f), nsAliasByFile.get(f), classAliasByFile.get(f), externalByFile.get(f), namespaceOnlyByFile.get(f));
+      result = deriveFileEdges(r, lines, rec.ranges, aliasByFile.get(f), nsAliasByFile.get(f), classAliasByFile.get(f), externalByFile.get(f), namespaceOnlyByFile.get(f), evidenceByFile.get(f));
       edgedCount++;
     }
-    if (cacheEntry) { cacheEntry.edges = result.edges; cacheEntry.hasModule = result.hasModule; cacheEntry.ambiguous = result.ambiguous; cacheEntry.short = result.short; cacheEntry.edgeAnalysis = result.analysis; if (result.cand) cacheEntry.cand = result.cand; }
+    if (cacheEntry) { cacheEntry.edges = result.edges; cacheEntry.hasModule = result.hasModule; cacheEntry.ambiguous = result.ambiguous; cacheEntry.short = result.short; cacheEntry.unresolved = result.unresolved; cacheEntry.edgeAnalysis = result.analysis; if (result.cand) cacheEntry.cand = result.cand; }
     if (result.analysis) run.analysisParts.push(result.analysis);
     if (result.hasModule && !nodeIdSet.has(r + ':<module>')) {
       nodes.push({ id: r + ':<module>', label: '<module>', kind: 'module', file: r, line: 1, loc: 1, exports: false, domain: '', summary: '', role: roleFor(r) });
@@ -75,6 +75,7 @@ export function deriveEdges(run) {
     for (const e of result.edges) edges.push(e);
     ambiguousDropped += result.ambiguous;
     shortNameDropped += result.short;
+    unresolvedDropped += result.unresolved || 0;
   }
   if (newCache) { newCache.symbolSig = symbolSig; newCache.bindSig = bindSig; newCache.pkgSig = pkgSig; if (rexSig != null) newCache.rexSig = rexSig; }
 
@@ -159,7 +160,7 @@ export function deriveEdges(run) {
   for (const e of typed.edges) edges.push(e);
 
   return {
-    edges, edgeFiles, ambiguousDropped, shortNameDropped, edgedCount, importEdgeCount, jsonMappedCount,
+    edges, edgeFiles, ambiguousDropped, shortNameDropped, unresolvedDropped, edgedCount, importEdgeCount, jsonMappedCount,
     dispatchEdgeCount, dispatchDropped, typedWired: typed.wired, typedDropped: typed.dropped,
   };
 }

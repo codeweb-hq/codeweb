@@ -15,6 +15,36 @@ export const indentOf = (s) => s.length - s.replace(/^\s+/, '').length;
 
 export const KEYWORDS = new Set(['if','for','while','switch','catch','return','function','typeof','await','new','super','constructor','else','do','try','finally','class','import','export','const','let','var','async','yield','case','in','of','instanceof','delete','void','throw','with','print']);
 
+// T3.1 (ENG-03): names a language provides without any declaration. A builtin call that finds no
+// visible repo definition is the builtin: it never resolves through the cross-file fallback and is
+// never an `unresolved-identifier` diagnostic. A visible definition (same Go package, an explicit
+// import, a star import) still shadows it. Keyed by language id; JS and TS share the globals and
+// test-runner globals a module may call without importing.
+const GO_BUILTINS = ['append', 'cap', 'clear', 'close', 'complex', 'copy', 'delete', 'imag', 'len', 'make', 'max', 'min', 'new', 'panic',
+  'print', 'println', 'real', 'recover', 'any', 'bool', 'byte', 'comparable', 'complex64', 'complex128', 'error', 'float32', 'float64',
+  'int', 'int8', 'int16', 'int32', 'int64', 'rune', 'string', 'uint', 'uint8', 'uint16', 'uint32', 'uint64', 'uintptr'];
+const PY_BUILTINS = ['abs', 'aiter', 'all', 'anext', 'any', 'ascii', 'bin', 'bool', 'breakpoint', 'bytearray', 'bytes', 'callable', 'chr',
+  'classmethod', 'compile', 'complex', 'delattr', 'dict', 'dir', 'divmod', 'enumerate', 'eval', 'exec', 'filter', 'float', 'format',
+  'frozenset', 'getattr', 'globals', 'hasattr', 'hash', 'help', 'hex', 'id', 'input', 'int', 'isinstance', 'issubclass', 'iter', 'len',
+  'list', 'locals', 'map', 'max', 'memoryview', 'min', 'next', 'object', 'oct', 'open', 'ord', 'pow', 'print', 'property', 'range',
+  'repr', 'reversed', 'round', 'set', 'setattr', 'slice', 'sorted', 'staticmethod', 'str', 'sum', 'super', 'tuple', 'type', 'vars', 'zip',
+  '__import__'];
+const JS_BUILTINS = ['require', 'setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate',
+  'queueMicrotask', 'structuredClone', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURI', 'encodeURIComponent', 'decodeURI',
+  'decodeURIComponent', 'escape', 'unescape', 'eval', 'fetch', 'atob', 'btoa', 'alert', 'confirm', 'prompt', 'Symbol', 'Number',
+  'String', 'Boolean', 'BigInt', 'Array', 'Object', 'Date', 'Error', 'TypeError', 'RangeError', 'Promise', 'Map', 'Set', 'WeakMap',
+  'WeakSet', 'RegExp', 'Proxy', 'URL', 'WeakRef', 'FinalizationRegistry', 'AggregateError', 'SyntaxError', 'ReferenceError',
+  'EvalError', 'URIError', 'ArrayBuffer', 'SharedArrayBuffer', 'DataView', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
+  'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array',
+  // T3.1: web and Node globals — a test's same-named stub (axios: `class FormData`) is not the callee
+  'FormData', 'Blob', 'File', 'FileReader', 'Buffer', 'URLSearchParams', 'Headers', 'Request', 'Response', 'AbortController',
+  'AbortSignal', 'TextEncoder', 'TextDecoder', 'ReadableStream', 'WritableStream', 'TransformStream', 'Event', 'EventTarget',
+  'CustomEvent', 'DOMException', 'XMLHttpRequest', 'WebSocket', 'Worker', 'MessageChannel', 'BroadcastChannel',
+  'MutationObserver', 'IntersectionObserver', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'describe', 'it', 'test', 'expect', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'before', 'after'];
+export const BUILTINS = Object.freeze({
+  go: new Set(GO_BUILTINS), python: new Set(PY_BUILTINS), javascript: new Set(JS_BUILTINS), typescript: new Set(JS_BUILTINS),
+});
+
 // `masked(kind)` returns the masked text for this file (the extractor's per-file memo) — the
 // Python AND Ruby branches need it here (def/class inside docstrings; def/class inside heredoc
 // bodies — round 2, finding #13). maskPy is column-preserving; maskRuby preserves line count only,

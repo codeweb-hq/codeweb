@@ -126,6 +126,12 @@ export function ambiguousDropped(stderr) {
   return m ? Number(m[1]) : null;
 }
 
+// T3.1: bare calls dropped for lack of import/package evidence ("…, N unresolved (no import…").
+export function unresolvedDropped(stderr) {
+  const m = /, (\d+) unresolved \(no import/.exec(stderr);
+  return m ? Number(m[1]) : 0;
+}
+
 // In-degree of a node id within a fragment/graph edge list (call edges by default).
 export function indegree(edges, id, kind = null) {
   return edges.filter((e) => e.to === id && (kind == null || e.kind === kind)).length;

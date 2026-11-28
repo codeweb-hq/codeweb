@@ -258,7 +258,7 @@ property tests against an independent reference implementation
 | `review.mjs <graph> --changed <files> [--before g] [--gate]` | **review** | Maps a change to its changed symbols, blast radius, domains, and a fan-in-ranked review order; structural regression gate. |
 | `fitness.mjs <graph> --rules codeweb.rules.json` | **review** | Checks architectural invariants (forbidden deps, layering, no-cycles, fan-in/loc caps); fails on violation. |
 | `risk.mjs <graph> [--changed] [--churn/--git]` | **review** | Ranks symbols by change-risk (fan-in × fan-out × loc × blast × churn) for triage. |
-| `codemod.mjs <graph> --merge <ids> --into <id> [--write]` | **optimize** | Plans a consolidation merge (deletions + caller rewrites + projected gate); `--write` applies it, gated + reversible. |
+| `codemod.mjs <graph> --merge <ids> --into <id> [--write]` | **optimize** | Plans a consolidation merge (deletions + caller rewrites + `requiresImport` sites + projected gate); `--write` applies it, gated + reversible, and refuses while a rewrite site needs an import codemod does not add. |
 | `break-cycles.mjs <graph>` | **optimize** | For each dependency cycle, the cheapest edge to sever — *verified* to break it. |
 | `deadcode.mjs <graph>` | **optimize** | Tiers orphans into safe-to-delete vs review-first (test-guarded / entrypoint-like). |
 | `annotate.mjs --suppress <fingerprint> [--note …]` | **review** | Records a false-positive suppression in `.codeweb/annotations.json` (never touches source); `overlap`/`deadcode` then hide that finding and report a `suppressedCount`. Fingerprints are identity-based, so a genuinely *new* issue can't hide behind an old suppression. |
@@ -367,6 +367,6 @@ codeweb/
 ```
 
 
-Known unsupported declarations, unresolved local JSX and ambiguous call targets make gate comparisons inconclusive,
+Known unsupported declarations, unresolved local JSX, and ambiguous or unresolved calls make gate comparisons inconclusive,
 with `ok:false`, diagnostic locations, and CLI exit 2. See [incomplete extraction](cli.md#known-incomplete-extraction).
 An unflagged graph does not prove full extraction coverage.

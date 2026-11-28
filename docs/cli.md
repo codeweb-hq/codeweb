@@ -37,8 +37,8 @@ children's output are **stderr** — `codeweb . | grep mapped` and `codeweb . 2>
 Every map result reports analysis completeness. The `--json` line always carries
 `analysis: {status, diagnosticCount, recallLimitCount}`. `status` is `incomplete` or
 `no-known-incompleteness`, read from `graph.meta.analysis`. `diagnosticCount` counts every known
-extraction limit, uncapped. `recallLimitCount` counts the `ambiguous-call-target` limits among
-them.
+extraction limit, uncapped. `recallLimitCount` counts the dropped-call limits among them
+(`ambiguous-call-target`, `unresolved-identifier`, `unresolved-import`).
 
 An incomplete map appends one note to the stdout `mapped` line:
 ` · analysis incomplete (N limits — see graph.meta.analysis.diagnostics; pre-existing limits do not block gates)`.
@@ -270,6 +270,18 @@ An `incomplete` status includes an exact diagnostic count and at most 20 samples
 file, line, column, and masked-source evidence. Strings and comments are not copied
 into those samples. An unflagged graph does not prove complete syntax coverage.
 
+A bare call reaches another file's definition only with evidence in the calling file: an import or
+`require` binding the name, a star import of the defining file, or the language's package
+visibility. In Go that is the same directory; in Java and Kotlin, the same directory or an import.
+
+Resolution stays within the caller's language family and never reaches another class's method by
+bare name. It skips language builtins such as Go's `len` and Python's `open`. `.d.ts` files make
+no calls.
+
+A call to a repo name with no such evidence is left unwired and recorded as
+`unresolved-identifier`. A name imported from a file with no mapped definition of it is recorded as
+`unresolved-import`, and never falls back to a same-named definition elsewhere.
+
 JSX renders resolve through local declarations and supported imports. Known function values
 in callbacks, containers and handler registration produce `ref` edges; direct callers remain
 call-only. Impact follows call, inheritance and reference users transitively.
@@ -297,8 +309,9 @@ Diagnostics present in both snapshots outside the change appear in `analysis.pre
 with their count and samples, and do not block. Diagnostics in generated or vendored files are
 counted as `excluded` and never block.
 
-An `ambiguous-call-target` that persists outside the changed symbols is a recall limit, counted as
-`recallLimits`, even in a changed file. One that is new, removed, or inside a changed symbol blocks:
+A dropped call (`ambiguous-call-target`, `unresolved-identifier` or `unresolved-import`) that
+persists outside the changed symbols is a recall limit, counted as `recallLimits`, even in a changed
+file. One that is new, removed, or inside a changed symbol blocks:
 the change added or removed a call the map cannot see.
 
 MCP preserves structured inconclusive results. Existing complete-baseline regressions

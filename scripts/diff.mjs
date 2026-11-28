@@ -93,7 +93,7 @@ if (json) { emitJson(payload, code); } else {
   else console.log('  ok — no structural regressions');
   const pre = payload.analysis.preExistingLimits;
   if (pre?.diagnosticCount) console.log(`  pre-existing limits (not blocking): ${pre.diagnosticCount} in ${pre.files} file(s) outside this change`);
-  if (pre?.recallLimits) console.log(`  recall limit: ${pre.recallLimits} ambiguous call target(s) dropped from the map`);
+  if (pre?.recallLimits) console.log(`  recall limit: ${pre.recallLimits} call(s) dropped from the map: no unique target with import or package evidence`);
   for (const step of payload.analysis.nextSteps) console.log(`  analysis: ${step}`);
   finish(code);
 }

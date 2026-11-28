@@ -22,7 +22,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, tmpDir, cleanup, readJSON, script, ambiguousDropped, indegree, TESTS_DIR } from './helpers.mjs';
+import { runNode, tmpDir, cleanup, readJSON, script, ambiguousDropped, unresolvedDropped, indegree, TESTS_DIR } from './helpers.mjs';
 
 const EXTERNAL = process.env.CODEWEB_GOLDEN_TARGET || null;
 const TARGET = EXTERNAL || join(TESTS_DIR, 'fixtures', 'golden-ecc-scripts');
@@ -40,7 +40,9 @@ before(() => {
     const out = join(WS, file);
     const r = runNode(script('extract-symbols.mjs'), [TARGET, '--no-ctags', '--out', out], { env });
     assert.equal(r.status, 0, `extractor failed:\n${r.stderr}`);
-    return { frag: readJSON(out), dropped: ambiguousDropped(r.stderr) };
+    // T3.1: a bare `log()` with no definition or import in scope is now dropped for lack of
+    // evidence (unresolved) before it can be ambiguous; both counts are drops, never edges.
+    return { frag: readJSON(out), dropped: ambiguousDropped(r.stderr) + unresolvedDropped(r.stderr) };
   };
   def = extract('default.json', {});
   leg = extract('legacy.json', { CODEWEB_LEGACY_FALLBACK: '1' });
@@ -69,7 +71,7 @@ test('FIXED: no `log` super-hub — max log in-degree genuine (<60), discord:log
   const discordLogIndeg = indegree(callEdges(def.frag), DISCORD_LOG);
   assert.ok(discordLogIndeg >= 2 && discordLogIndeg < 10,
     `the original false hub now sits at a genuine single-digit in-degree (${discordLogIndeg}: real callers + module-scope calls), not the 127 super-hub`);
-  assert.ok(def.dropped > 20, `genuine ambiguous bare calls still dropped (${def.dropped}); method calls (obj.log()) are now excluded earlier by the leading-dot guard, not counted as drops`);
+  assert.ok(def.dropped > 20, `genuine ambiguous or unresolved bare calls still dropped (${def.dropped}); method calls (obj.log()) are now excluded earlier by the leading-dot guard, not counted as drops`);
 });
 
 test('LEGACY toggle is load-bearing — fabricates the dropped edges back', () => {

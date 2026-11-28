@@ -22,7 +22,7 @@ const OUTPUTS = ['graph.json', 'overlap.md', 'optimize.md', 'report.html', 'repo
 const STAGES = ['extract', 'cluster', 'overlap', 'optimize', 'report'];
 
 const FIXTURE = {
-  'src/a.js': 'export function alpha(x) {\n  return beta(x) + 1;\n}\n',
+  'src/a.js': "import { beta } from './b.js';\nexport function alpha(x) {\n  return beta(x) + 1;\n}\n",
   'src/b.js': "import { alpha } from './a.js';\nexport function beta(x) {\n  return x * 2;\n}\nexport function gamma() {\n  return alpha(3);\n}\n",
 };
 

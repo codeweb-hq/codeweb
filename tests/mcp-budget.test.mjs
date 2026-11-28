@@ -82,7 +82,7 @@ test('codeweb_map: builds a real graph over MCP and reports the path + stats', (
   const ws = tmpDir('codeweb-map-');
   try {
     writeTree(join(ws, 'proj'), {
-      'a.js': 'export function alpha() {\n  return beta();\n}\n',
+      'a.js': "import { beta } from './b.js';\nexport function alpha() {\n  return beta();\n}\n",
       'b.js': 'export function beta() {\n  return 1;\n}\n',
     });
     const res = rpc([INIT, call(2, 'codeweb_map', { target: join(ws, 'proj') })]).byId.get(2).result;

@@ -1,14 +1,15 @@
 {
   "about": "Per-repo diagnostic budgets for bench/corpus-smoke.mjs, measured at the bench/corpus.manifest.json pins. diagnosticCount is the exact total; sampleByCode counts codes in the stored diagnostic sample (at most 20). Lower is fine; higher, or a new code, fails the corpus-smoke job. Re-measure with: node bench/corpus-smoke.mjs --write-budgets",
+  "remeasured": "T3.1 (ENG-31, ENG-03): a bare call reaches another file only with import, star-import, package or own-crate evidence, stays in its language family, never reaches another owner's method, and skips JS/web/Node, Python and Go builtins and third-party Python modules; JS/TS method declarations at line start are not calls. Totals vs the pre-T3.1 pins: axios 67->31, express 1->1, zod 164->55, flask 1032->1028, ripgrep 173->88, gorilla-mux 29->2. Cross-file edges removed across the six repos: 166 call, 54 test, 191 ref; added: 15 call, 2 ref (ripgrep Owner::m paths). A verifier sample of ~85 removed edges found 3 real calls (all Rust); the own-crate and `use`-parsing fixes restored 5 edges (hiargs.rs -> lowargs.rs:CaseMode, 4 crates/matcher/tests -> src/lib.rs). Known real losses left: 3 ripgrep calls through an inline module (`sinks::UTF8`/`sinks::Lossy`, where `pub mod sinks` sits inside sink.rs), which path evidence cannot see.",
   "repos": {
     "axios": {
       "sha": "a209bfb1e5dcbce3cecbf4bd955339d006358887",
       "engine": "regex+tree-sitter",
-      "diagnosticCount": 67,
+      "diagnosticCount": 31,
       "sampleByCode": {
-        "ambiguous-call-target": 15,
-        "unresolved-lexical-call": 1,
-        "unsupported-binding-pattern": 2,
+        "unresolved-import": 1,
+        "unresolved-lexical-call": 14,
+        "unsupported-binding-pattern": 3,
         "unsupported-callable-alias": 2
       }
     },
@@ -23,16 +24,17 @@
     "zod": {
       "sha": "912f0f51b0ced654d0069741e7160834dca742ee",
       "engine": "regex+tree-sitter",
-      "diagnosticCount": 164,
+      "diagnosticCount": 55,
       "sampleByCode": {
-        "ambiguous-call-target": 5,
-        "unresolved-jsx-component": 15
+        "unresolved-identifier": 3,
+        "unresolved-jsx-component": 15,
+        "unresolved-lexical-call": 2
       }
     },
     "flask": {
       "sha": "36e4a824f340fdee7ed50937ba8e7f6bc7d17f81",
       "engine": "regex+tree-sitter",
-      "diagnosticCount": 1032,
+      "diagnosticCount": 1028,
       "sampleByCode": {
         "unresolved-decorator": 10,
         "unsupported-decorator-factory": 10
@@ -41,17 +43,18 @@
     "ripgrep": {
       "sha": "dfe4a81d2591daca76d25ae4e052c34b26578155",
       "engine": "regex+tree-sitter",
-      "diagnosticCount": 173,
+      "diagnosticCount": 88,
       "sampleByCode": {
-        "ambiguous-call-target": 20
+        "ambiguous-call-target": 9,
+        "unresolved-identifier": 11
       }
     },
     "gorilla-mux": {
       "sha": "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265",
       "engine": "regex+tree-sitter",
-      "diagnosticCount": 29,
+      "diagnosticCount": 2,
       "sampleByCode": {
-        "ambiguous-call-target": 20
+        "ambiguous-call-target": 2
       }
     }
   }

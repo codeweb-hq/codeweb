@@ -13,6 +13,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { normalizeGraph, buildIndex, orphans, isTestFile, productScope, scopeNote } from './lib/graph-ops.mjs';
+import { JSX_EXTS, extsRe } from './lib/languages.mjs';
 import { fingerprint, loadAnnotations } from './lib/annotations.mjs'; // F7: false-positive suppression memory
 
 // Entrypoint-like names that may be invoked by a framework / CLI / test runner rather than via a
@@ -82,7 +83,7 @@ for (const o of deadScope.kept) {                  // orphans = no call|import|i
   const parent = closureParent(node);
   if (graphIncomplete) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'analysis incomplete — missing or ambiguous uses prevent cleanup classification' });
   else if (graph.meta?.dynamic?.files) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'detected runtime dispatch — absence of mapped users cannot support a deletion proposal' });
-  else if (/\.(jsx|tsx)$/.test(file || '') && /^[A-Z]/.test(label)) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'JSX component-like declaration — framework or external render entrypoints require source review' });
+  else if (extsRe(JSX_EXTS).test(file || '') && /^[A-Z]/.test(label)) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'JSX component-like declaration — framework or external render entrypoints require source review' });
   else if (testers > 0) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: `referenced only by ${testers} test(s) — the test may be its only user; remove the test too, or it is genuinely used` });
   else if (!DEADCODE_LEGACY && isTestFile(file)) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: `defined in a test file '${file}' — a test runner may invoke it (helper, mock, or case registration) without a code edge, so deleting it can break tests` });
   else if (manifest) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: `'${file}' is a declared entrypoint of ${manifest} — the host invokes it without a code edge (activate/bin/hook), so it is never safe-tier` });

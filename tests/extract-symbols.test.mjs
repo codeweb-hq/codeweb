@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import {
   runNode, tmpDir, cleanup, writeTree, readJSON, script,
-  ambiguousDropped, hasEdge,
+  ambiguousDropped, unresolvedDropped, hasEdge,
 } from './helpers.mjs';
 import { runExtract } from '../scripts/extract-symbols.mjs'; // finding #40 (T-40.5): extractor in-process
 
@@ -22,7 +22,8 @@ const FILES = {
   'b.js': 'export function log(y) {\n  return y;\n}\n',
   'c.js': 'export function doC() {\n  log("c");\n}\n',
   'd.js': 'export function uniqueHelper() {\n  return 1;\n}\n',
-  'e.js': 'export function useIt() {\n  uniqueHelper();\n}\n',
+  // T3.1: the fallback needs evidence — an alias the engine cannot resolve, naming d.js
+  'e.js': "import { uniqueHelper } from '@/d';\nexport function useIt() {\n  uniqueHelper();\n}\n",
   'm1.js': 'export function fetchData() {\n  return 1;\n}\n',
   'm2.js': 'export function fetchData() {\n  return 2;\n}\n',
   'consumer.js': 'import { fetchData } from "./m1.js";\nexport function run() {\n  fetchData();\n}\n',
@@ -56,7 +57,9 @@ test('discovers every symbol (9 across 8 files)', async () => {
 test('FIX: ambiguous multi-def bare call is dropped, not wired to a global def', async () => {
   const { frag, stderr } = await extract();
   // c.js calls bare `log()` with no import and two `log` defs -> unattributable -> dropped.
-  assert.equal(ambiguousDropped(stderr), 1, 'exactly one ambiguous bare call dropped');
+  // T3.1: with no import naming either file it is dropped as unresolved before it is ambiguous.
+  assert.equal(ambiguousDropped(stderr) + unresolvedDropped(stderr), 1, 'exactly one bare call dropped');
+  assert.deepEqual(frag.meta.analysis.files['c.js'].map((e) => e[0]), ['unresolved-identifier']);
   assert.equal(frag.edges.filter((e) => e.from === 'c.js:doC').length, 0,
     'doC must have NO outgoing call edge (the false-hub edge is dropped)');
   assert.ok(!hasEdge(frag.edges, 'c.js:doC', 'a.js:log'), 'no fabricated edge to byName[0]');

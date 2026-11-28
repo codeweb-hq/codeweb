@@ -28,7 +28,7 @@ test('ac_23: baseline captures refreshed source and survives refresh/snapshot; v
     assert.equal(JSON.parse(begin.stdout).baseline, f.baseline);
     const original = readFileSync(f.baseline, 'utf8');
     assert.ok(JSON.parse(original).nodes.some((n) => n.label === 'alpha'));
-    writeFileSync(join(f.src, 'b.js'), 'export function beta() { return alpha(); }\n');
+    writeFileSync(join(f.src, 'b.js'), "import { alpha } from './a.js';\nexport function beta() { return alpha(); }\n");
     const refresh = runNode(script('refresh.mjs'), [f.gp, '--snapshot', '--json']);
     assert.equal(refresh.status, 0, refresh.stderr);
     assert.equal(readFileSync(f.baseline, 'utf8'), original);
@@ -97,8 +97,8 @@ test('ac_23: queued MCP begin/verify is ordered; background refresh preserves ba
     h.sendBurst([call(2, 'codeweb_refresh', { baseline: true }), call(3, 'codeweb_diff', { before: 'baseline', refresh: true })]);
     payload(await h.reply(2)); payload(await h.reply(3));
     const original = readFileSync(f.baseline, 'utf8');
-    writeFileSync(join(f.src, 'b.js'), 'export function beta() { return alpha(); }\n');
-    writeFileSync(join(f.src, 'a.js'), 'export function alpha() { return beta(); }\n');
+    writeFileSync(join(f.src, 'b.js'), "import { alpha } from './a.js';\nexport function beta() { return alpha(); }\n");
+    writeFileSync(join(f.src, 'a.js'), "import { beta } from './b.js';\nexport function alpha() { return beta(); }\n");
     h.send(call(4, 'codeweb_context', { symbol: 'alpha' }));
     await h.reply(4);
     await h.traceEvent((e) => e.ev === 'end' && e.id === null && e.tool === 'codeweb_refresh');

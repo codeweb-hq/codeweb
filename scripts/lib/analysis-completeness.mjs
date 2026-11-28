@@ -110,10 +110,12 @@ export function qualifyInformation(payload, graph) {
 // code and masked evidence), lies in a changed file, or lies in a changed symbol or one of its mapped
 // callers/callees. A diagnostic present in both snapshots outside that scope is a pre-existing limit:
 // counted and shown, never blocking (unless the caller opts into onIncomplete:'fail'). Generated/
-// vendored files never block. A dropped ambiguous bare call is a recall limit while it PERSISTS
-// outside the changed symbols; one that is new, gone (removed or resolved) or inside a changed
-// symbol's span blocks, because the change added or removed a call the gate cannot see.
-export const RECALL_LIMIT_CODES = new Set(['ambiguous-call-target']);
+// vendored files never block. A dropped bare call (ambiguous, or T3.1's unresolved identifier or
+// broken import) is a recall limit while it PERSISTS outside the changed symbols; one that is new,
+// gone (removed or resolved) or inside a changed symbol's span blocks, because the change added or
+// removed a call the gate cannot see — `delg/`: deleting a still-called definition makes its
+// caller's call a NEW unresolved identifier.
+export const RECALL_LIMIT_CODES = new Set(['ambiguous-call-target', 'unresolved-identifier', 'unresolved-import']);
 const EXCLUDED_ROLES = new Set(['generated', 'vendored']);
 export const PRE_EXISTING_SAMPLE_CAP = 5;
 export const PRE_EXISTING_STEP = 'Pre-existing analysis limits lie outside this change and do not block it. Inspect them before relying on the map in those files.';
@@ -221,6 +223,17 @@ const roleIndex = (graph, roleOf) => {
 };
 
 const sampleOut = ({ key, ...d }) => d;
+// T3.1 (ENG-31): the innermost mapped symbol whose span holds a diagnostic, so a blocking location
+// names the caller it breaks (`b.js:runB`), not only a line.
+function enclosingSymbol(graph, file, line) {
+  let best = null;
+  for (const n of graph?.nodes || []) {
+    if (n.file !== file || n.kind === 'module' || typeof n.line !== 'number') continue;
+    const end = n.line + (n.locCapped || n.loc || 1) - 1;
+    if (line >= n.line && line <= end && (!best || n.line > best.line || (n.line === best.line && end < best.end))) best = { id: n.id, line: n.line, end };
+  }
+  return best?.id || null;
+}
 function pickSamples(items, cap) {
   // Prefer samples that carry evidence, keep one per snapshot first, then fill the budget.
   const ranked = [...items].sort((x, y) => (x.evidence == null) - (y.evidence == null));
@@ -315,7 +328,10 @@ export function scopedCompleteness(before, after, { changedFiles = new Set(), ch
   let blockingOut = null;
   if (allBlocking.length || unindexed) {
     const count = allBlocking.length + unindexed;
-    const diagnostics = pickSamples(allBlocking, TOOL_DIAGNOSTIC_CAP);
+    const diagnostics = pickSamples(allBlocking, TOOL_DIAGNOSTIC_CAP).map((d) => {
+      const symbol = enclosingSymbol(d.snapshot === 'before' ? before : after, d.file, d.line);
+      return symbol ? { ...d, symbol } : d;
+    });
     blockingOut = {
       status: 'incomplete', cause: changeBlocking ? 'change' : 'pre-existing',
       diagnosticCount: count, diagnostics,

@@ -95,7 +95,7 @@ export function scanReExports(run) {
   for (const f of files) {
     const fsRec = fileSyms.get(f); if (!fsRec) continue;
     const r = rel(f);
-    if (!r.endsWith('.py')) continue;
+    if (langOfPath(r)?.id !== 'python') continue;
     const entry = newCache && newCache.files[r];
     if (!entry || entry.pyrex !== undefined || fsRec.text == null) continue; // carried or unread
     const table = resolver.pyReExportTableOf(r);
@@ -112,7 +112,7 @@ export function scanReExports(run) {
         if (!map && !stars) continue;
         const rows = map ? [...map].map(([exp2, v]) => [exp2, v.target, v.orig]).sort((a, b) => (a[0] < b[0] ? -1 : 1)) : [];
         parts.push(r + '\x01' + JSON.stringify(rows) + '\x01' + JSON.stringify(stars || []));
-      } else if (r.endsWith('.py')) {
+      } else if (langOfPath(r)?.id === 'python') {
         const entry = newCache.files[r];
         if (!entry) continue;
         if (entry.pyrex === undefined) return null; // unknowable -> conservative re-derive
@@ -184,7 +184,7 @@ const symbolKey = (n, locals, defaults) => n.id + (locals.has(n.id) ? '\u0001' :
  * bindSig, rexStable, bindReuse, and the #17 name-delta dirty-label set (null = not eligible).
  */
 export function computeSignatures(run) {
-  const { opts, files, rel, nodes, fileSyms, pkgOf, newCache, oldCache, stampTier, rulesSig, fileSig, defaultExportByFile, rexSig, byName } = run;
+  const { opts, files, rel, nodes, fileSyms, pkgOf, crateOf, newCache, oldCache, stampTier, rulesSig, fileSig, defaultExportByFile, rexSig, byName } = run;
   // F9: global symbol signature — a hash of the discovered symbol-node id set (module nodes are derived,
   // so excluded). A file's edges depend ONLY on its own text + global symbol resolution (byName/alias),
   // so when the symbol set is unchanged AND a file's content is unchanged, that file's edges are
@@ -193,7 +193,9 @@ export function computeSignatures(run) {
   // Package boundaries participate in the signature: adding/removing a manifest changes bare-name
   // resolution, so cached per-file edges must invalidate then too. (Moved above the binding loop for
   // finding 10 — cached bindings gate on it.)
-  const pkgBoundaries = [...new Set(files.map((f) => pkgOf(rel(f))))].sort();
+  // T3.1: a Rust package's crate name is part of its boundary — renaming the crate changes which
+  // `use <crate>::…` lines are evidence, so it must invalidate cached edges like a manifest move.
+  const pkgBoundaries = [...new Set(files.map((f) => pkgOf(rel(f))))].sort().map((p) => (crateOf?.(p) ? p + '\x01' + crateOf(p) : p));
   const closureLocalIds = new Set();
   for (const [fAbs2, rec2] of fileSyms) collectClosureLocals(rel(fAbs2), rec2.ranges, closureLocalIds);
   const nodeEligibility = new Map(nodes.map(n => [n.id, symbolKey(n, closureLocalIds, defaultExportByFile)]));
@@ -243,7 +245,7 @@ export function computeSignatures(run) {
     if (!rexStable) return null;                        // (e)
     for (const [r2, e] of Object.entries(oldCache.files)) {                                  // (c)
       if (!e.nodes || !e.ranges || !e.hash || e.cand === undefined || !e.bind || e.bindCand === undefined || e.bindDeps === undefined) return null;
-      if (r2.endsWith('.py') && e.pyrex === undefined) return null;
+      if (langOfPath(r2)?.id === 'python' && e.pyrex === undefined) return null;
     }
     // (e) py belt: a changed .py file whose OWN def set moved can retarget an edge-time chain that
     // lands on it (pyReExportResolve's nodeIdSet.has(srcMod:orig)) — invisible to cand/bindDeps
@@ -296,6 +298,7 @@ export function bindImports(run) {
   const namespaceOnlyByFile = new Map(); // ES namespaces expose exports, unlike a default object/class.
   const classAliasByFile = new Map(); // fileAbs -> Map(localName -> CLASS node id) [default import whose default export is a class — for instanceof/static-method ref edges]
   const externalByFile = new Map();
+  const evidenceByFile = new Map(); // fileAbs -> T3.1 bare-name evidence (open/broken/stars/starHints)
   const importEdges = [];
   const bindReplayed = new Set(); // rel paths whose bind was REPLAYED this run — the edge rule's third conjunct
 
@@ -309,6 +312,7 @@ export function bindImports(run) {
       if (b.cls.length) classAliasByFile.set(f, new Map(b.cls));
       if (b.external?.length) externalByFile.set(f, new Set(b.external));
       if (b.namespace?.length) namespaceOnlyByFile.set(f, new Set(b.namespace));
+      if (b.ev) evidenceByFile.set(f, b.ev);
       for (const pair of b.ie) importEdges.push(pair);
       bindReplayed.add(r);
     };
@@ -329,7 +333,7 @@ export function bindImports(run) {
       replayBind(bindEntry.bind);
       continue;
     }
-    const { amap, nsmap, classmap, external, namespace, edges: bindEdges, deps, bindCand } = resolver.bindFileImports({
+    const { amap, nsmap, classmap, external, namespace, edges: bindEdges, deps, bindCand, evidence } = resolver.bindFileImports({
       fAbs: f, r, isPy: lang?.id === 'python', isCpp: lang?.family === 'c', text: textOf(f, fsRec), aId: anchorId(r), defaultExportByFile, kindById,
     });
     for (const pair of bindEdges) importEdges.push(pair);
@@ -338,12 +342,13 @@ export function bindImports(run) {
     if (classmap.size) classAliasByFile.set(f, classmap);
     if (external.size) externalByFile.set(f, external);
     if (namespace.size) namespaceOnlyByFile.set(f, namespace);
+    if (evidence) evidenceByFile.set(f, evidence);
     if (bindEntry) {
-      bindEntry.bind = { a: [...amap], ns: [...nsmap], cls: [...classmap], external: [...external], namespace: [...namespace], ie: bindEdges };
+      bindEntry.bind = { a: [...amap], ns: [...nsmap], cls: [...classmap], external: [...external], namespace: [...namespace], ie: bindEdges, ...(evidence ? { ev: evidence } : {}) };
       bindEntry.bindDeps = [...deps].sort();   // finding #17 (T-17.3)
       bindEntry.bindCand = [...bindCand].sort();
       run.cacheDirty = true;
     }
   }
-  return { aliasByFile, nsAliasByFile, namespaceOnlyByFile, classAliasByFile, externalByFile, importEdges, bindReplayed };
+  return { aliasByFile, nsAliasByFile, namespaceOnlyByFile, classAliasByFile, externalByFile, evidenceByFile, importEdges, bindReplayed };
 }

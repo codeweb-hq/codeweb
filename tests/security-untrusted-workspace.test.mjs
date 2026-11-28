@@ -255,7 +255,10 @@ test('SEC-03: hostile names in a local graph are escaped in the brief, the pre-e
   const dir = join(BASE, 'newline-stamped');
   writeTree(dir, {
     [BAD]: 'export function helper() { return 1; }\nexport function start() { return helper(); }\n',
-    'main.js': 'export function run() { return helper(); }\nexport function go() { return start() + run(); }\n',
+    // main.js's calls into BAD live only in the hand-written edges below: no import can name a file
+    // whose name holds newlines, and an unimported bare call is an unresolved identifier (T3.1),
+    // which would leave the map incomplete and the post-edit hook silent.
+    'main.js': 'export function run() { return 2; }\nexport function go() { return run() + 1; }\n',
   });
   mkdirSync(join(dir, '.git'));
   const gp = map(dir);

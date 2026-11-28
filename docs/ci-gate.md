@@ -22,8 +22,8 @@ changed symbol or one of its mapped callers and callees. The comment names those
 Limits present in both snapshots outside the change are listed under
 **Pre-existing analysis limits (not blocking)**. Limits in generated or vendored files never block.
 
-A dropped ambiguous call is a recall limit while it persists outside the changed symbols, even in a
-changed file. One the change adds, removes or touches inside a changed symbol blocks, because the
+A dropped call (`ambiguous-call-target`, `unresolved-identifier`, `unresolved-import`) is a recall
+limit while it persists outside the changed symbols, even in a changed file. One the change adds, removes or touches inside a changed symbol blocks, because the
 gate cannot see that call.
 
 Set `--on-incomplete fail` (or `CODEWEB_ON_INCOMPLETE=fail`) to make pre-existing limits block too.
