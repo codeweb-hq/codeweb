@@ -247,8 +247,8 @@ an admin credential, so it is yours to do.
 
 What it enforces on the default branch:
 
-- every change arrives through a pull request, and files listed in `.github/CODEOWNERS` need the
-  code owner's approval;
+- every change arrives through a pull request (no approving review is required while the
+  project has one maintainer; `.github/CODEOWNERS` still requests the owner's review);
 - the checks `check`, `ci-required` and `gate` must pass (`ci-required` fails unless every
   `ci.yml` job succeeded);
 - no force-push and no deletion;

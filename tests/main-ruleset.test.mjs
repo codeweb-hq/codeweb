@@ -1,6 +1,6 @@
 // T0.7 (OPS-08, QA-08): protect main. The ruleset itself lives in .github/rulesets/main.json and
 // is applied by repo-settings.yml (or imported by hand), so what these tests pin is the code side:
-// - the ruleset requires PRs, CODEOWNERS review, and the checks `check`, `ci-required` and `gate`;
+// - the ruleset requires PRs and the checks `check`, `ci-required` and `gate`;
 // - each required check names a job that reports on EVERY pull request (a path-filtered workflow
 //   never reports, and a required check that never reports blocks every PR forever);
 // - `ci-required` aggregates every other ci.yml job, so a new job cannot escape the requirement and
@@ -180,11 +180,16 @@ test('ruleset: required checks are check, ci-required and gate, each pinned to G
   assert.equal(p.strict_required_status_checks_policy, false);
 });
 
-test('ruleset: PRs need CODEOWNERS review; no approval count beyond that for a solo maintainer', () => {
+// Lead ruling: with one maintainer, code-owner review would make every PR touching an owned file
+// unmergeable (authors cannot approve their own PRs), and the only way out, an admin bypass, would
+// also let red CI through. CODEOWNERS still auto-requests the owner as a notification.
+test('ruleset: PRs need no review for a solo maintainer; code-owner review waits for a second one', () => {
   const p = rule('pull_request').parameters;
-  assert.equal(p.require_code_owner_review, true);
+  assert.equal(p.require_code_owner_review, false);
   assert.equal(p.required_approving_review_count, 0);
   assert.equal(p.dismiss_stale_reviews_on_push, false);
+  assert.ok(!ruleset.bypass_actors.some((a) => a.actor_type === 'RepositoryRole'), 'no admin bypass');
+  assert.match(read('.github', 'rulesets', 'README.md'), /code-owner review turns on once a second maintainer exists \(see T12\.4 \/ PRD-20\)/i);
 });
 
 test('ruleset: the only bypass is the GitHub Actions integration, documented with its risk', () => {

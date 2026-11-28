@@ -11,11 +11,12 @@ steps. Audit findings OPS-08 and QA-08 asked for this protection.
 
 The ruleset applies to the default branch (`~DEFAULT_BRANCH`). It has four rules.
 
-- `pull_request`. Every change reaches `main` through a pull request. No approval count is
-  required, because the project has one maintainer. Code-owner review is on, so a PR that
-  changes a file listed in `.github/CODEOWNERS` needs an approving review from its owner. GitHub
-  does not let you approve your own PR. If the owner opens a PR that touches an owned file,
-  someone else must approve it, or the owner turns the ruleset off for that merge and back on.
+- `pull_request`. Every change reaches `main` through a pull request. No approving review is
+  required, because the project has one maintainer and GitHub does not let you approve your own
+  PR. Code-owner review is off for the same reason. With it on, every PR that touches a file in
+  `.github/CODEOWNERS` would be unmergeable, and the only way out, an admin bypass, would also let
+  red CI merge. CODEOWNERS still requests a review from the owner on those PRs, so the owner is
+  notified. Code-owner review turns on once a second maintainer exists (see T12.4 / PRD-20).
 - `required_status_checks`. Three checks must pass on the PR head:
   - `check`, the `scripts/check` gate in `check.yml`;
   - `ci-required` in `ci.yml`, which fails unless every other `ci.yml` job succeeded (the test
