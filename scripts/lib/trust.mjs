@@ -208,14 +208,15 @@ export function broadImplicitRoot(cwd = process.cwd(), { home = homedir() } = {}
 const warnedEntries = new Set();
 /**
  * The MCP server's allowed roots, realpath'd: the client's declared roots (paths or file:// URIs)
- * when there are any, else cwd; plus every absolute CODEWEB_ALLOW_PATHS entry that exists. A cwd
+ * when there are any, else cwd (the server passes its project default, or null for none); plus every absolute CODEWEB_ALLOW_PATHS entry that exists. A cwd
  * that is "/" or the home directory is NOT allowed implicitly (broadImplicitRoot): the user must
  * declare roots or opt in explicitly. A relative CODEWEB_ALLOW_PATHS entry is ignored with one
  * stderr note: it would resolve against whatever cwd the server happens to start in.
  */
 export function allowedRoots({ clientRoots = null, cwd = process.cwd(), env = process.env, home = homedir() } = {}) {
   const asPath = (r) => { try { return String(r).startsWith('file:') ? fileURLToPath(r) : String(r); } catch { return null; } };
-  const base = clientRoots && clientRoots.length ? clientRoots.map(asPath) : (broadImplicitRoot(cwd, { home }) ? [] : [cwd]);
+  // cwd null: no implicit root (the MCP server passes its project default, which may be unknown).
+  const base = clientRoots && clientRoots.length ? clientRoots.map(asPath) : (!cwd || broadImplicitRoot(cwd, { home }) ? [] : [cwd]);
   const extra = String(env.CODEWEB_ALLOW_PATHS || '').split(delimiter).filter(Boolean).filter((entry) => {
     if (isAbsolute(entry)) return true;
     if (!warnedEntries.has(entry)) {
