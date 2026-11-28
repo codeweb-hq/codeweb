@@ -11,7 +11,7 @@ import { resolve, dirname, join, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { normalizeGraph } from './graph-ops.mjs';
 import { sha1 } from './hash.mjs';
-import { confinedRead, confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
+import { confinedRead, confinedReader, confinedStatter, trustGraphRoot, realpathOrNull } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
 // SEC-06: the crash-safe writer lives with the other write guards; re-exported for its importers.
 export { atomicWrite } from './trust.mjs';
 import { npxCommand } from './client-setup.mjs'; // CLI-22: the no-map remedy names a version
@@ -300,6 +300,15 @@ export function manifestEntryFiles(root, relFiles) {
 // applied to every unmapped repo below it. Outside a repository it climbs only through directories
 // the current user owns, and never into the home directory from below it (~/.codeweb holds
 // codeweb's own key and stamps; it maps the home directory only when you start there).
+// Home is matched by identity, not spelling: the MCP server's cwd is a realpath (/private/tmp/...)
+// while HOME may be spelled through a symlink (/tmp/..., a symlinked home), and the reverse.
+function homeMatcher(home) {
+  if (!home) return () => false;
+  const spelled = resolve(home);
+  const real = realpathOrNull(spelled) || spelled;
+  return (dir) => dir === spelled || dir === real || realpathOrNull(dir) === real;
+}
+
 export function walkBoundary(startDir, { home = homedir(), uid = process.getuid?.() } = {}) {
   const start = resolve(startDir);
   for (let dir = start, i = 0; i < 40; i++) {
@@ -308,10 +317,10 @@ export function walkBoundary(startDir, { home = homedir(), uid = process.getuid?
     if (parent === dir) break;
     dir = parent;
   }
-  const h = home ? resolve(home) : null;
+  const isHome = homeMatcher(home);
   let last = start;
   for (let dir = dirname(start), i = 0; i < 40 && dir !== last; i++) {
-    if (dir === h) break;
+    if (isHome(dir)) break;
     if (uid != null) { try { if (statSync(dir).uid !== uid) break; } catch { break; } }
     last = dir;
     dir = dirname(dir);
@@ -321,7 +330,7 @@ export function walkBoundary(startDir, { home = homedir(), uid = process.getuid?
 
 export function nearestWorkspace(startDir, filename = 'graph.json', { home = homedir() } = {}) {
   const start = resolve(startDir);
-  const h = home ? resolve(home) : null;
+  const isHome = homeMatcher(home);
   let dir = start;
   const stop = walkBoundary(dir, { home });
   for (let i = 0; i < 40; i++) {
@@ -329,7 +338,7 @@ export function nearestWorkspace(startDir, filename = 'graph.json', { home = hom
     // ~/.codeweb is codeweb's own state directory (key, stamps). It is a workspace only when the
     // walk starts at home: a home directory under git (dotfiles) is a repository root, and its
     // .codeweb must not apply to every project below it.
-    if ((dir !== h || dir === start) && existsSync(path)) return { root: dir, path };
+    if ((dir === start || !isHome(dir)) && existsSync(path)) return { root: dir, path };
     const parent = dirname(dir);
     if (dir === stop || parent === dir) break;
     dir = parent;

@@ -35,11 +35,10 @@ export function readStats(graphPath) {
 
 // SEC-02: stats.json is local by contract, but `git add -f` can commit one, so what is read is
 // typed before anything renders it: months and weeks keyed by their date forms, counter names
-// that are plain identifiers, counts that are finite non-negative numbers, timestamps in ISO
-// form. Anything else is dropped (the writers read the raw file and keep what they find).
+// codeweb itself writes (knownCounter), counts that are finite non-negative numbers, timestamps in
+// ISO form. Anything else is dropped (the writers read the raw file and keep what they find).
 const MONTH_KEY = /^\d{4}-\d{2}$/;
 const WEEK_KEY = /^\d{4}-W\d{2}$/;
-const COUNTER_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const isCount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -52,7 +51,7 @@ function cleanLedger(s) {
     for (const [m, counters] of Object.entries(s.months)) {
       if (!MONTH_KEY.test(m) || !isPlain(counters)) continue;
       const c = {};
-      for (const [k, v] of Object.entries(counters)) if (COUNTER_KEY.test(k) && isCount(v)) c[k] = v;
+      for (const [k, v] of Object.entries(counters)) if (knownCounter(k) && isCount(v)) c[k] = v;
       out.months[m] = c;
     }
   }
@@ -205,10 +204,15 @@ export function correlateEdit(graphPath, editedRel) {
 // Bookkeeping counters that are NOT delivered value — the receipt line must stay a value
 // receipt (and run.mjs's first-contact `next:` block keys off the receipt being empty).
 const RECEIPT_SILENT = new Set(['fullMaps']);
+// Counters with no receipt label that still print by name (post-edit-diff's in-process fallback).
+const BOOKKEEPING = new Set(['hookInprocFallbacks']);
+// SEC-02: a counter NAME read from stats.json is repository text when the file is committed, so
+// the ledger keeps, and the receipt names, only the counters codeweb writes.
+const knownCounter = (k) => RECEIPT_SILENT.has(k) || BOOKKEEPING.has(k) || LABELS.some(([l]) => l === k);
 export function monthLine(counters) {
   if (!counters) return null;
   const parts = LABELS.filter(([k]) => counters[k] > 0).map(([k, f]) => f(counters[k]));
-  for (const k of Object.keys(counters)) if (!RECEIPT_SILENT.has(k) && !LABELS.some(([l]) => l === k) && counters[k] > 0) parts.push(`${counters[k]} ${k}`);
+  for (const k of BOOKKEEPING) if (counters[k] > 0) parts.push(`${counters[k]} ${k}`);
   return parts.length ? parts.join(' · ') : null;
 }
 
