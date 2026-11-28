@@ -17,6 +17,7 @@ test('AC-15 setup prints one canonical recipe for all five clients without writi
       assert.equal(r.status, 0, r.stderr);
       const data = JSON.parse(r.stdout);
       assert.equal(data.recipe.content, recipe.content);
+      assert.match(data.recipe.content, /@ghostlygawd\/codeweb@\d+\.\d+\.\d+/, 'T5.6: the recipe pins a release, not npm latest');
       assert.equal(data.written, false);
     }
     assert.equal(existsSync(join(dir, '.mcp.json')), false);

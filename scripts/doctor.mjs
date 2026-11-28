@@ -88,7 +88,7 @@ export function runDoctor({ target = '.', graph = null, json = false } = {}) {
 }
 
 
-import { getClientRecipe, inspectClientConfig } from './lib/client-setup.mjs';
+import { getClientRecipe, inspectClientConfig, npxCommand, packageSpec } from './lib/client-setup.mjs';
 
 export function runDoctorCommand(args = process.argv.slice(2)) {
   // Preserve explicit-target diagnostics; bare doctor performs the full setup check.
@@ -130,7 +130,7 @@ try {
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) throw new Error('shape');
   trustGraphRoot(graph, graphPath);
   add('graph', 'pass', 'A readable graph with nodes and edges is present.');
-} catch { add('graph', 'fail', 'No valid graph is available. Run: npx -y @ghostlygawd/codeweb .'); }
+} catch { add('graph', 'fail', `No valid graph is available. Run: ${npxCommand()} .`); }
 const sources = graph?.meta?.sources;
 const stamped = sources && typeof sources === 'object' && !Array.isArray(sources) && Object.keys(sources).length > 0
   && Object.values(sources).every(st => st && Number.isFinite(st.s) && Number.isFinite(st.m));
@@ -147,6 +147,8 @@ if (opts.client) {
   try { result = inspectClientConfig(getClientRecipe(opts.client), readFileSync(resolve(opts.config), 'utf8')); }
   catch { result = { status: 'fail', message: 'Cannot read the supplied configuration file.' }; }
   add('configuration', result.status, result.message);
+  // CLI-22: the unpinned recipe still launches, but runs whatever npm serves as latest on each start.
+  if (result.pinned === false) add('pin', 'warn', `The recipe has no version, so each client start runs whatever npm serves as latest. Pin it: replace the package with ${packageSpec()}.`, false);
 }
 add('editor', 'unknown', 'Editor connection is unverified. A local server check does not establish an editor connection. Run a caller query in your client.', false);
 const ok = checks.every(check => !check.required || check.status === 'pass');
