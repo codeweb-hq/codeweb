@@ -18,7 +18,7 @@ import * as nativeFs from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url'; // finding #40 (T-40.3): main-guard idiom (the hooks' verbatim compare)
 import { parseArgs, sameFile } from './lib/cli.mjs';
-import { SRC_RE } from './lib/common.mjs'; // discovery scope shared with hooks
+import { SRC_EXTS } from './lib/languages.mjs'; // the extensions discovery looks for (SRC_RE is built from the same list)
 import { sha1 } from './lib/hash.mjs'; // one truth — codeweb's own gate flagged the duplicate on this branch
 // ENG-26: runExtract is the orchestrator; each stage is its own module (lib/extract-*.mjs), and
 // every per-language decision reads the one table in lib/languages.mjs.
@@ -122,7 +122,7 @@ export async function runExtract(opts = {}) {
   // no supported source at all, say what was looked for and where, and stop — a green run over
   // nothing is the kind of silent lie the rest of the pipeline is engineered against.
   // `--allow-empty` keeps intentionally-sparse targets (CI skeletons, new repos) workable.
-  const SUPPORTED_EXTS = SRC_RE.source.match(/\(([^)]+)\)/)[1].split('|').map((e) => `.${e}`);
+  const SUPPORTED_EXTS = SRC_EXTS.map((e) => `.${e}`);
   if (files.length === 0 && !opts.allowEmpty) {
     // ACTIVATION A6: the two real escapes lead — wrong directory (most common) and non-native
     // language (the agent fallback exists precisely for this). --allow-empty is the niche one.

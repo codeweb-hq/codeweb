@@ -6,6 +6,7 @@
 import { join, resolve } from 'node:path';
 import { safeWritePath, workspaceIsLocal } from './trust.mjs'; // SEC-06 (no symlink is followed); finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
 import { sha1 } from './hash.mjs';
+import { langOfPath } from './languages.mjs';
 
 /**
  * F0: load the scan cache (keyed by content hash + engine mode + scanner version). A re-run reuses
@@ -57,7 +58,7 @@ export function writeScanCache(cachePath, newCache, { absByRel, fileSyms, resolv
     // re-derive pulled their text) record their from-import table now, so a migrating cache
     // converges to a computable rexSig in one wholesale run.
     for (const [r2, e] of Object.entries(newCache.files)) {
-      if (!r2.endsWith('.py') || e.pyrex !== undefined) continue;
+      if (langOfPath(r2)?.id !== 'python' || e.pyrex !== undefined) continue;
       const fabs2 = absByRel.get(r2);
       const rec2 = fabs2 && fileSyms.get(fabs2);
       if (!rec2 || rec2.text == null) continue; // never read this run: populated on its next read

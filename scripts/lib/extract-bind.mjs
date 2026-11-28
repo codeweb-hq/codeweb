@@ -95,7 +95,7 @@ export function scanReExports(run) {
   for (const f of files) {
     const fsRec = fileSyms.get(f); if (!fsRec) continue;
     const r = rel(f);
-    if (!r.endsWith('.py')) continue;
+    if (langOfPath(r)?.id !== 'python') continue;
     const entry = newCache && newCache.files[r];
     if (!entry || entry.pyrex !== undefined || fsRec.text == null) continue; // carried or unread
     const table = resolver.pyReExportTableOf(r);
@@ -112,7 +112,7 @@ export function scanReExports(run) {
         if (!map && !stars) continue;
         const rows = map ? [...map].map(([exp2, v]) => [exp2, v.target, v.orig]).sort((a, b) => (a[0] < b[0] ? -1 : 1)) : [];
         parts.push(r + '\x01' + JSON.stringify(rows) + '\x01' + JSON.stringify(stars || []));
-      } else if (r.endsWith('.py')) {
+      } else if (langOfPath(r)?.id === 'python') {
         const entry = newCache.files[r];
         if (!entry) continue;
         if (entry.pyrex === undefined) return null; // unknowable -> conservative re-derive
@@ -243,7 +243,7 @@ export function computeSignatures(run) {
     if (!rexStable) return null;                        // (e)
     for (const [r2, e] of Object.entries(oldCache.files)) {                                  // (c)
       if (!e.nodes || !e.ranges || !e.hash || e.cand === undefined || !e.bind || e.bindCand === undefined || e.bindDeps === undefined) return null;
-      if (r2.endsWith('.py') && e.pyrex === undefined) return null;
+      if (langOfPath(r2)?.id === 'python' && e.pyrex === undefined) return null;
     }
     // (e) py belt: a changed .py file whose OWN def set moved can retarget an edge-time chain that
     // lands on it (pyReExportResolve's nodeIdSet.has(srcMod:orig)) — invisible to cand/bindDeps

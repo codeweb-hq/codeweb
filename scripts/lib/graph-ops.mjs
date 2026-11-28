@@ -1,4 +1,5 @@
 import { scopedCompleteness, changeScope } from './analysis-completeness.mjs';
+import { TEST_SUFFIX_EXTS, extsRe } from './languages.mjs';
 // codeweb shared graph primitives — pure functions over a graph.json object (see graph-schema.md).
 // Imported by scripts/query.mjs and scripts/diff.mjs so the call/cycle/orphan logic lives ONCE
 // (codeweb dogfooding its own anti-duplication mission). No I/O, no process.exit — callers own
@@ -19,10 +20,11 @@ export const edgeKey = (e) => [e.from, e.to, e.kind].join(String.fromCharCode(0)
 // STRUCTURAL-only witness table is exactly the ref-subtlety trap the cheapestCuts property pins).
 export const CYCLE_KINDS = new Set(['call', 'import', 'inherit', 'ref']);
 
+const TEST_SUFFIX_RE = new RegExp(`(?:Tests?|Spec)${extsRe(TEST_SUFFIX_EXTS).source}`); // FooTest.java / FooTests.swift / FooTest.php …
 export const isTestFile = (file) =>
   /(?:^|\/)(?:tests?|__tests__|spec)\//.test(file || '') || /(?:\.test\.|\.spec\.|_test\.|_spec\.)/.test(file || '') ||
   /(?:^|\/)src\/test\//.test(file || '') ||                       // Maven/Gradle convention
-  /(?:Tests?|Spec)\.(?:java|cs|php|swift|kt|kts)$/.test(file || '');  // FooTest.java / FooTests.swift / FooTest.php …
+  TEST_SUFFIX_RE.test(file || '');                                 // the language table's testSuffixNaming rows
 
 // Code ROLE by path — product code vs the supporting cast (one truth: the extractor stamps it on
 // every node; normalizeGraph back-fills older graphs). Rankings and default report views scope to
