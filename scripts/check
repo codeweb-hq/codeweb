@@ -1,16 +1,23 @@
 #!/bin/sh
 # The one gate. Spec lint -> harness tests -> product tests -> consistency
-# -> evals; any red exits non-zero. The PostToolUse hook, the pre-commit
-# hook, and CI all run exactly this, so passing here means passing
-# everywhere.
+# -> evals; any red exits non-zero. The pre-commit hook and the required
+# `check` workflow run exactly this. It also runs the cheap, deterministic
+# checks from ci.yml: the optional tree-sitter tier is installed, every
+# SPEC-cited test file executed at least one test, and the committed site in
+# docs/ equals a fresh build (built into a temp dir; the tree is never
+# written).
+#
+# Passing here is necessary, not sufficient. CI alone runs (ci.yml,
+# product-ui.yml): the Windows and Node 24 legs, the no-AST leg, the skip
+# ceilings (they depend on what the runner has installed), the bench budgets
+# (load-sensitive), the corpus smoke, the npm version-stamp check and the
+# browser checks.
 #
 #   sh scripts/check              # the gate
 #   sh scripts/check --prove-red  # prove the gate can fail (141 and 144 run this)
 #
 # Instantiated for codeweb from the goal-prompts template — deviations are
-# recorded in ADR-0001 (DECISIONS.md). Deliberately NOT wired in: the bench
-# budgets (load-sensitive; CI-only) and the site build + docs freshness diff
-# (writes the tree; an every-edit gate must never dirty it).
+# recorded in ADR-0001 and ADR-0002 (DECISIONS.md).
 set -e
 cd "$(dirname "$0")/.."
 
@@ -36,6 +43,10 @@ EOF
   exit 0
 fi
 
+work=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+root=$(pwd)
+
 echo "== 1/5 spec lint =="
 python3 scripts/spec_lint.py
 
@@ -43,10 +54,34 @@ echo "== 2/5 harness tests =="
 python3 -m unittest discover -s tests -t . -q
 
 echo "== 3/5 product tests =="
-npm test
+# ci.yml fails when the optional tier is missing; without it ~50 AST tests
+# skip and the suite goes green on less than it claims.
+if ! node --input-type=module -e "await import('web-tree-sitter')" >/dev/null 2>&1; then
+  echo "FAIL  the optional tree-sitter tier is not installed: run npm ci (CI installs it)"
+  exit 1
+fi
+# The `npm test` suite, plus the census reporter ci.yml uses, so a
+# SPEC-cited test file that executed nothing fails here too.
+node --test --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=./tests/_census-reporter.mjs --test-reporter-destination="$work/census.json" \
+  "tests/**/*.test.mjs"
+node tests/_spec-census.mjs "$work/census.json"
 
 echo "== 4/5 consistency =="
 node scripts/check-consistency.mjs
+# ci.yml's "Committed site is fresh": every file a fresh build writes must
+# equal its committed copy in docs/.
+node site/build.mjs --out "$work/site" >/dev/null
+stale=$(cd "$work/site" && find . -type f | sed 's|^\./||' | sort | while IFS= read -r f; do
+  cmp -s "$f" "$root/docs/$f" || echo "  stale: docs/$f"
+done)
+if [ -n "$stale" ]; then
+  echo "FAIL  docs/ does not match a fresh site build:"
+  echo "$stale"
+  echo "      run: node site/build.mjs, then commit docs/"
+  exit 1
+fi
+echo "site: docs/ matches a fresh build"
 
 echo "== 5/5 evals =="
 python3 evals/run.py

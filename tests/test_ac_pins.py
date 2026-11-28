@@ -37,10 +37,8 @@ def _sh(cmd, timeout=60):
 class TestAcPins(unittest.TestCase):
     def assertRunByGate(self, *files, name_pattern=None):
         """Each file exists and the gate's product-test stage runs it."""
-        runs_glob = f'"{SUITE_GLOB}"' in GATE or (
-            "\nnpm test\n" in GATE and SUITE_GLOB in PKG["scripts"]["test"])
-        self.assertTrue(runs_glob, "the gate's product-test stage must run "
-                                   f"the whole {SUITE_GLOB} suite")
+        self.assertIn(f'"{SUITE_GLOB}"', GATE,
+                      f"the gate's product stage must run the whole {SUITE_GLOB} suite")
         for f in files:
             self.assertTrue((ROOT / f).is_file(), f"{f} is missing")
             self.assertTrue(fnmatch.fnmatch(f, "tests/*.test.mjs"),
@@ -49,10 +47,11 @@ class TestAcPins(unittest.TestCase):
                 self.assertIn(name_pattern, (ROOT / f).read_text(encoding="utf-8"))
 
     def test_ac_1_product_suite_is_wired_into_the_gate(self):
-        self.assertEqual(PKG["scripts"]["test"],
-                         'node --test "tests/**/*.test.mjs"')
-        check = (ROOT / "scripts" / "check").read_text(encoding="utf-8")
-        self.assertIn("npm test", check)
+        # `npm test` and the gate's product stage run the same suite; the
+        # gate adds the census reporter, which npm test cannot pass through.
+        self.assertEqual(PKG["scripts"]["test"], f'node --test "{SUITE_GLOB}"',
+                         "npm test must run the suite the gate runs")
+        self.assertRegex(GATE, r'node --test [^\n]*\\\n[^\n]*\\\n\s*"tests/\*\*/\*\.test\.mjs"')
 
     def test_ac_2_consistency_gate_green(self):
         # The gate's consistency stage runs this check; a second run here

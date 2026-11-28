@@ -15,4 +15,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # QA-12: the gate requires the optional tree-sitter tier, as ci.yml does.
+      - run: npm ci
       - run: sh scripts/check

@@ -6,6 +6,8 @@ import importlib.util
 import io
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -81,6 +83,136 @@ class TestHarnessFiles(unittest.TestCase):
         post = json.dumps(hooks["PostToolUse"])
         self.assertIn("hook-protect", pre)
         self.assertIn("hook-check", post)
+
+
+class GateFixture:
+    """A throwaway repo that runs the real scripts/check against stub stages.
+
+    The real gate script, spec linter, eval runner and SPEC census run; the
+    consistency checker and the site builder are stubs, and the optional
+    tree-sitter tier is a stub package. Each gate run takes about a second.
+    """
+    COPIED = ("scripts/check", "scripts/spec_lint.py", "evals/run.py",
+              "tests/_census-reporter.mjs", "tests/_spec-census.mjs")
+    SITE = "<p>site</p>\n"
+
+    def __init__(self, tmp):
+        self.root = Path(tmp)
+        for rel in self.COPIED:
+            dest = self.root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, dest)
+        self.write("SPEC.md", GOOD_SPEC)
+        self.write("package.json", json.dumps({"name": "fixture", "private": True,
+                   "scripts": {"test": 'node --test "tests/**/*.test.mjs"'}}))
+        self.write("tests/__init__.py", "")
+        self.write("tests/test_ok.py", "import unittest\n\n\n"
+                   "class TestOk(unittest.TestCase):\n"
+                   "    def test_ok(self):\n        pass\n")
+        self.write("tests/ok.test.mjs",
+                   "import test from 'node:test';\ntest('ok', () => {});\n")
+        self.write("node_modules/web-tree-sitter/package.json",
+                   '{"name": "web-tree-sitter", "main": "index.js"}\n')
+        self.write("node_modules/web-tree-sitter/index.js", "module.exports = {};\n")
+        self.write("scripts/check-consistency.mjs",
+                   "console.log('check-consistency: OK');\n")
+        self.write("site/build.mjs", (
+            "import { mkdirSync, writeFileSync } from 'node:fs';\n"
+            "import { join } from 'node:path';\n"
+            "const i = process.argv.indexOf('--out');\n"
+            "const out = i > 0 ? process.argv[i + 1] : 'docs';\n"
+            "mkdirSync(out, { recursive: true });\n"
+            f"writeFileSync(join(out, 'index.html'), {json.dumps(self.SITE)});\n"))
+        self.write("docs/index.html", self.SITE)
+        self.write("evals/cases/ok.json",
+                   '{"id": "ok", "command": "echo hi", "expect_equals": "hi"}\n')
+
+    def write(self, rel, text):
+        dest = self.root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+
+    def append(self, rel, text):
+        with open(self.root / rel, "a", encoding="utf-8") as fh:
+            fh.write(text)
+
+    def files(self):
+        return sorted(p.relative_to(self.root).as_posix()
+                      for p in self.root.rglob("*")
+                      if p.is_file() and "__pycache__" not in p.parts)
+
+    def gate(self, *args):
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("NODE_TEST", "GIT_"))}
+        return subprocess.run(["sh", str(self.root / "scripts" / "check"), *args],
+                              cwd=self.root, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env=env, timeout=240)
+
+
+def _stage(output):
+    """The last `== n/5` banner the gate printed (the stage that failed)."""
+    banners = re.findall(r"^== (\d)/5 ", output, re.M)
+    return int(banners[-1]) if banners else None
+
+
+class TestGateStages(unittest.TestCase):
+    """QA-12 / OPS-20: the cheap, deterministic CI checks run locally."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = GateFixture(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_clean_fixture_passes(self):
+        proc = self.repo.gate()
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("ALL CHECKS PASSED", proc.stdout)
+
+    def test_missing_optional_tier_fails_with_npm_ci(self):
+        shutil.rmtree(self.repo.root / "node_modules")
+        proc = self.repo.gate()
+        out = proc.stdout + proc.stderr
+        self.assertNotEqual(proc.returncode, 0, out)
+        self.assertEqual(_stage(out), 3, out)
+        self.assertIn("npm ci", out)
+
+    def test_cited_test_file_that_runs_nothing_fails(self):
+        self.repo.write("tests/skipped.test.mjs", "import test from 'node:test';\n"
+                        "test('later', { skip: true }, () => {});\n")
+        self.repo.append("SPEC.md", "\nFloor: tests/skipped.test.mjs\n")
+        proc = self.repo.gate()
+        out = proc.stdout + proc.stderr
+        self.assertNotEqual(proc.returncode, 0, out)
+        self.assertEqual(_stage(out), 3, out)
+        self.assertIn("tests/skipped.test.mjs", out)
+
+    def test_stale_site_fails_at_consistency(self):
+        self.repo.append("docs/index.html", "<!-- hand edit -->\n")
+        proc = self.repo.gate()
+        out = proc.stdout + proc.stderr
+        self.assertNotEqual(proc.returncode, 0, out)
+        self.assertEqual(_stage(out), 4, out)
+        self.assertIn("stale: docs/index.html", out)
+
+    def test_missing_site_output_fails_at_consistency(self):
+        (self.repo.root / "docs" / "index.html").unlink()
+        proc = self.repo.gate()
+        out = proc.stdout + proc.stderr
+        self.assertEqual(_stage(out), 4, out)
+        self.assertIn("stale: docs/index.html", out)
+
+    def test_gate_leaves_the_tree_untouched(self):
+        before = self.repo.files()
+        site = (self.repo.root / "docs" / "index.html").read_text()
+        self.repo.gate()
+        self.assertEqual(self.repo.files(), before)
+        self.assertEqual((self.repo.root / "docs" / "index.html").read_text(), site)
+
+    def test_check_workflow_installs_the_optional_tier(self):
+        wf = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        self.assertIn("npm ci", wf.split("sh scripts/check")[0])
 
 
 class TestProtectHook(unittest.TestCase):
