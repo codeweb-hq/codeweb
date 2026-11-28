@@ -1,0 +1,11 @@
+{
+  "about": "QA-27 floors for tests/_coverage-floor.mjs, checked by the ci.yml coverage job. Measured 2026-11-28 (full suite, AST tier installed, Node 26 locally): shipped total lines 98.92, branches 87.86, functions 96.10; ci-gate branches 50.00 (35.71 before its error-path tests); mcp-server 88.25; hooks post-edit-diff 78.13, pre-edit-impact 68.13, session-brief 57.58. Each floor sits 1-3 points under its measurement. Branches are Node's merged V8 block ranges: a block that runs in one child process and not in another reads as missed, so branch numbers run low but stay the same for the same tests. Raise a floor when coverage rises; lower one only with a reason in the commit.",
+  "total": { "lines": 97, "branches": 86, "functions": 95 },
+  "files": {
+    "scripts/ci-gate.mjs": { "lines": 95, "branches": 40 },
+    "scripts/mcp-server.mjs": { "lines": 97, "branches": 85 },
+    "hooks/post-edit-diff.mjs": { "lines": 97, "branches": 75 },
+    "hooks/pre-edit-impact.mjs": { "lines": 97, "branches": 65 },
+    "hooks/session-brief.mjs": { "lines": 97, "branches": 54 }
+  }
+}

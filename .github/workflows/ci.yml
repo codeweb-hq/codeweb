@@ -8,16 +8,19 @@ on:
 jobs:
   test:
     # Round 2 finding #3: os x node breadth. The windows cell's value is path semantics; one Node
-    # line is enough there.
+    # line is enough there. QA-25: macOS joins on one Node line for the same reason (case-
+    # insensitive paths, /private/tmp realpaths, BSD tools), and the engines floor gets its own leg.
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: ['22', '24']
         exclude:
           - os: windows-latest
             node: '24'
+          - os: macos-latest
+            node: '24'
         include:
-          # windows ceiling = the shared census 5 + 26 named win32 skips + 1 headroom. The 26:
+          # windows ceiling = the shared census 6 + 26 named win32 skips + 1 headroom. The 26:
           #   3  tests/ctags-batch.test.mjs           ctags shim is a shebang script
           #   2  tests/ctags-isolation.test.mjs       ctags shim is a shebang script
           #   2  tests/report-open.test.mjs           open/xdg-open stub is a shebang script
@@ -31,7 +34,20 @@ jobs:
           # only when its CAN_SYMLINK probe fails (no symlink rights). GitHub's runners allow
           # symlinks, so they run and are not counted here; if the probe fails they trip this ceiling.
           - os: windows-latest
-            skip_ceiling: 32
+            skip_ceiling: 33
+          # macOS ceiling = the shared census 6 + 0 platform skips + 1 headroom. No test skips on
+          # darwin by platform: the win32 guards above run here, and the tools the guarded tests
+          # probe for (git, bash, jq, sha256sum, pwsh for the report-open PowerShell check) are on
+          # GitHub's macOS image. A local Apple-silicon run (2026-11-28, Node 26) skipped the shared
+          # census minus the shallow-clone skip (a full clone) plus the PowerShell check (no pwsh
+          # installed there), 6 in total. If a tool goes missing from the image its tests trip this.
+          - os: macos-latest
+            skip_ceiling: 7
+          # QA-25: setup-node '22' installs the newest 22.x, so the package.json engines floor
+          # (">=22") was never run. This leg runs exactly 22.0.0 (tests/workflows.test.mjs derives
+          # the version from engines, so raising the floor moves this leg). Same census as ubuntu.
+          - os: ubuntu-latest
+            node: '22.0.0'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +66,7 @@ jobs:
         shell: bash
         run: node -e "await import('web-tree-sitter')"
       # `node --test "tests/**/*.test.mjs"` needs Node 22 to expand the glob (Node 20 did not).
-      # Skip ceiling 6 = the named runner census, 5, + 1 headroom. The census (one line per
+      # Skip ceiling 7 = the named runner census, 6, + 1 headroom. The census (one line per
       # expected skip; the golden suite left it in QA-09 when it moved to the synthetic target
       # tests/fixtures/golden-ecc-scripts):
       #   1x bench compiler-graded — typescript not resolvable here (the bench job runs it)
@@ -58,10 +74,13 @@ jobs:
       #   2x report-scale L1/L2    — playwright not resolvable ("CI stays zero-dep" is that
       #                              guard's own design; the browser harness is dev-side, WS-G)
       #   1x records archive index — checkout is shallow, so the archived commits are absent
-      # The ubuntu legs share this census exactly (git present on all runners so the git-guarded
-      # tests run; the engine installs on all legs). The windows leg adds exactly 26 named win32 skips — listed
-      # at the matrix include above — hence its per-leg ceiling 32. The tier-wide
-      # failure mode adds ~38 skips and trips either ceiling hard.
+      #   1x ENG-29 upstream bytes — network test; grammar-upstream.yml runs it on a schedule
+      #                              with CODEWEB_NETWORK_TESTS=1 (T5.5 added it without a line here)
+      # The ubuntu legs (22, 24 and 22.0.0) share this census exactly (git present on all runners so
+      # the git-guarded tests run; the engine installs on all legs). The macOS leg adds none and
+      # the windows leg adds exactly 26 named win32 skips; both are reasoned at the matrix include
+      # above, hence per-leg ceilings 7 and 33. The tier-wide failure mode adds ~38 skips and trips
+      # every ceiling hard.
       # The awk matches BOTH summary formats: node 22 emits TAP ("# skipped N"), node 24's runner
       # emits the spec-style summary ("ℹ skipped N") — with only the TAP pattern the node-24 leg
       # was silently ceiling-open (S=0).
@@ -76,7 +95,7 @@ jobs:
             --test-reporter=./tests/_census-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/census.json" \
             "tests/**/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/test.log"
           S=$(awk '/^(#|ℹ) skipped/{n=$3} END{print n+0}' "$RUNNER_TEMP/test.log")
-          CEIL="${{ matrix.skip_ceiling || 6 }}"
+          CEIL="${{ matrix.skip_ceiling || 7 }}"
           [ "$S" -le "$CEIL" ] || { echo "::error::$S skips (ceiling $CEIL)"; exit 1; }
       # QA-09: SPEC.md floors judgment-shaped output on named test files. A cited file whose tests
       # all skip is a floor that never ran (the golden suite skipped on every leg for months while
@@ -124,6 +143,37 @@ jobs:
         run: |
           S=$(awk '/^(#|ℹ) skipped/{n=$3} END{print n+0}' "$RUNNER_TEMP/test.log")
           [ "$S" -le 60 ] || { echo "::error::$S skips (bound 60)"; exit 1; }
+
+  # QA-27: coverage of the shipped modules (package.json `files`), measured with Node's built-in
+  # coverage (zero deps). Spawned CLIs inherit NODE_V8_COVERAGE, so ci-gate, the hooks and the bins
+  # the tests run as child processes count too. tests/_coverage-floor.mjs fails the job when the
+  # shipped total or a floored file (ci-gate, the plugin hooks, the MCP server) drops below
+  # tests/coverage-floors.json, or when a shipped file is loaded by no test at all. A separate job
+  # so "coverage dropped" and "a test failed" are separate signals. The AST tier is installed:
+  # without it ts-engine.mjs reads 39% of lines and the floors would not compare.
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install (optional tree-sitter tier)
+        run: npm ci
+      - name: AST engine actually installed
+        run: node -e "await import('web-tree-sitter')"
+      # The spec reporter prints Node's per-file coverage table in the log; lcov feeds the floors.
+      - name: Run tests with coverage
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/lcov.info" \
+            "tests/**/*.test.mjs"
+      - name: Shipped modules hold their coverage floors
+        run: node tests/_coverage-floor.mjs "$RUNNER_TEMP/lcov.info"
 
   # Spec C: the published numbers are promises, and promises are gates. bench:all measures the
   # pipeline, a representative 12-call MCP session, and per-tool response budgets, then fails the
@@ -247,7 +297,7 @@ jobs:
   # `needs:` (tests/main-ruleset.test.mjs fails otherwise). `always()`, not `!cancelled()`: GitHub
   # counts a skipped job as a passing required check, so this job must run and fail instead.
   ci-required:
-    needs: [test, test-no-ast, bench, corpus-smoke, consistency]
+    needs: [test, test-no-ast, coverage, bench, corpus-smoke, consistency]
     if: always()
     runs-on: ubuntu-latest
     steps:
