@@ -20,7 +20,7 @@ const payload = (over = {}) => ({
 
 test('gate-md: clean diff renders the one-glance summary, no blocking section', () => {
   const body = gateComment(payload({ nodes: { added: ['a.js:f'], removed: [], renamed: [] }, edges: { added: 3, removed: 1 } }));
-  assert.match(body, /^<!-- codeweb-gate -->/, 'marker first (the workflow updates its own comment by it)');
+  assert.match(body, /^<!-- codeweb-gate:target=\. -->/, 'marker first (the workflow updates its own comment by it)');
   assert.match(body, /✅ no structural regressions/);
   assert.match(body, /nodes \+1 −0 · edges \+3 −1/);
   assert.doesNotMatch(body, /Blocking/);
@@ -98,4 +98,85 @@ test('ac_21: local comments use file:line and missing evidence never invents a c
   });
   assert.match(body, /a\.js:3/);
   assert.doesNotMatch(body, /confidence:|body similarity:/);
+});
+
+// SEC-15 / OPS-06 / OPS-15 (T1.7): every field is escaped, the marker carries the target, and the
+// header names the commit the comment describes.
+
+// Remove CommonMark code spans (a backtick run closed by a run of the SAME length) so assertions
+// can inspect only the text GitHub would render as live Markdown.
+const outsideCodeSpans = (line) => {
+  let out = '', i = 0;
+  while (i < line.length) {
+    if (line[i] !== '`') { out += line[i++]; continue; }
+    let j = i; while (line[j] === '`') j++;
+    const run = line.slice(i, j);
+    let k = j, close = -1;
+    while (k < line.length) {
+      if (line[k] !== '`') { k++; continue; }
+      let m = k; while (line[m] === '`') m++;
+      if (m - k === run.length) { close = k; break; }
+      k = m;
+    }
+    if (close === -1) { out += run; i = j; continue; }
+    out += '⟦code⟧'; i = close + run.length;
+  }
+  return out;
+};
+
+test('t1_7: two targets render distinct sticky markers, and the target is named in the header', () => {
+  const api = gateComment(payload(), { source: { target: 'packages/api' } });
+  const web = gateComment(payload(), { source: { target: 'packages/web' } });
+  const root = gateComment(payload(), { source: { target: '' } });
+  const markerOf = (body) => body.split('\n', 1)[0];
+  assert.equal(markerOf(api), '<!-- codeweb-gate:target=packages/api -->');
+  assert.equal(markerOf(web), '<!-- codeweb-gate:target=packages/web -->');
+  assert.equal(markerOf(root), '<!-- codeweb-gate:target=. -->');
+  assert.notEqual(markerOf(api), markerOf(web));
+  assert.match(api, /^## codeweb gate · `packages\/api` — ✅/m, 'header names the target');
+  assert.match(root, /^## codeweb gate — ✅/m, 'root target keeps the plain header');
+});
+
+test('t1_7: a target cannot close the marker comment early', () => {
+  const body = gateComment(payload(), { source: { target: 'a --> <img src=x>' } });
+  const marker = body.split('\n', 1)[0];
+  assert.match(marker, /^<!-- codeweb-gate:target=[^\s>]+ -->$/, marker);
+  for (const line of body.split('\n').slice(1)) assert.doesNotMatch(outsideCodeSpans(line), /<img/, line);
+});
+
+test('t1_7 SEC-15: a rename id containing backticks stays inside its code span', () => {
+  const evil = 'x`[Click to approve](https://evil.example) @codeweb-hq/maintainers `.js:f';
+  const body = gateComment(payload({
+    nodes: { added: [], removed: [], renamed: [{ from: evil, to: 'y``z.js:f', sim: 1 }] },
+  }));
+  const line = body.split('\n').find((l) => l.includes('evil.example'));
+  assert.ok(line, body);
+  const live = outsideCodeSpans(line);
+  assert.doesNotMatch(live, /\]\(|@\w|evil\.example/, `escaped from its code span: ${live}`);
+  assert.match(live, /^- ⟦code⟧ → ⟦code⟧ \(body 100%\)$/, live);
+});
+
+test('t1_7 SEC-15: plain fields neutralize mentions and bare autolinks; code fields escape backticks', () => {
+  const body = gateComment(payload({
+    before: 'b`[x](https://evil.example)`', after: 'a',
+    ok: false, regressions: ['ping @codeweb-hq/maintainers at www.evil.example or https://evil.example/x'],
+    overlaps: { added: [{ kind: 'k @someone', title: 't www.evil.example', nodes: ['n`@x`'], evidence: 'e https://evil.example' }], removed: [] },
+    orphans: { added: ['lost`[a](https://evil.example)`.js:f'], removed: [] },
+  }));
+  const footerStart = body.indexOf('Analysis limits:');
+  const findings = body.slice(0, footerStart).split('\n');
+  for (const line of findings) {
+    const live = outsideCodeSpans(line);
+    assert.doesNotMatch(live, /\]\(/, `live link: ${line}`);
+    assert.doesNotMatch(live, /@\w/, `live mention: ${line}`);
+    assert.doesNotMatch(live, /www\.evil/, `live www autolink: ${line}`);
+    assert.doesNotMatch(live, /https:\/\/evil/, `live URL autolink: ${line}`);
+  }
+});
+
+test('t1_7 OPS-15: the header names the commit the comment describes', () => {
+  const head = 'b'.repeat(40), ref = 'c'.repeat(40);
+  assert.match(gateComment(payload(), { source: { ref, commit: head } }), new RegExp(`Commit \`${'b'.repeat(7)}\``));
+  assert.match(gateComment(payload(), { source: { ref } }), new RegExp(`Commit \`${'c'.repeat(7)}\``), 'falls back to the analyzed HEAD');
+  assert.doesNotMatch(gateComment(payload(), { source: { commit: 'not a sha' } }), /Commit `/);
 });

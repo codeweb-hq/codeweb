@@ -78,6 +78,16 @@ test('codeweb-gate.yml: the structural self-gate installs deps (AST-aware, not r
   assert.match(gate, /npm ci/);
 });
 
+// T1.7 (SEC-16, OPS-15): the self-gate posts through the same tested sticky module as the Action,
+// so a planted marker comment can neither be edited nor make the step error.
+test('codeweb-gate.yml: the sticky comment goes through the shared module with author check and pagination', () => {
+  assert.match(gate, /'scripts', 'lib', 'gate-sticky\.mjs'/);
+  assert.match(gate, /syncGateComment\(/);
+  assert.match(gate, /target: 'scripts'/);
+  assert.match(gate, /CODEWEB_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.doesNotMatch(gate, /comments\.find\(\(c\) => c\.body && c\.body\.includes\(marker\)\)/, 'no author-blind marker scan');
+});
+
 // ---- finding #5: the committed site must equal a fresh build --------------------------------
 
 test('ci.yml: committed docs/ is gated fresh after the site build', () => {

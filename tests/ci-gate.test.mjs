@@ -76,11 +76,12 @@ test('ac_21: ci-gate --md carries real duplication evidence and commit-pinned su
     const head = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     const md = join(repo, 'gate.md');
     const r = runNode(script('ci-gate.mjs'), ['--base', base, '--repo', repo, '--target', './src', '--md', md], {
-      env: { GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'acme/project', GITHUB_SHA: base },
+      env: { GITHUB_SERVER_URL: 'https://github.com', GITHUB_REPOSITORY: 'acme/project', GITHUB_SHA: base, CODEWEB_HEAD_SHA: 'e'.repeat(40) },
     });
     assert.equal(r.status, 1, 'verdict unchanged by the digest');
+    assert.match(readFileSync(md, 'utf8'), /Commit `eeeeeee`/, 'the digest names the PR head commit it describes');
     const body = readFileSync(md, 'utf8');
-    assert.match(body, /^<!-- codeweb-gate -->/, 'sticky-comment marker leads the body');
+    assert.match(body, /^<!-- codeweb-gate:target=src -->/, 'sticky-comment marker leads the body and names the target');
     assert.match(body, /❌ \d+ regression type/, 'verdict in the headline');
     assert.match(body, /New duplication findings/, 'names the regression class');
     assert.ok(body.includes(`https://github.com/acme/project/blob/${head}/src/b.js#L1`), body);
@@ -147,8 +148,14 @@ test('the composite action ships the sticky-comment reviewer, opt-in and fork-sa
   assert.match(yml, /comment:\n/, 'comment input exists');
   assert.match(yml, /default: 'false'/, 'comment is opt-in');
   assert.match(yml, /--md "\$RUNNER_TEMP\/codeweb-gate\.md"/, 'the digest is produced for the comment');
-  assert.match(yml, /<!-- codeweb-gate -->/, 'sticky marker matches the self-repo workflow');
-  assert.match(yml, /updateComment|createComment/, 'posts or updates in place');
+  // T1.7 (SEC-16, OPS-15, OPS-06): one tested module owns the sticky logic — author check,
+  // pagination, per-target marker, stale notice — instead of an inline marker scan.
+  assert.match(yml, /'codeweb', 'scripts', 'lib', 'gate-sticky\.mjs'/, 'the action runs the shared sticky-comment module');
+  assert.match(yml, /syncGateComment\(/, 'posts or updates in place through the module');
+  assert.match(yml, /target: process\.env\.CODEWEB_TARGET/, 'the comment is keyed by the gated target');
+  assert.match(yml, /rm -f "\$RUNNER_TEMP\/codeweb-gate\.md"/, 'a previous run\'s digest is never reposted');
+  assert.match(yml, /CODEWEB_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/, 'the digest names the PR head');
+  assert.doesNotMatch(yml, /per_page: 100,\s*\}\);\s*const mine = comments\.find/, 'no unpaginated, author-blind marker scan');
   // ERRORS #3: the gate step always exits 0 and records ci-gate's REAL code as an output, so the
   // comment still posts first AND the enforce step can tell exit 1 (regression) from exit 2 (setup).
   assert.match(yml, /echo "code=\$\?" >> "\$GITHUB_OUTPUT"/, 'the real exit code is captured');

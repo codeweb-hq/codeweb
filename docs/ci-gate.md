@@ -77,6 +77,15 @@ With `comment: true`, the action posts a **structural review digest** and update
 comment after each run. The digest shows changes to nodes, edges, names, cross-domain coupling,
 cycles, and duplication findings.
 
+Each target gets its own comment, so matrix legs never overwrite each other. The header names the
+target and the pull request's head commit.
+
+The action only edits a comment that `github-actions[bot]` wrote for the same target. A comment
+anyone else posts, even one that copies the marker, is left alone.
+
+If the gate stops before it writes a review, the action replaces the old review with a notice that
+names the commit, so a green verdict never sits beside a red check.
+
 The digest also identifies each blocker and gives the local reproduction command. Reviewers can
 inspect the pull request's blast radius without installing codeweb.
 

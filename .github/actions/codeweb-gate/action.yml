@@ -87,9 +87,12 @@ runs:
         CODEWEB_BASE: ${{ github.event.pull_request.base.sha }}
         CODEWEB_HISTORY: ${{ inputs.history }}
         CODEWEB_PROMO: ${{ inputs.promo }}
+        CODEWEB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         set +e
         if [ "$CODEWEB_PROMO" = "false" ]; then export CODEWEB_NO_PROMO=1; fi
+        # A digest left by an earlier gate run in this job must never be posted as this run's review.
+        rm -f "$RUNNER_TEMP/codeweb-gate.md"
         HISTORY_ARGS=""
         if [ "$CODEWEB_HISTORY" = "true" ]; then HISTORY_ARGS="--history codeweb-gate-history.jsonl"; fi
         node "$RUNNER_TEMP/codeweb/scripts/ci-gate.mjs" \
@@ -108,20 +111,22 @@ runs:
     - name: Post structural review comment
       if: inputs.comment == 'true' && github.event_name == 'pull_request'
       uses: actions/github-script@v7
+      env:
+        CODEWEB_TARGET: ${{ inputs.target }}
       with:
         script: |
+          // T1.7: scripts/lib/gate-sticky.mjs owns the sticky logic — only github-actions[bot]
+          // comments with this target's marker count (SEC-16, OPS-06), every page of comments is
+          // read (OPS-15), and a run with no digest marks the old review stale instead of leaving
+          // a green verdict beside a red check.
           const fs = require('fs');
-          let body;
+          let body = null;
           try { body = fs.readFileSync(process.env.RUNNER_TEMP + '/codeweb-gate.md', 'utf8'); }
-          catch { core.info('no gate digest produced — skipping comment'); return; }
-          const marker = '<!-- codeweb-gate -->';
+          catch { core.info('no gate digest produced — marking any earlier gate comment stale'); }
           try {
-            const { data: comments } = await github.rest.issues.listComments({
-              ...context.repo, issue_number: context.issue.number, per_page: 100,
-            });
-            const mine = comments.find((c) => c.body && c.body.includes(marker));
-            if (mine) await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
-            else await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            const { syncGateComment } = await import(require('url').pathToFileURL(require('path').join(process.env.RUNNER_TEMP, 'codeweb', 'scripts', 'lib', 'gate-sticky.mjs')).href);
+            const result = await syncGateComment({ github, context, core, body, target: process.env.CODEWEB_TARGET });
+            core.info(`codeweb gate comment: ${result}`);
           } catch (e) {
             // Fork PRs carry a read-only token — keep the check verdict, skip the comment.
             core.warning(`codeweb gate comment skipped (${e.status || ''} ${e.message}) — grant 'pull-requests: write' to enable it`);

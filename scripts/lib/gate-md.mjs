@@ -5,17 +5,28 @@
 
 import { sign } from './cli.mjs';
 import { TEAMS_DASHBOARD_LINE, placementsSuppressed } from './product-copy.mjs';
-
-const MARKER = '<!-- codeweb-gate -->';
+import { gateMarker, normalizeTarget } from './gate-sticky.mjs';
 
 const cap = (arr, n) => ({ head: arr.slice(0, n), more: Math.max(0, arr.length - n) });
 
-// Source-derived strings stay single-line text, even when filenames contain Markdown or HTML.
-const plain = (value, limit = 240) => {
+const oneLine = (value, limit) => {
   const s = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return (s.length > limit ? s.slice(0, limit) + '…' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/[\\`*_[\]~]/g, '\\$&');
+  return s.length > limit ? s.slice(0, limit) + '…' : s;
+};
+// Source-derived strings stay single-line text, even when filenames contain Markdown or HTML.
+// SEC-15: GitHub also turns `@name` into a mention and `www.`/`http(s)://` into links after
+// Markdown escaping, so a zero-width space breaks each of those up.
+const plain = (value, limit = 240) => oneLine(value, limit)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/[\\`*_[\]~]/g, '\\$&')
+  .replace(/@/g, '@\u200b').replace(/(w)(ww\.)/gi, '$1\u200b$2').replace(/:\/\//g, ':\u200b//');
+// SEC-15: a code span whose fence is longer than any backtick run inside the value, so an id
+// containing backticks cannot close the span early. Code span contents are literal text.
+const code = (value, limit = 240) => {
+  const s = oneLine(value, limit);
+  const fence = '`'.repeat(Math.max(0, ...(s.match(/`+/g) || []).map((run) => run.length)) + 1);
+  const pad = !s || s.startsWith('`') || s.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${s}${pad}${fence}`;
 };
 const relativePath = (value) => typeof value === 'string' && value.length > 0 &&
   !value.startsWith('/') && !/[\\\x00-\x1f]/.test(value) &&
@@ -48,20 +59,24 @@ function sourceLocation(file, line, source) {
  * under a verdict other than a pass, whatever the caller passes (CHARTER R5).
  * opts.graph is the after graph for symbol locations. opts.source optionally supplies
  * { repositoryUrl, ref, target } for immutable GitHub links; missing/invalid context stays text.
+ * source.target also keys the sticky marker (one comment per target), and source.commit (the PR
+ * head, else source.ref) is printed so a stale comment shows which commit it describes.
  */
 export function gateComment(p, { history = null, upgrade = true, graph = null, source = null } = {}) {
   const byId = new Map((graph?.nodes || []).map((n) => [n.id, n]));
   const symbol = (id) => {
     const n = byId.get(id);
-    return n?.file ? sourceLocation(n.file, n.line, source) : `\`${plain(id)}\``;
+    return n?.file ? sourceLocation(n.file, n.line, source) : code(id);
   };
+  const target = normalizeTarget(source?.target);
+  const commit = [source?.commit, source?.ref].find((sha) => /^[a-f0-9]{40,64}$/i.test(sha || ''));
   const L = [];
-  L.push(MARKER);
-  L.push(`## codeweb gate — ${p.status === 'inconclusive' ? '⚠ analysis incomplete — gate inconclusive' : p.ok ? '✅ no structural regressions' : `❌ ${p.regressions.length} regression type(s)`}`);
+  L.push(gateMarker(target));
+  L.push(`## codeweb gate${target === '.' ? '' : ` · ${code(target)}`} — ${p.status === 'inconclusive' ? '⚠ analysis incomplete — gate inconclusive' : p.ok ? '✅ no structural regressions' : `❌ ${p.regressions.length} regression type(s)`}`);
   L.push('');
   const rn = p.nodes.renamed.length;
   L.push(
-    `\`${p.before}\` → \`${p.after}\` · nodes +${p.nodes.added.length} −${p.nodes.removed.length}${rn ? ` ~${rn} renamed` : ''}` +
+    `${commit ? `Commit \`${commit.slice(0, 7)}\` · ` : ''}${code(p.before)} → ${code(p.after)} · nodes +${p.nodes.added.length} −${p.nodes.removed.length}${rn ? ` ~${rn} renamed` : ''}` +
     ` · edges +${p.edges.added} −${p.edges.removed} · cross-domain Δ${sign(p.crossDomainEdges.delta)}` +
     ` · cycles +${p.cycles.added.length} −${p.cycles.removed.length} · overlaps +${p.overlaps.added.length} −${p.overlaps.removed.length}`
   );
@@ -102,7 +117,7 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
   if (p.overlaps.added.length) L.push('Compare the implementations and their callers before extracting shared logic; similarity alone does not establish interchangeability.');
   section('Symbols that lost all callers', lost, (id) => `- ${symbol(id)}`, 5);
   if (lost.length) L.push('Check entry points, callbacks, and dynamic dispatch before restoring a caller or removing the symbol. No mapped callers does not prove a symbol is unused.');
-  section('Renames (not churn)', p.nodes.renamed, (r) => `- \`${r.from}\` → \`${r.to}\`${r.sim != null ? ` (body ${(r.sim * 100).toFixed(0)}%)` : ''}`, 5);
+  section('Renames (not churn)', p.nodes.renamed, (r) => `- ${code(r.from)} → ${code(r.to)}${r.sim != null ? ` (body ${(r.sim * 100).toFixed(0)}%)` : ''}`, 5);
   // R7: trajectory — a verdict says "this PR"; the series says "the gate is working".
   if (Array.isArray(history) && history.length >= 2) {
     L.push('');
