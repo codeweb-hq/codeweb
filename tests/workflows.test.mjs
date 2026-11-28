@@ -101,6 +101,8 @@ test('ci.yml: corpus-smoke clones the pinned corpus, caches it by manifest SHA, 
   assert.match(smoke, /key:\s*corpus-\$\{\{\s*hashFiles\('bench\/corpus\.manifest\.json'\)\s*\}\}/, 'cache key changes exactly when a pin changes');
   assert.match(smoke, /bash bench\/corpus\/clone-corpus\.sh/);
   assert.match(smoke, /node bench\/corpus-smoke\.mjs/);
+  const e2eAt = smoke.indexOf('node --test bench/corpus-smoke.e2e.mjs');
+  assert.ok(e2eAt !== -1 && e2eAt < smoke.indexOf('node bench/corpus-smoke.mjs'), 'the script\'s e2e tests run before the real smoke');
   assert.match(smoke, /CORPUS_EXPECT_GATE_PASS:\s*'[01]'/, 'the gate-pass switch is explicit in the job');
   assert.match(smoke, /web-tree-sitter/, 'budgets were measured with the AST tier; the job must have it');
 });

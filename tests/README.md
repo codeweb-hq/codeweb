@@ -49,7 +49,7 @@ both ways. Both default to the shipped behavior:
 ## Golden test target
 
 `golden-ecc-scripts.test.mjs` runs by default against `tests/fixtures/golden-ecc-scripts`, a small
-vendored tree with the ingredients of the original `log` super-hub, so it runs on every machine
+synthetic tree with the ingredients of the original `log` super-hub, so it runs on every machine
 and CI leg (QA-09). Point it at the real ecc tree with
 `CODEWEB_GOLDEN_TARGET=/path/to/ecc/scripts`; a missing target **fails**, it never skips.
 

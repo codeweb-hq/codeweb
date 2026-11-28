@@ -40,7 +40,7 @@ jobs:
         run: node -e "await import('web-tree-sitter')"
       # `node --test "tests/**/*.test.mjs"` needs Node 22 to expand the glob (Node 20 did not).
       # Skip ceiling 5 = the named runner census, 4, + 1 headroom. The census (one line per
-      # expected skip; the golden suite left it in QA-09 when its target was vendored into
+      # expected skip; the golden suite left it in QA-09 when it moved to the synthetic target
       # tests/fixtures/golden-ecc-scripts):
       #   1x bench compiler-graded — typescript not resolvable here (the bench job runs it)
       #   1x fallback-equivalence  — inverse skip: the engine IS installed in this job
@@ -48,7 +48,7 @@ jobs:
       #                              guard's own design; the browser harness is dev-side, WS-G)
       # The ubuntu legs share this census exactly (git present on all runners so the git-guarded
       # tests run; the engine installs on all legs). The windows leg adds exactly 3 named platform skips — the
-      # ctags-shim trio (see matrix include above) — hence its per-leg ceiling 11. The tier-wide
+      # ctags-shim trio (see matrix include above) — hence its per-leg ceiling 8. The tier-wide
       # failure mode adds ~38 skips and trips either ceiling hard.
       # The awk matches BOTH summary formats: node 22 emits TAP ("# skipped N"), node 24's runner
       # emits the spec-style summary ("ℹ skipped N") — with only the TAP pattern the node-24 leg
@@ -171,6 +171,10 @@ jobs:
             bench/corpus/*
             !bench/corpus/clone-corpus.sh
           key: corpus-${{ hashFiles('bench/corpus.manifest.json') }}
+      # The script's end-to-end tests (offline, tiny local git repos) run here, not in npm test:
+      # they take 20-40 s, too slow for the every-edit gate.
+      - name: Corpus smoke end-to-end tests
+        run: node --test bench/corpus-smoke.e2e.mjs
       - name: Clone or verify the pinned corpus
         run: bash bench/corpus/clone-corpus.sh
       - name: Corpus smoke

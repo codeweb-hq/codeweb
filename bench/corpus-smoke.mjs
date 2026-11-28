@@ -49,6 +49,20 @@ export function checkBudget(measured, budget) {
   return out;
 }
 
+/** Whether self-diff and no-op gate exits are enforced. --write-budgets is a measurement run: it
+ *  records gate exits instead of enforcing them. Unset means enforce. */
+export function expectGatePassFrom(env, writeBudgets) {
+  return (env.CORPUS_EXPECT_GATE_PASS ?? '1') !== '0' && !writeBudgets;
+}
+
+/** One repo's verdict. Setup errors and problems (extraction, budget, pin) always fail; recorded
+ *  self-diff/gate exits fail only when gate pass is expected, otherwise they are 'recorded'. */
+export function rowResult(row, expectGatePass) {
+  if (row.setup || row.problems.length) return 'FAIL';
+  if (row.recorded.length) return expectGatePass ? 'FAIL' : 'recorded';
+  return 'pass';
+}
+
 const sampleByCode = (diagnostics = []) => {
   const counts = {};
   for (const d of diagnostics) counts[d.code] = (counts[d.code] || 0) + 1;
@@ -131,8 +145,7 @@ function main() {
     },
   });
   if (pos.length) { console.error(USAGE); process.exit(2); }
-  // --write-budgets is a measurement run: it records gate exits instead of enforcing them.
-  const expectGatePass = (process.env.CORPUS_EXPECT_GATE_PASS ?? '1') !== '0' && !opts['write-budgets'];
+  const expectGatePass = expectGatePassFrom(process.env, opts['write-budgets']);
   let manifest, budgets = { repos: {} };
   try { manifest = JSON.parse(readFileSync(opts.manifest, 'utf8')); } catch (e) { console.error(`corpus-smoke: cannot read manifest: ${e.message}`); process.exit(2); }
   if (existsSync(opts.budgets)) {
@@ -152,8 +165,7 @@ function main() {
         row.problems = row.problems.filter((p) => !/budget/.test(p));
         row.budget = row.measured;
       }
-      const failed = row.setup || row.problems.length || (expectGatePass && row.recorded.length);
-      row.result = failed ? 'FAIL' : row.recorded.length ? 'recorded' : 'pass';
+      row.result = rowResult(row, expectGatePass);
       rows.push(row);
     }
   } finally { rmSync(ws, { recursive: true, force: true }); }

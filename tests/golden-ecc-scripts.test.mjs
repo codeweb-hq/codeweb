@@ -1,7 +1,7 @@
 // Golden regression for the false `log` super-hub — the crown-jewel test that proves the extractor
 // fix stays fixed end-to-end.
 //
-// Default target: tests/fixtures/golden-ecc-scripts, a small vendored tree shaped like the ecc
+// Default target: tests/fixtures/golden-ecc-scripts, a small synthetic tree shaped like the ecc
 // plugin scripts where the bug was found (QA-09: the old default was a D:/ path on one machine, so
 // all three tests skipped everywhere, CI included). It has the bug's ingredients: one genuine
 // shared `log` hub (lib/utils.mjs), a bot file with its own `log` (discord/ecc-bot.mjs, the
@@ -14,6 +14,8 @@
 //     module-scope log() calls), not a hub;
 //   · the CODEWEB_LEGACY_FALLBACK toggle fabricates the dropped edges back, so the fix is
 //     load-bearing.
+// The max in-degree < 60 assertion is a guard; the discord:log single-digit in-degree and the
+// dropped > 20 count are what detect a regression (on the synthetic tree the legacy hub is 28).
 // A missing target FAILS (no skip): a skipped floor is how this suite went unrun.
 
 import { test, before, after } from 'node:test';
@@ -24,7 +26,7 @@ import { runNode, tmpDir, cleanup, readJSON, script, ambiguousDropped, indegree,
 
 const EXTERNAL = process.env.CODEWEB_GOLDEN_TARGET || null;
 const TARGET = EXTERNAL || join(TESTS_DIR, 'fixtures', 'golden-ecc-scripts');
-// "substantial" scales with the target: the real ecc tree is >1500 symbols, the vendored one 59.
+// "substantial" scales with the target: the real ecc tree is >1500 symbols, the synthetic one 59.
 const MIN_NODES = EXTERNAL ? 1500 : 50;
 
 const DISCORD_LOG = 'discord/ecc-bot.mjs:log'; // the original false super-hub (was indeg 127)
