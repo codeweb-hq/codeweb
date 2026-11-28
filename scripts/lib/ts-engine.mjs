@@ -17,10 +17,74 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { DISPATCH_GRAMMARS } from './languages.mjs';
+import { createHash } from 'node:crypto';
+import { brotliDecompressSync } from 'node:zlib';
+import { DISPATCH_KEYS } from './languages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const GRAMMAR = join(HERE, '..', 'grammars', 'tree-sitter-typescript.wasm');
+const GRAMMAR_DIR = join(HERE, '..', 'grammars');
+
+// The loader's copy of scripts/grammars/PROVENANCE.md (tests/grammar-provenance.test.mjs holds the
+// two equal). Grammars are vendored brotli-compressed as `<file>.br` (T5.5 / PRD-24: 17.9 MB of
+// wasm becomes 0.9 MB). `sha256` is the digest of the DECOMPRESSED bytes, which are the upstream
+// artifact byte for byte, and readGrammar() refuses anything else (SEC-22). `abi` is checked after
+// Language.load. `langName` is the name an ABI-15 grammar embeds, where it differs from the key.
+export const GRAMMAR_PINS = Object.freeze({
+  typescript: { file: 'tree-sitter-typescript.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 14, sha256: '778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d' },
+  java: { file: 'tree-sitter-java.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 14, sha256: '4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4' },
+  csharp: { file: 'tree-sitter-c-sharp.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 15, sha256: 'd12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3', langName: 'c_sharp' },
+  python: { file: 'tree-sitter-python.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 15, sha256: '16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47' },
+  go: { file: 'tree-sitter-go.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 15, sha256: '9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7' },
+  rust: { file: 'tree-sitter-rust.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 15, sha256: '0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d' },
+  ruby: { file: 'tree-sitter-ruby.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 14, sha256: '09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4' },
+  php: { file: 'tree-sitter-php.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 15, sha256: 'd4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7' },
+  cpp: { file: 'tree-sitter-cpp.wasm', source: '@vscode/tree-sitter-wasm', version: '0.3.1', abi: 14, sha256: '77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69' },
+  c: { file: 'tree-sitter-c.wasm', source: 'https://github.com/tree-sitter/tree-sitter-c/releases/download/v0.24.2/tree-sitter-c.wasm', version: 'v0.24.2', abi: 15, sha256: '83e8d7902b9d7f8c7c5cd4bd9acb5c7eb5faf42c09f85546b183964d3b5f48f9' },
+});
+const grammarPath = (key, dir = GRAMMAR_DIR) => join(dir, `${GRAMMAR_PINS[key].file}.br`);
+const GRAMMAR = grammarPath('typescript');
+
+// One stamp per grammar: where it came from, which ABI, and a digest prefix. meta.astEngine and
+// the scan-cache namespace carry these, so a grammar bump changes both (ENG-29).
+export const grammarStamp = (key) => {
+  const p = GRAMMAR_PINS[key];
+  return `${p.source.startsWith('https://') ? 'tree-sitter-org' : p.source}@${p.version}/abi${p.abi}/sha256:${p.sha256.slice(0, 12)}`;
+};
+
+const _grammarBytes = new Map(); // dir\0key -> verified bytes: each grammar is read and hashed once per process
+const _grammarReads = [];        // keys actually read from disk, in order (test hook: laziness is observable)
+/** Read one grammar, decompress it, and verify it against its pin. Throws on a missing or mismatched grammar. */
+export function readGrammar(key, dir = GRAMMAR_DIR) {
+  const memo = `${dir}\0${key}`;
+  if (_grammarBytes.has(memo)) return _grammarBytes.get(memo);
+  const pin = GRAMMAR_PINS[key];
+  if (!pin) throw new Error(`no grammar pinned for ${key}`);
+  _grammarReads.push(key);
+  const bytes = brotliDecompressSync(readFileSync(grammarPath(key, dir)));
+  const got = createHash('sha256').update(bytes).digest('hex');
+  if (got !== pin.sha256) {
+    throw new Error(`${pin.file}: sha256 ${got} does not match the pinned ${pin.sha256}; refusing to load it (see scripts/grammars/PROVENANCE.md)`);
+  }
+  _grammarBytes.set(memo, bytes);
+  return bytes;
+}
+export const grammarReadLog = () => [..._grammarReads];
+
+// Language.load plus the ABI half of the pin. A refused grammar is reported once on stderr (never
+// stdout: the MCP server speaks JSON-RPC there) and the caller falls back to regex for that language.
+const _refusalLogged = new Set();
+async function loadPinnedLanguage(Language, key) {
+  try {
+    const lang = await Language.load(readGrammar(key));
+    if (lang.abiVersion !== GRAMMAR_PINS[key].abi) {
+      throw new Error(`${GRAMMAR_PINS[key].file}: ABI ${lang.abiVersion}, pinned ${GRAMMAR_PINS[key].abi}; refusing to load it`);
+    }
+    return lang;
+  } catch (err) {
+    if (!_refusalLogged.has(key)) { _refusalLogged.add(key); process.stderr.write(`[codeweb] ${key} grammar unavailable, using the regex tier: ${err.message}\n`); }
+    throw err;
+  }
+}
 
 // Decision set — MUST stay identical to scripts/lib/complexity.mjs (non-py branch):
 // if/for/while/case/catch + && || ?? + ternary. `switch_default` carries no `case` keyword → excluded.
@@ -99,7 +163,13 @@ function runtimeInfo() {
     return { present: true, version: 'unknown' }; // resolvable but package.json not found
   } catch { return { present: false, version: null }; }
 }
-const tsVersionString = (rt) => `tree-sitter(web-tree-sitter@${rt}, typescript@vscode-tree-sitter-wasm@0.3.1/abi14)`;
+const TS_PIN = GRAMMAR_PINS.typescript;
+const tsVersionString = (rt) => `tree-sitter(web-tree-sitter@${rt}, typescript@${TS_PIN.source.replace(/^@/, '').replace('/', '-')}@${TS_PIN.version}/abi${TS_PIN.abi})`;
+// Digest of the whole AST input set: runtime version plus every grammar pin. The extractor appends
+// it to the `+ts` cache namespace, so a runtime or grammar bump starts a cold cache (ENG-29).
+const astSetDigest = (rt) => createHash('sha256')
+  .update([`web-tree-sitter@${rt}`, ...Object.keys(GRAMMAR_PINS).sort().map((k) => `${k}:${GRAMMAR_PINS[k].sha256}`)].join('\n'))
+  .digest('hex').slice(0, 12);
 
 /**
  * Cheap availability probe (Spec A) — file existence + module resolution only, no Parser.init, no
@@ -121,6 +191,8 @@ export function probeAst() {
     cpp: rt.present && existsSync(LANG_GRAMMARS.cpp),     // charter non-goal 8 / amendment A2
     c: rt.present && existsSync(LANG_GRAMMARS.c),         // charter non-goal 8 / amendment A2 (second source)
     tsVersion: ts ? tsVersionString(rt.version) : null,
+    runtime: rt.present ? `web-tree-sitter@${rt.version}` : null,
+    astDigest: rt.present ? astSetDigest(rt.version) : null,
   };
 }
 
@@ -133,7 +205,7 @@ export async function loadTsEngine() {
     const { Parser, Language } = ts;
     await Parser.init();
     const parser = new Parser();
-    parser.setLanguage(await Language.load(readFileSync(GRAMMAR)));
+    parser.setLanguage(await loadPinnedLanguage(Language, 'typescript'));
 
     const version = tsVersionString(runtimeInfo().version);
 
@@ -359,8 +431,9 @@ export async function loadTsEngine() {
 // ambiguous is dropped and counted — the same precision contract as the JS tier). Grammar absent
 // or web-tree-sitter missing -> null, and regex output stays byte-identical.
 
-// dispatchKey -> vendored grammar path; the file names are a column of lib/languages.mjs (ENG-26).
-const LANG_GRAMMARS = Object.fromEntries(DISPATCH_GRAMMARS.map(([key, file]) => [key, join(HERE, '..', 'grammars', file)]));
+// dispatchKey -> vendored grammar path. The dispatch keys come from lib/languages.mjs (ENG-26);
+// the file names live only in GRAMMAR_PINS (T5.5), so a grammar is named in one place.
+const LANG_GRAMMARS = Object.fromEntries(DISPATCH_KEYS.map((key) => [key, grammarPath(key)]));
 // ---- one dispatch skeleton, nine language tables (finding 26) -------------------------------
 // Every dispatch tier answers the same two questions — "is this a self/receiver call to a
 // sibling method?" (thisCalls, resolved in-file) and "is the receiver a typed parameter?"
@@ -902,13 +975,13 @@ const _langEngines = {}; // key -> undefined(not tried)/null(unavailable)/engine
 export async function loadLangEngine(key) {
   if (_langEngines[key] !== undefined) return _langEngines[key];
   try {
-    const grammarPath = LANG_GRAMMARS[key];
-    if (!grammarPath || !LANG_DISPATCH[key] || !existsSync(grammarPath)) { _langEngines[key] = null; return null; }
+    const file = LANG_GRAMMARS[key];
+    if (!file || !LANG_DISPATCH[key] || !existsSync(file)) { _langEngines[key] = null; return null; }
     const ts = await import('web-tree-sitter');
     const { Parser, Language } = ts;
     await Parser.init();
     const parser = new Parser();
-    parser.setLanguage(await Language.load(readFileSync(grammarPath)));
+    parser.setLanguage(await loadPinnedLanguage(Language, key));
 
     _langEngines[key] = { extractDispatch: makeDispatchWalker(parser, LANG_DISPATCH[key]) };
   } catch { _langEngines[key] = null; }
@@ -916,4 +989,8 @@ export async function loadLangEngine(key) {
 }
 
 // Test-only: reset the memoized engine so a test can re-exercise the load path.
-export function _resetForTest() { _engine = undefined; for (const k of Object.keys(_langEngines)) delete _langEngines[k]; }
+export function _resetForTest() {
+  _engine = undefined;
+  for (const k of Object.keys(_langEngines)) delete _langEngines[k];
+  _grammarBytes.clear(); _grammarReads.length = 0;
+}

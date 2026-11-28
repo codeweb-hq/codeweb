@@ -127,7 +127,9 @@ export async function runExtract(opts = {}) {
   }
 
   const ast = createAstTier(opts.engine); // tree-sitter tiers: probed now, loaded lazily per file
-  const engineMode = (useCtags ? 'ctags' : 'regex') + (opts.engine !== 'regex' && ast.probe.ts ? '+ts' : '');
+  // ENG-29: the `+ts` namespace carries the runtime + grammar-set digest, so a grammar or runtime bump
+  // starts cold instead of replaying AST products another grammar produced.
+  const engineMode = (useCtags ? 'ctags' : 'regex') + (opts.engine !== 'regex' && ast.probe.ts ? `+ts@${ast.probe.astDigest}` : '');
   const cache = openScanCache({ opts, root, rel, files, jsonFiles, scannerVersion: SCANNER_VERSION, engineMode, fs });
 
   // `run` is the state the stages share. Each stage reads what it needs from it and returns the

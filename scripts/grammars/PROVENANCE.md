@@ -2,16 +2,16 @@
 
 These `.wasm` grammar files are **vendored on purpose** (committed to the repo) so the optional
 tree-sitter engine is offline-reproducible and **determinism is pinned to an exact grammar version** —
-the same input always yields the same graph. Recorded in `meta.engine` when the tree-sitter engine runs.
+the same input always yields the same graph. Recorded in `meta.complexityEngine` and `meta.astEngine` when the tree-sitter engine runs. Each file is stored brotli-compressed as `<file>.br` (see below).
 
 | File | Language | Source package | Version | ABI | sha256 |
 |------|----------|----------------|---------|-----|--------|
 | `tree-sitter-typescript.wasm` | TypeScript / TSX-free TS | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d` |
 | `tree-sitter-java.wasm` | Java (dispatch tier) | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `4fdeac4ca6ca089f06c6f7e562abcac1733cd465728cc7031ebb73c2019122c4` |
 | `tree-sitter-c-sharp.wasm` | C# (dispatch tier) | `@vscode/tree-sitter-wasm` | 0.3.1 | 15 | `d12d85996c25957b4c1b71e26db2d7cc8a294997b60642e9c2a3b031b2c66dd3` |
-| `tree-sitter-python.wasm` | Python (dispatch tier, Spec F) | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` |
-| `tree-sitter-go.wasm` | Go (dispatch tier, Spec F) | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` |
-| `tree-sitter-rust.wasm` | Rust (dispatch tier, Spec F) | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` |
+| `tree-sitter-python.wasm` | Python (dispatch tier, Spec F) | `@vscode/tree-sitter-wasm` | 0.3.1 | 15 | `16108b50df4ee9a30168794252ab55e7c93bfc5765d7fa0aa3e335752c515f47` |
+| `tree-sitter-go.wasm` | Go (dispatch tier, Spec F) | `@vscode/tree-sitter-wasm` | 0.3.1 | 15 | `9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7` |
+| `tree-sitter-rust.wasm` | Rust (dispatch tier, Spec F) | `@vscode/tree-sitter-wasm` | 0.3.1 | 15 | `0dac14947cb04d94466e3df659f80a4e264c216a60b3eda175eae4cf12ed7a8d` |
 | `tree-sitter-ruby.wasm` | Ruby (dispatch tier, IMPROVEMENTS.md #14) | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `09a96427d7c72f0613ed470cd9812223fc4a91d6a9c025c0235cc6bd59ff96f4` |
 | `tree-sitter-php.wasm` | PHP (dispatch tier, IMPROVEMENTS.md #14) | `@vscode/tree-sitter-wasm` | 0.3.1 | 15 | `d4df6a6ff08c87c3ec4f9cbb785fe09998a0cb570e03f57d7b19b3acfb146aa7` |
 | `tree-sitter-cpp.wasm` | C++ (dispatch tier, charter amendment A2) | `@vscode/tree-sitter-wasm` | 0.3.1 | 14 | `77a65bd42f43c2dcd69af40c12a6c32d6ed81d360c025e9feb28911f8339fd69` |
@@ -21,6 +21,38 @@ The digests are load-bearing, not decorative: `tests/grammar-provenance.test.mjs
 file's sha256 against this table, so a swapped or tampered grammar fails the gate — "pinned and
 verified" is machine-checked, never a claim on faith (LNG-F2; the determinism suite proves
 same-input-same-output, which says nothing about grammar identity).
+
+### How the pins are enforced (T5.5: SEC-22, ENG-29, PRD-24)
+
+- **Stored compressed.** Each grammar is vendored as `<file>.br`, the upstream wasm compressed
+  with brotli (quality 11). That takes the ten grammars from 17.9 MB to 0.9 MB in the repository,
+  the npm tarball and the plugin bundle. The `sha256` column is the digest of the *decompressed*
+  bytes, which are the upstream artifact byte for byte. Node ships brotli in `node:zlib`, so this
+  adds no dependency.
+- **Verified at load.** `scripts/lib/ts-engine.mjs` keeps the same table as `GRAMMAR_PINS`. Before
+  `web-tree-sitter` sees a grammar, `readGrammar()` decompresses it and compares its sha256 with the
+  pin, then checks the loaded language's ABI. A mismatch is refused: codeweb prints one line on
+  stderr and that language falls back to the regex tier. A grammar is read only when the first
+  file of its language needs a parse, and each grammar is hashed once per process (about 6 ms for
+  the largest).
+- **Stamped.** Every grammar a map relied on appears in `meta.astEngine.grammars` with its source,
+  version, ABI and a digest prefix, next to the runtime version. The scan cache namespace
+  (`regex+ts@<digest>`) is a digest of the runtime version and every pin, so a bump of either
+  starts a cold cache.
+- **Checked against the table and upstream.** `tests/grammar-provenance.test.mjs` fails when this
+  table and `GRAMMAR_PINS` disagree, when a source is not one of the two trusted upstreams in its
+  exact form, or when a grammar's ABI (or the language name an ABI-15 grammar embeds) differs from
+  its row. With `CODEWEB_NETWORK_TESTS=1` it also downloads each upstream artifact and compares
+  digests. The `grammar-upstream` workflow runs that check weekly and on any change under
+  `scripts/grammars/`. That is what catches a swapped grammar committed together with a matching
+  row and pin.
+
+To vendor a grammar: verify its ABI under the pinned runtime, record its row here and in
+`GRAMMAR_PINS`, then write the compressed copy:
+
+```sh
+node -e 'const z=require("node:zlib"),fs=require("node:fs"),[src,dst]=process.argv.slice(1),b=fs.readFileSync(src);fs.writeFileSync(dst,z.brotliCompressSync(b,{params:{[z.constants.BROTLI_PARAM_QUALITY]:11,[z.constants.BROTLI_PARAM_LGWIN]:24,[z.constants.BROTLI_PARAM_SIZE_HINT]:b.length}}))' tree-sitter-x.wasm scripts/grammars/tree-sitter-x.wasm.br
+```
 
 ## Runtime
 

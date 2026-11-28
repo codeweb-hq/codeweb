@@ -19,34 +19,35 @@
 //                      becomes global when the outer runs; a Ruby nested def lands on the class)
 //   bareNameSkipsForeignMethods  a bare call never reaches another file's owner-qualified method
 //                      (a method needs a receiver; the dispatch tier owns that evidence, #14)
-//   dispatchKey   the tree-sitter dispatch-tier key (probeAst / loadLangEngine), or null
-//   grammar       that tier's vendored grammar file under scripts/grammars/, or null
+//   dispatchKey   the tree-sitter dispatch-tier key (probeAst / loadLangEngine), or null. It is
+//                 also the grammar's key in GRAMMAR_PINS (lib/ts-engine.mjs), which owns the
+//                 vendored file name, source and digest (T5.5)
 //
 // JS/TS's tree-sitter tier is not a dispatch-tier row: it is the separate `ts` engine
 // (probeAst().ts, tree-sitter-typescript.wasm), keyed by family === 'js'.
 
 const row = (r) => Object.freeze({
   hashComment: false, indentExtents: false, nestedDefsEscape: false, bareNameSkipsForeignMethods: false,
-  dispatchKey: null, grammar: null, ...r, exts: Object.freeze(r.exts),
+  dispatchKey: null, ...r, exts: Object.freeze(r.exts),
 });
 
 export const LANGS = Object.freeze([
   row({ id: 'javascript', exts: ['js', 'mjs', 'cjs', 'jsx'], family: 'js', mask: 'js' }),
   row({ id: 'typescript', exts: ['ts', 'tsx', 'mts', 'cts'], family: 'js', mask: 'js' }),
-  row({ id: 'python', exts: ['py'], family: 'python', mask: 'py', indentExtents: true, dispatchKey: 'python', grammar: 'tree-sitter-python.wasm' }),
+  row({ id: 'python', exts: ['py'], family: 'python', mask: 'py', indentExtents: true, dispatchKey: 'python' }),
   // Go and Rust have no mask yet (ENG-08: comments and strings are scanned for calls).
-  row({ id: 'rust', exts: ['rs'], family: 'rust', mask: null, dispatchKey: 'rust', grammar: 'tree-sitter-rust.wasm' }),
-  row({ id: 'go', exts: ['go'], family: 'go', mask: null, dispatchKey: 'go', grammar: 'tree-sitter-go.wasm' }),
-  row({ id: 'java', exts: ['java'], family: 'java', mask: 'js', dispatchKey: 'java', grammar: 'tree-sitter-java.wasm' }),
-  row({ id: 'csharp', exts: ['cs'], family: 'csharp', mask: 'js', dispatchKey: 'csharp', grammar: 'tree-sitter-c-sharp.wasm' }),
-  row({ id: 'ruby', exts: ['rb'], family: 'ruby', mask: 'rb', indentExtents: true, nestedDefsEscape: true, bareNameSkipsForeignMethods: true, dispatchKey: 'ruby', grammar: 'tree-sitter-ruby.wasm' }),
-  row({ id: 'php', exts: ['php'], family: 'php', mask: 'js', hashComment: true, nestedDefsEscape: true, bareNameSkipsForeignMethods: true, dispatchKey: 'php', grammar: 'tree-sitter-php.wasm' }),
+  row({ id: 'rust', exts: ['rs'], family: 'rust', mask: null, dispatchKey: 'rust' }),
+  row({ id: 'go', exts: ['go'], family: 'go', mask: null, dispatchKey: 'go' }),
+  row({ id: 'java', exts: ['java'], family: 'java', mask: 'js', dispatchKey: 'java' }),
+  row({ id: 'csharp', exts: ['cs'], family: 'csharp', mask: 'js', dispatchKey: 'csharp' }),
+  row({ id: 'ruby', exts: ['rb'], family: 'ruby', mask: 'rb', indentExtents: true, nestedDefsEscape: true, bareNameSkipsForeignMethods: true, dispatchKey: 'ruby' }),
+  row({ id: 'php', exts: ['php'], family: 'php', mask: 'js', hashComment: true, nestedDefsEscape: true, bareNameSkipsForeignMethods: true, dispatchKey: 'php' }),
   row({ id: 'kotlin', exts: ['kt', 'kts'], family: 'kotlin', mask: 'js' }),
   row({ id: 'swift', exts: ['swift'], family: 'swift', mask: 'js' }),
   // `.h` is C's: it is BOTH languages' header extension, and extension is the only evidence a
   // static reader has, so it goes to the language it unambiguously names.
-  row({ id: 'c', exts: ['c', 'h'], family: 'c', mask: 'js', dispatchKey: 'c', grammar: 'tree-sitter-c.wasm' }),
-  row({ id: 'cpp', exts: ['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx'], family: 'c', mask: 'js', dispatchKey: 'cpp', grammar: 'tree-sitter-cpp.wasm' }),
+  row({ id: 'c', exts: ['c', 'h'], family: 'c', mask: 'js', dispatchKey: 'c' }),
+  row({ id: 'cpp', exts: ['cpp', 'cc', 'cxx', 'hpp', 'hh', 'hxx'], family: 'c', mask: 'js', dispatchKey: 'cpp' }),
 ]);
 
 const BY_EXT = new Map(LANGS.flatMap((l) => l.exts.map((e) => [e, l])));
@@ -76,8 +77,8 @@ export const familyOf = (path) => langOfPath(path)?.family ?? null;
 /** True for JS and TS sources (all eight extensions, `.mts`/`.cts` included — finding #11). */
 export const isJsTs = (path) => familyOf(path) === 'js';
 
-/** The tree-sitter dispatch-tier languages whose grammar is vendored: [[dispatchKey, grammar]]. */
-export const DISPATCH_GRAMMARS = Object.freeze(LANGS.filter((l) => l.dispatchKey).map((l) => [l.dispatchKey, l.grammar]));
+/** The tree-sitter dispatch-tier keys. Each names its grammar in GRAMMAR_PINS (lib/ts-engine.mjs). */
+export const DISPATCH_KEYS = Object.freeze(LANGS.filter((l) => l.dispatchKey).map((l) => l.dispatchKey));
 
 /** Language of a repo-relative file path (extension-keyed; the meta.languages vocabulary). */
 export const langOf = (f) => langOfPath(f)?.id ?? (f.endsWith('.json') ? 'json' : 'javascript');
