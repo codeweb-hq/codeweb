@@ -73,6 +73,9 @@ export const grammarReadLog = () => [..._grammarReads];
 // Language.load plus the ABI half of the pin. A refused grammar is reported once on stderr (never
 // stdout: the MCP server speaks JSON-RPC there) and the caller falls back to regex for that language.
 const _refusalLogged = new Set();
+/** True once a grammar was refused (bad digest or ABI) and reported on stderr. Callers use it to
+ *  skip their own generic load-failure line, so a refusal prints exactly one line. */
+export const grammarRefused = (key) => _refusalLogged.has(key);
 async function loadPinnedLanguage(Language, key) {
   try {
     const lang = await Language.load(readGrammar(key));
@@ -992,5 +995,5 @@ export async function loadLangEngine(key) {
 export function _resetForTest() {
   _engine = undefined;
   for (const k of Object.keys(_langEngines)) delete _langEngines[k];
-  _grammarBytes.clear(); _grammarReads.length = 0;
+  _grammarBytes.clear(); _grammarReads.length = 0; _refusalLogged.clear();
 }

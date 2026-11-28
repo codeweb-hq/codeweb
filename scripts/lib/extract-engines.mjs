@@ -3,7 +3,7 @@
 // Moved verbatim from runExtract. Both degrade to the regex scanner, per file, on any failure.
 
 import { execFileSync } from 'node:child_process';
-import { loadTsEngine, loadLangEngine, probeAst } from './ts-engine.mjs'; // optional tree-sitter tiers (JS/TS + Java/C# dispatch)
+import { loadTsEngine, loadLangEngine, probeAst, grammarRefused } from './ts-engine.mjs'; // optional tree-sitter tiers (JS/TS + Java/C# dispatch)
 import { tryExec } from './extract-discover.mjs';
 
 // ctags accelerator: returns array of {name,line,kind} or null
@@ -102,7 +102,7 @@ export function createAstTier(engine) {
     if (_tsEnginePromise === undefined) _tsEnginePromise = loadTsEngine().then((e) => e || null, () => null); // single-flight, process-wide
     const eng = await _tsEnginePromise;
     if (eng) tier.loadedThisRun = true;
-    else { tier.loadFailed = true; if (!failLogged.has('ts')) { failLogged.add('ts'); console.error('[extract] AST probe passed but the ts engine failed to load — scan cache disabled for this run'); } }
+    else { tier.loadFailed = true; if (!failLogged.has('ts') && !grammarRefused('typescript')) { failLogged.add('ts'); console.error('[extract] AST probe passed but the ts engine failed to load — scan cache disabled for this run'); } } // a refused grammar already printed its one line (T5.5)
     return eng;
   }
   // Java/C# dispatch tier (docs/specs/java-cs-tree-sitter.md): regex keeps owning their NODES;
@@ -113,7 +113,7 @@ export function createAstTier(engine) {
     if (_langEnginePromises[langKey] === undefined) _langEnginePromises[langKey] = loadLangEngine(langKey).then((e) => e || null, () => null); // single-flight, process-wide
     const eng = await _langEnginePromises[langKey];
     if (eng) tier.loadedThisRun = true;
-    else { tier.loadFailed = true; if (!failLogged.has(langKey)) { failLogged.add(langKey); console.error(`[extract] AST probe passed but the ${langKey} engine failed to load — scan cache disabled for this run`); } }
+    else { tier.loadFailed = true; if (!failLogged.has(langKey) && !grammarRefused(langKey)) { failLogged.add(langKey); console.error(`[extract] AST probe passed but the ${langKey} engine failed to load — scan cache disabled for this run`); } }
     return eng;
   }
   return tier;

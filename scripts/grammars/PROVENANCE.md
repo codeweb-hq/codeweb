@@ -32,7 +32,9 @@ same-input-same-output, which says nothing about grammar identity).
 - **Verified at load.** `scripts/lib/ts-engine.mjs` keeps the same table as `GRAMMAR_PINS`. Before
   `web-tree-sitter` sees a grammar, `readGrammar()` decompresses it and compares its sha256 with the
   pin, then checks the loaded language's ABI. A mismatch is refused: codeweb prints one line on
-  stderr and that language falls back to the regex tier. A grammar is read only when the first
+  stderr (`[codeweb] <lang> grammar unavailable, using the regex tier: ...`), that language falls
+  back to the regex tier, and the run writes no AST stamp and no scan cache.
+  `tests/grammar-tamper.test.mjs` exercises both refusals end to end. A grammar is read only when the first
   file of its language needs a parse, and each grammar is hashed once per process (about 6 ms for
   the largest).
 - **Stamped.** Every grammar a map relied on appears in `meta.astEngine.grammars` with its source,
@@ -112,24 +114,34 @@ question, recorded in `CHARTER.md` Open questions.)
 
 ## Refreshing a grammar
 
-```sh
-npm i -D @vscode/tree-sitter-wasm@<version>
-cp node_modules/@vscode/tree-sitter-wasm/wasm/tree-sitter-typescript.wasm scripts/grammars/
-# 1. update the version/ABI/sha256 row above (sha256sum scripts/grammars/*.wasm)
-# 2. update the meta.engine version stamp in scripts/lib/ts-engine.mjs (it names the grammar
-#    package version + ABI — a bump without this stamps a lie into every graph)
-# 3. bump web-tree-sitter if the ABI moved; re-run the determinism + grammar-provenance tests
-```
-
-From the second source (an official tree-sitter org release), the same three steps apply — only
-the fetch differs, and the digest is verified BEFORE the file enters the tree, never after:
+Only the compressed copy enters the tree. The raw wasm stays in a scratch directory, and its digest
+is checked there before anything is committed.
 
 ```sh
+# from @vscode/tree-sitter-wasm
+npm pack @vscode/tree-sitter-wasm@<version> --pack-destination /tmp && tar -xzf /tmp/vscode-tree-sitter-wasm-<version>.tgz -C /tmp
+SRC=/tmp/package/wasm/tree-sitter-typescript.wasm
+# or from a tree-sitter org release (the second source)
 curl -fsSL -o /tmp/tree-sitter-c.wasm \
   https://github.com/tree-sitter/tree-sitter-c/releases/download/v0.24.2/tree-sitter-c.wasm
-shasum -a 256 /tmp/tree-sitter-c.wasm   # must equal the row above before copying
-cp /tmp/tree-sitter-c.wasm scripts/grammars/
+SRC=/tmp/tree-sitter-c.wasm
+
+shasum -a 256 "$SRC"   # this digest goes into the table row and GRAMMAR_PINS
 ```
+
+Then:
+
+1. Check the ABI under the pinned runtime: `Language.load(bytes).abiVersion` must fall inside
+   `web-tree-sitter`'s window. Bump `web-tree-sitter` in `package.json` and the runtime line above
+   together if it moved.
+2. Update the row in the table above and the matching entry in `GRAMMAR_PINS`
+   (`scripts/lib/ts-engine.mjs`): source, version, ABI and sha256. The stamps in
+   `meta.complexityEngine`, `meta.astEngine` and the cache namespace derive from `GRAMMAR_PINS`, so
+   there is nothing else to edit.
+3. Write `scripts/grammars/<file>.br` with the compress command in "How the pins are enforced".
+4. Run `node --test tests/grammar-provenance.test.mjs tests/grammar-load.test.mjs
+   tests/grammar-tamper.test.mjs`, then the same provenance test with `CODEWEB_NETWORK_TESTS=1`,
+   which re-downloads the upstream artifact and compares digests.
 
 Each release, the prep checklist re-inventories `@vscode/tree-sitter-wasm@latest`'s wasm list —
 the recorded Kotlin/Swift blocker (above) resolves the moment the trusted source ships those
