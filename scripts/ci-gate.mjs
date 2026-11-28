@@ -124,7 +124,8 @@ try {
         repositoryUrl, ref: linkedRef,
         target: relative(repo, resolve(repo, opts.target)).split('\\').join('/'),
       };
-  const digest = gateComment(payload, { history, graph: JSON.parse(readFileSync(afterGraph, 'utf8')), source });
+  // CHARTER R5: the upgrade line rides a pass only — never a regression or an inconclusive run.
+  const digest = gateComment(payload, { history, upgrade: payload.ok === true && code === 0, graph: JSON.parse(readFileSync(afterGraph, 'utf8')), source });
   process.stdout.write(digest);
   if (opts.md) {
     try { writeFileSync(opts.md, digest); }

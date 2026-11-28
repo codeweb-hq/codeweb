@@ -33,6 +33,13 @@ inputs:
       read-only token skip the comment gracefully and keep the check verdict.
     required: false
     default: 'false'
+  promo:
+    description: >-
+      Set to 'false' to drop the asks from the comment footer: the sponsor link and the line about
+      the planned codeweb Teams service. Sets CODEWEB_NO_PROMO=1 for the gate. The attribution line
+      stays either way, and the Teams line never appears under a failing or inconclusive verdict.
+    required: false
+    default: 'true'
 outputs:
   verdict-code:
     description: 'Original gate exit code: 0 clean, 1 regression, 2 setup or analysis error.'
@@ -79,8 +86,10 @@ runs:
         CODEWEB_TARGET: ${{ inputs.target }}
         CODEWEB_BASE: ${{ github.event.pull_request.base.sha }}
         CODEWEB_HISTORY: ${{ inputs.history }}
+        CODEWEB_PROMO: ${{ inputs.promo }}
       run: |
         set +e
+        if [ "$CODEWEB_PROMO" = "false" ]; then export CODEWEB_NO_PROMO=1; fi
         HISTORY_ARGS=""
         if [ "$CODEWEB_HISTORY" = "true" ]; then HISTORY_ARGS="--history codeweb-gate-history.jsonl"; fi
         node "$RUNNER_TEMP/codeweb/scripts/ci-gate.mjs" \

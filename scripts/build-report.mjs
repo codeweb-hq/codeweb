@@ -16,6 +16,7 @@ import { writeSidecars } from './lib/sidecars.mjs'; // finding #25: THE map-time
 import { atomicWrite, loadGraph, parseArgs } from './lib/cli.mjs';
 import { findingBuckets, bucketsLine } from './lib/graph-ops.mjs'; // ACTIVATION A4: one triple, same numbers on every surface
 import { findingContext, findingDecision, findingState } from './lib/finding-decision.mjs';
+import { placementsSuppressed } from './lib/product-copy.mjs'; // CLI-21: the sponsor link is an ask
 
 const USAGE = 'usage: build-report.mjs [path/to/graph.json] [--out report.html] [--no-md] [--open]';
 
@@ -134,7 +135,11 @@ const PKG_VERSION = (() => { try { return JSON.parse(readFileSync(join(here, '..
 const html = template
   .replace('<title>codeweb — system map</title>',
     `<title>${escAttr(ogTitle)}</title>\n<meta property="og:title" content="${escAttr(ogTitle)}">\n<meta property="og:description" content="${escAttr(ogDesc)}">\n<meta name="description" content="${escAttr(ogDesc)}">\n<meta property="og:type" content="website">\n<meta name="generator" content="codeweb v${escAttr(PKG_VERSION)}">`)
-  .replace('__GRAPH_DATA__', () => json);
+  .replace('__GRAPH_DATA__', () => json)
+  // CLI-21: the footer's sponsor link is an ask, so CODEWEB_NO_PROMO / CODEWEB_NO_STATS remove it.
+  // The attribution around it stays. The embedded graph escapes `<`, so only the template's own
+  // footer can match.
+  .replace(/<span data-promo>[\s\S]*?<\/span>/g, (m) => (placementsSuppressed() ? '' : m));
 
 const outPath = args.out ? resolve(args.out) : join(dirname(graphPath), 'report.html');
 atomicWrite(outPath, html);

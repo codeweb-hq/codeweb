@@ -97,6 +97,11 @@ points and dynamic dispatch before removing code, and run the relevant tests.
   verdict still enforces** — fork PRs with a read-only token degrade gracefully.
 - The comment posts **before** the verdict fails the job, so a blocking regression always
   arrives with its explanation.
+- The footer ends with the attribution line and a sponsor link. On a passing verdict it can
+  also carry one line about the planned codeweb Teams service. A failing or inconclusive verdict
+  never carries the Teams line. Set `promo: false` to drop both asks; the input sets
+  `CODEWEB_NO_PROMO=1` for the gate, which is the same switch the CLI reads. The attribution
+  line stays either way.
 
 ## What it does
 
