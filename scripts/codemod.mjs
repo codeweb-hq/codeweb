@@ -16,6 +16,7 @@ import { resolve, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGraph, buildIndex, callersOf, importersOf, impactOf, applyEdit, structuralRegressions, chooseCanonical, resolveSymbol, gateVerdict } from './lib/graph-ops.mjs';
 import { maskAligned } from './lib/masking.mjs';
+import { isJsTs } from './lib/languages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: codemod.mjs [graph.json] (--opportunity <ovId> | --merge <ids> [--into <id>]) [--json] [--write]   (or set CODEWEB_WS, or run from a mapped repo)'; // F14a: --into is optional (survivor inferred)
@@ -152,7 +153,7 @@ if (doWrite) {
         const canonRe = new RegExp(`\\b${canonLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
         const specRe = /\bfrom\s+(['"])([^'"]+)\1/;
         for (const f of touched) {
-          if (!/\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(f)) continue; // finding #11 (review): .mts/.cts importers repoint too
+          if (!isJsTs(f)) continue; // finding #11 (review): .mts/.cts importers repoint too
           const p = join(root, f); if (!existsSync(p)) continue;
           const raw = readFileSync(p, 'utf8');
           const eol = raw.includes('\r\n') ? '\r\n' : '\n';

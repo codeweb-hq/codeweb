@@ -4,6 +4,8 @@
 // existing importers keep working, and anything that needs SRC_RE or capList without process
 // plumbing imports THIS module.
 
+import { SRC_EXTS, extsRe } from './languages.mjs';
+
 // One truth for "what counts as a mappable source file" — the extractor's SRC list, mirrored
 // here for the hooks (Spec E consolidation; the hooks previously trailed the extractor's list).
 // finding #11: `.mts/.cts` join — the NodeNext ext-remap table maps `./h.mjs` specifiers to
@@ -12,7 +14,8 @@
 // is claimed by C: it is the header extension of BOTH languages, and extension is the only
 // evidence a static reader has — so it maps to the language whose extension it unambiguously is,
 // and a C++ project's headers still map (the two share one rule set).
-export const SRC_RE = /\.(js|mjs|cjs|jsx|ts|tsx|mts|cts|py|rs|go|java|cs|rb|php|kt|kts|swift|c|h|cpp|cc|cxx|hpp|hh|hxx)$/;
+// ENG-26: built from lib/languages.mjs, the one extension table (source string unchanged).
+export const SRC_RE = extsRe(SRC_EXTS);
 
 // The extractor and advisory hooks share the same excluded directory scope.
 export const EXTRACTION_SKIP = /(^|[\\/])(node_modules|\.git|dist|build|out|vendor|third_party|\.codeweb|coverage)([\\/]|$)/;

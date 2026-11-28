@@ -340,6 +340,8 @@ codeweb/
 │   ├── mcp-server.mjs              # MCP stdio server exposing all queries + the capability suite
 │   └── lib/
 │       ├── graph-ops.mjs           # shared pure graph primitives (index, cycles, orphans, impact, reviewImpact, …)
+│       ├── languages.mjs           # the one extension -> language table every per-language decision reads
+│       ├── extract-*.mjs           # extract-symbols.mjs stages: discover, scan, bind, derive, assemble (+ engines, cache)
 │       ├── shingles.mjs            # F1: shared token-shingle/jaccard (also used by overlap.mjs)
 │       ├── skeleton.mjs            # identifier-normalized skeleton for Type-2 (renamed) clone detection
 │       ├── complexity.mjs          # cyclomatic complexity + nesting depth (the hotspot inputs)

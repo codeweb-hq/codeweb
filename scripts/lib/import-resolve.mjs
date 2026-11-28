@@ -8,6 +8,7 @@
 // (pinned by the A/B fragment equivalence and the recall suites).
 
 import { dirname, resolve } from 'node:path';
+import { familyOf } from './languages.mjs';
 
 // Finding #11: NodeNext/node16 TypeScript REQUIRES relative specifiers spelled with the EMITTED
 // extension (`./x.js` for `./x.ts`) — on-disk-miss remaps recover the source file. One exported
@@ -306,8 +307,9 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
     if (m && m !== AMBIGUOUS_MEMBER) return m;
     // Spec Q2 (member path): `flask.render_template(...)` through `import flask` — the member is a
     // re-export in the package __init__; follow it exactly like the from-import path does.
-    if (fileRel.endsWith('.py')) { const viaReExport = pyReExportResolve(fileRel, name); if (viaReExport) return viaReExport; }
-    else if (/\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(fileRel)) { const viaReExport = resolveReExport(fileRel, name); if (viaReExport) return viaReExport; }
+    const family = familyOf(fileRel);
+    if (family === 'python') { const viaReExport = pyReExportResolve(fileRel, name); if (viaReExport) return viaReExport; }
+    else if (family === 'js') { const viaReExport = resolveReExport(fileRel, name); if (viaReExport) return viaReExport; }
     return null;
   };
 

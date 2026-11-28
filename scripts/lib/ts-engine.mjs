@@ -17,6 +17,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { DISPATCH_GRAMMARS } from './languages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const GRAMMAR = join(HERE, '..', 'grammars', 'tree-sitter-typescript.wasm');
@@ -358,17 +359,8 @@ export async function loadTsEngine() {
 // ambiguous is dropped and counted — the same precision contract as the JS tier). Grammar absent
 // or web-tree-sitter missing -> null, and regex output stays byte-identical.
 
-const LANG_GRAMMARS = {
-  java: join(HERE, '..', 'grammars', 'tree-sitter-java.wasm'),
-  csharp: join(HERE, '..', 'grammars', 'tree-sitter-c-sharp.wasm'),
-  python: join(HERE, '..', 'grammars', 'tree-sitter-python.wasm'),
-  go: join(HERE, '..', 'grammars', 'tree-sitter-go.wasm'),
-  rust: join(HERE, '..', 'grammars', 'tree-sitter-rust.wasm'),
-  ruby: join(HERE, '..', 'grammars', 'tree-sitter-ruby.wasm'),
-  php: join(HERE, '..', 'grammars', 'tree-sitter-php.wasm'),
-  cpp: join(HERE, '..', 'grammars', 'tree-sitter-cpp.wasm'),
-  c: join(HERE, '..', 'grammars', 'tree-sitter-c.wasm'),
-};
+// dispatchKey -> vendored grammar path; the file names are a column of lib/languages.mjs (ENG-26).
+const LANG_GRAMMARS = Object.fromEntries(DISPATCH_GRAMMARS.map(([key, file]) => [key, join(HERE, '..', 'grammars', file)]));
 // ---- one dispatch skeleton, nine language tables (finding 26) -------------------------------
 // Every dispatch tier answers the same two questions — "is this a self/receiver call to a
 // sibling method?" (thisCalls, resolved in-file) and "is the receiver a typed parameter?"

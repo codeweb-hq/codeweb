@@ -13,7 +13,8 @@
 // orchestrator (one truth for the id->file split). #17's per-file `cand` collection and return
 // field move WITH the body; #19 edge interning + #17 delta/dirty-label logic stay orchestration.
 
-import { KEYWORDS, parseSignature, CPP_RE, C_FAMILY_RE } from './lang-rules.mjs';
+import { KEYWORDS, parseSignature } from './lang-rules.mjs';
+import { langOfPath } from './languages.mjs';
 import { isTestFile } from './graph-ops.mjs';
 import { buildInnermostIndex } from './enclosing.mjs';
 import { importCandidates } from './import-resolve.mjs'; // finding #11: the ONE entry-candidate list (pub walk shares it)
@@ -45,8 +46,9 @@ export function createEdgeDeriver(ctx) {
       if (analysis.diagnostics.length < DIAGNOSTIC_CAP) analysis.diagnostics.push({ code, file: r, line, column: Math.max(1, (lines[line - 1] || '').indexOf(name) + 1), evidence: (lines[line - 1] || '').trim().slice(0, 160) });
     };
     let hasModule = false, ambiguous = 0, shortDropped = 0;
-    const isPy = r.endsWith('.py');
-    const isJs = /\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(r);
+    const lang = langOfPath(r);
+    const isPy = lang?.id === 'python';
+    const isJs = lang?.family === 'js';
     const lexical = isJs ? createLexicalBindings(usages.code, ranges) : null;
     const atLine = (line, column = 0) => lexical ? lexical.starts[line - 1] + column : 0;
     for (const d of lexical?.diagnostics || []) diagnose(d.code, d.line, '');
@@ -248,7 +250,7 @@ export function createEdgeDeriver(ctx) {
         // METHOD (a method needs a receiver: implicit self is same-class, $obj-> needs a type) —
         // that attribution belongs to the dispatch tier, which has the receiver evidence. Without
         // this, `helper(1)` in class A wired to B.helper across files on a name coincidence.
-        if (/\.(rb|php)$/.test(r)) inPkg = inPkg.filter((d) => { const lbl = d.slice(d.lastIndexOf(':') + 1); return !lbl.includes('.') || idFile(d) === r; });
+        if (lang?.bareNameSkipsForeignMethods) inPkg = inPkg.filter((d) => { const lbl = d.slice(d.lastIndexOf(':') + 1); return !lbl.includes('.') || idFile(d) === r; });
         // WS-D review — closure-local magnet: a bare name in ANOTHER file can never lexically reach
         // a symbol nested inside a function body (see closureLocalIds above; the `dep` CI incident).
         // Same-file defs stay eligible (belt — sameFileByName resolves them before this point).
@@ -307,10 +309,10 @@ export function createEdgeDeriver(ctx) {
     const STUB_LINE_RE = /^\s*(?:(?:public|private|protected|static|readonly|abstract|override|async)\s+)*[A-Za-z_$][\w$]*\s*\([^;{]*\)\s*(?::[^{;]*)?;\s*$/;
     const extendsRe = /\bclass\s+[A-Za-z_$][\w$]*\s+extends\s+([A-Za-z_$][\w$]*)/g;
     const csBaseRe = /\b(?:class|struct|record)\s+[A-Za-z_]\w*(?:<[^>]*>)?\s*:\s*([A-Za-z_][\w.]*)/g; // C# `class A : Base, IFace` -> Base
-    const isCs = r.endsWith('.cs');
+    const isCs = lang?.id === 'csharp';
     // C and C++ share both gates below verbatim: a prototype is a declaration in either language,
     // and `p->m()` reaches its target through a pointer in either.
-    const isCpp = C_FAMILY_RE.test(r);
+    const isCpp = lang?.family === 'c';
     // A C++ PROTOTYPE IS A DECLARATION, NOT A CALL. `double area() const;` is the same call shape
     // as `area();`, so without this every header prototype fabricates an edge FROM whatever encloses
     // it TO the real definition — a class node "calling" its own methods, and a free prototype at
@@ -546,7 +548,7 @@ export function resolveTypedIntents({ intentsByFile, nodeIdSet, existingTriKeys 
       if (!defFiles) { dropped++; continue; } // unknown class -> never guess
       let toId = null;
       if (defFiles.size === 1) toId = [...defFiles][0] + ':' + it.recvType + '.' + it.method;
-      else if ([...defFiles].every((f) => CPP_RE.test(f))) {
+      else if ([...defFiles].every((f) => langOfPath(f)?.id === 'cpp')) {
         // A C++ class is DEFINED ACROSS FILES by construction: inline members in the header,
         // the rest out of line in the .cpp. "Defined in exactly one file" therefore answers NO
         // for essentially every real C++ class, which would make this tier dead code on the
