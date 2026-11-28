@@ -48,9 +48,14 @@ both ways. Both default to the shipped behavior:
 
 ## Golden test target
 
-`golden-ecc-scripts.test.mjs` runs against a real on-disk tree. If that tree is absent the suite
-**skips with a logged reason** (it never silently passes). Point it elsewhere with
-`CODEWEB_GOLDEN_TARGET=/path/to/some/repo`.
+`golden-ecc-scripts.test.mjs` runs by default against `tests/fixtures/golden-ecc-scripts`, a small
+vendored tree with the ingredients of the original `log` super-hub, so it runs on every machine
+and CI leg (QA-09). Point it at the real ecc tree with
+`CODEWEB_GOLDEN_TARGET=/path/to/ecc/scripts`; a missing target **fails**, it never skips.
+
+SPEC.md cites some test files as its judgment floor. CI records per-file executed/skipped counts
+with `tests/_census-reporter.mjs` and fails when a cited file executed 0 tests
+(`node tests/_spec-census.mjs <census.json>`).
 
 > Note: the canonical `.live/` snapshot (1796 nodes / 2524 edges) is a point-in-time capture of a
 > living target (`ecc/scripts`); a later extract drifts as that tree changes. That's why the golden

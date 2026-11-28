@@ -1,33 +1,38 @@
-// Golden regression on the REAL target (plugins/marketplaces/ecc/scripts) — the crown-jewel test
-// that proves the extractor fix stays fixed end-to-end: the false `log` super-hub does not return.
+// Golden regression for the false `log` super-hub — the crown-jewel test that proves the extractor
+// fix stays fixed end-to-end.
 //
-// The target is a living tree (the CLI-consolidation dogfooding edits it), so exact node/edge
-// counts drift over time. This test therefore pins DRIFT-ROBUST invariants, not snapshot numbers:
-//   · the fix collapses the max `log` in-degree from >=100 (super-hub) to well under 60 (genuine);
-//   · discord/ecc-bot.mjs:log — the original false hub (indeg 127) — now sits at a genuine
-//     single-digit in-degree (real in-file callers + module-scope log() calls), not a hub;
-//   · the CODEWEB_LEGACY_FALLBACK toggle resurrects the super-hub, so the fix is load-bearing.
-// Guarded by existsSync: if the target isn't on disk the test SKIPS with a logged reason
-// (no silent pass).
+// Default target: tests/fixtures/golden-ecc-scripts, a small vendored tree shaped like the ecc
+// plugin scripts where the bug was found (QA-09: the old default was a D:/ path on one machine, so
+// all three tests skipped everywhere, CI included). It has the bug's ingredients: one genuine
+// shared `log` hub (lib/utils.mjs), a bot file with its own `log` (discord/ecc-bot.mjs, the
+// original false hub at indeg 127), five more files defining `log`, 24 bare `log()` calls with no
+// definition or import in scope, and method calls (`logger.log()`, `console.log()`) that must
+// never wire to a top-level `log`. CODEWEB_GOLDEN_TARGET still points the suite at the real ecc
+// tree; that tree is living, so the suite pins DRIFT-ROBUST invariants, not snapshot numbers:
+//   · the fix keeps the max `log` in-degree well under 60 (genuine), not a super-hub;
+//   · discord/ecc-bot.mjs:log sits at a genuine single-digit in-degree (real in-file callers +
+//     module-scope log() calls), not a hub;
+//   · the CODEWEB_LEGACY_FALLBACK toggle fabricates the dropped edges back, so the fix is
+//     load-bearing.
+// A missing target FAILS (no skip): a skipped floor is how this suite went unrun.
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, tmpDir, cleanup, readJSON, script, ambiguousDropped, indegree } from './helpers.mjs';
+import { runNode, tmpDir, cleanup, readJSON, script, ambiguousDropped, indegree, TESTS_DIR } from './helpers.mjs';
 
-const TARGET = process.env.CODEWEB_GOLDEN_TARGET
-  || 'D:/GitHub Projects/ecc-test/plugins/marketplaces/ecc/scripts';
-const present = existsSync(TARGET);
-const skip = present ? undefined : `golden target not on disk: ${TARGET} (set CODEWEB_GOLDEN_TARGET)`;
-if (!present) console.error(`[golden] SKIP — ${skip}`);
+const EXTERNAL = process.env.CODEWEB_GOLDEN_TARGET || null;
+const TARGET = EXTERNAL || join(TESTS_DIR, 'fixtures', 'golden-ecc-scripts');
+// "substantial" scales with the target: the real ecc tree is >1500 symbols, the vendored one 59.
+const MIN_NODES = EXTERNAL ? 1500 : 50;
 
 const DISCORD_LOG = 'discord/ecc-bot.mjs:log'; // the original false super-hub (was indeg 127)
 const GENUINE_MAX = 60; // fixed: the largest genuine `log` hub (utils.log) sits well under this
 
 let WS, def, leg;
 before(() => {
-  if (!present) return;
+  assert.ok(existsSync(TARGET), `golden target not on disk: ${TARGET}`);
   WS = tmpDir('codeweb-golden-');
   const extract = (file, env) => {
     const out = join(WS, file);
@@ -47,13 +52,13 @@ const maxLogIndeg = (frag) => {
     .map((n) => call.filter((e) => e.to === n.id).length));
 };
 
-test('the extractor parses the full target into a substantial graph', { skip }, () => {
-  assert.ok(def.frag.nodes.length > 1500, `nodes ${def.frag.nodes.length} > 1500`);
+test('the extractor parses the full target into a substantial graph', () => {
+  assert.ok(def.frag.nodes.length > MIN_NODES, `nodes ${def.frag.nodes.length} > ${MIN_NODES}`);
   assert.equal(def.frag.meta.symbols, def.frag.nodes.length, 'meta.symbols mirrors node count');
   assert.equal(def.frag.meta.engine, 'regex', '--no-ctags forces deterministic regex engine');
 });
 
-test('FIXED: no `log` super-hub — max log in-degree genuine (<60), discord:log single-digit', { skip }, () => {
+test('FIXED: no `log` super-hub — max log in-degree genuine (<60), discord:log single-digit', () => {
   // Guard the drift-robust assertion: if the living target ever loses ALL `log` symbols,
   // Math.max(...[]) is -Infinity and `-Infinity < 60` would silently pass. Fail loudly instead.
   assert.ok(def.frag.nodes.some((n) => n.label === 'log'), 'target still defines `log` symbols');
@@ -65,7 +70,7 @@ test('FIXED: no `log` super-hub — max log in-degree genuine (<60), discord:log
   assert.ok(def.dropped > 20, `genuine ambiguous bare calls still dropped (${def.dropped}); method calls (obj.log()) are now excluded earlier by the leading-dot guard, not counted as drops`);
 });
 
-test('LEGACY toggle is load-bearing — fabricates the dropped edges back', { skip }, () => {
+test('LEGACY toggle is load-bearing — fabricates the dropped edges back', () => {
   // The 127-log super-hub had TWO causes: ambiguous bare calls wired to byName[0] AND method calls
   // (obj.log()) matched to a top-level `log`. The leading-dot guard now fixes the method-call cause
   // permanently, so toggling only the bare-call fallback no longer rebuilds the full hub — but it is
