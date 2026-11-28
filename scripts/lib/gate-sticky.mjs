@@ -7,7 +7,8 @@
 // overwrite each other's review (OPS-06). Comments are read with pagination, so busy PRs with more
 // than 100 comments do not get a new gate comment on every push (OPS-15).
 //
-// Dependency-free on purpose (Node built-ins only): the Action imports it from a fresh clone.
+// Dependency-free on purpose (Node built-ins only): the Action imports it from its own checkout,
+// where no npm install has run.
 
 import { relative, resolve, sep } from 'node:path';
 

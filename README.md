@@ -102,7 +102,8 @@ a sticky structural review comment either way, so reviewers see the blast radius
 installing anything.
 
 **Pin the Action to a release tag**, not a moving branch: a floating ref can change your gate's
-verdict semantics under you. Pin `codeweb-ref` to the same tag so the engine is fixed too. The
+verdict semantics under you. The Action runs the codeweb code from that same tag, so one pin fixes
+the engine too. The
 workflow YAML, the monorepo matrix form, and every input live in
 [`docs/ci-gate.md`](docs/ci-gate.md).
 

@@ -150,7 +150,7 @@ test('the composite action ships the sticky-comment reviewer, opt-in and fork-sa
   assert.match(yml, /--md "\$RUNNER_TEMP\/codeweb-gate\.md"/, 'the digest is produced for the comment');
   // T1.7 (SEC-16, OPS-15, OPS-06): one tested module owns the sticky logic — author check,
   // pagination, per-target marker, stale notice — instead of an inline marker scan.
-  assert.match(yml, /'codeweb', 'scripts', 'lib', 'gate-sticky\.mjs'/, 'the action runs the shared sticky-comment module');
+  assert.match(yml, /process\.env\.CODEWEB_ROOT, 'scripts', 'lib', 'gate-sticky\.mjs'/, 'the action runs the shared sticky-comment module from its own checkout (T5.2)');
   assert.match(yml, /syncGateComment\(/, 'posts or updates in place through the module');
   assert.match(yml, /target: process\.env\.CODEWEB_TARGET, root: process\.env\.GITHUB_WORKSPACE/, 'the comment is keyed by the gated target, relative to the repo like ci-gate');
   assert.match(yml, /rm -f "\$RUNNER_TEMP\/codeweb-gate\.md"/, 'a previous run\'s digest is never reposted');
