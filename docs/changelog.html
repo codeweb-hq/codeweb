@@ -19,7 +19,7 @@
 <meta name="google-site-verification" content="XtDZ8jymdrgm7ImH0L2hdtJ9Axy_B-9EnzLZk9pUMkQ">
 <meta name="theme-color" content="#060608">
 <link rel="canonical" href="https://codeweb-hq.github.io/codeweb/changelog.html">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.1","description":"Deterministic call/import graph of your codebase — 28 MCP tools for coding agents plus a self-contained interactive map. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/GhostlyGawd/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/GhostlyGawd/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.0","description":"Deterministic call/import graph of your codebase — 28 MCP tools for coding agents plus a self-contained interactive map. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/GhostlyGawd/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/GhostlyGawd/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
@@ -64,6 +64,9 @@
 <li>Gate PR comment: each target now gets its own sticky comment, so monorepo matrix legs no longer overwrite each other. The action edits only a comment that <code>github-actions[bot]</code> wrote for that target, reads every page of comments, and replaces the old review with a "did not complete" notice when the gate stops early. The header names the target and the PR head commit.</li>
 <li>Gate PR comment: rename IDs and every other source-derived field are escaped. An ID containing backticks can no longer break out of its code span. <code>@mentions</code>, <code>#123</code> references, <code>$</code> math and bare links in file or symbol names stay inert, and bidi control characters are removed. Comments still start with the old <code>&lt;!-- codeweb-gate --&gt;</code> marker, so older Action versions keep finding them, and the first run after upgrading takes over the old comment.</li>
 <li><code>report.html</code> embeds only real numbers for line, size, edge weight and similarity, and ships a Content-Security-Policy that allows only the report's own inline script by hash.</li>
+<li>The site's install commands, footer and metadata name the version npm serves (<code>site/data/published-version.json</code>), not the <code>package.json</code> version. The 0.16.1 quickstart failed with <code>notarget</code> because npm never got 0.16.1. The release workflow moves the stamp only after npm confirms the publish, and CI fails if the stamp names a version npm lacks.</li>
+<li>Releases publish to npm through trusted publishing (OIDC). There is no long-lived token to expire, which is what broke the 0.16.1 publish. A re-dispatch for an existing tag packs the tag's commit.</li>
+<li>A release goes public only after npm serves it. The workflow requires green CI for the release commit, keeps the GitHub Release a draft until <code>npm view</code> confirms the version, fails when the publish credential is missing, publishes prereleases to the npm <code>next</code> tag, and never moves GitHub Latest or npm <code>latest</code> back to an older version.</li>
 </ul>
 <h2 class="cl-ver">[0.16.1] - 2026-10-31</h2>
 <h3 class="cl-grp">Changed</h3>
@@ -2539,7 +2542,7 @@
       </div>
     </div>
     <div class="footer-base">
-      <span>codeweb v0.16.1 · MIT · © 2026 <a href="https://github.com/GhostlyGawd">GhostlyGawd</a></span>
+      <span>codeweb v0.16.0 · MIT · © 2026 <a href="https://github.com/GhostlyGawd">GhostlyGawd</a></span>
       <span>Deterministic build · zero third-party requests on this page</span>
     </div>
   </div>

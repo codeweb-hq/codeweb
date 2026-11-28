@@ -80,26 +80,47 @@ runs use the workflow file at the tagged commit, not at main.
 **Path B — tag push denied** (remote agent sessions: push access is scoped to the
 designated branch, so `refs/tags/*` gets HTTP 403; retrying is pointless — it's policy,
 not network): dispatch the `release` workflow on `main` instead. It creates the tag
-server-side at the dispatched ref, then publishes **in the same run** (a
-GITHUB_TOKEN-pushed tag never re-triggers the tag-push path — GitHub's recursion guard).
+server-side on the version-bump commit (see the rules below), then publishes **in the same
+run** (a GITHUB_TOKEN-pushed tag never re-triggers the tag-push path — GitHub's recursion
+guard).
 
 - UI: Actions → release → "Run workflow" on `main` (version input optional — defaults to
   `package.json`).
 - GitHub MCP: `actions_run_trigger` with `workflow_file: release.yml`, `ref: main`.
 
-Rules the workflow enforces on both paths: the version must match `package.json` at the
-tagged/dispatched ref (mismatch fails the run), and a hyphenated version (`v1.0.0-rc.1`)
-publishes as a prerelease automatically.
+Rules the workflow enforces on both paths:
+
+- The full CI (`ci` and `check` push runs) must be green for the release commit. The run waits
+  while they finish and fails on any red, cancelled, or missing run.
+- If the tag does not exist yet, the run releases the commit that set `package.json` to the
+  version. It walks back from the dispatched ref along first parents, past later commits that
+  kept the version (including bot commits like the ledger and the site stamp, which CI never
+  runs on), and tags that commit. So dispatching on `main` works even when its tip is a bot
+  commit.
+- If the tag already exists, the run releases the tag's commit, not the dispatched ref.
+- The version must match `package.json` at the release commit (mismatch fails the run).
+- Latest only moves forward. Re-releasing an older version (a notes repair, or a patch on an
+  older line) publishes it to npm as `latest-X.Y` and to GitHub without the Latest badge.
+- Release runs never overlap. A second run waits for the first to finish.
+- A hyphenated version (`v1.0.0-rc.1`) publishes as a GitHub prerelease and to the npm `next`
+  dist-tag, never `latest`, and does not move the site's version stamp.
+- Order: draft GitHub Release, attach the `.vsix`, `npm publish` (trusted publishing, no
+  token), verify `npm view` serves the version, mark the release Latest, then stamp
+  `site/data/published-version.json`, rebuild `docs/` and push it to `main` (Pages rebuilds).
+  Any failure leaves the release a draft and the run red.
 
 ## 4. Verify
 
-- The `release` workflow run goes green (Actions tab, or `actions_list` over MCP).
-- The Release exists: https://github.com/GhostlyGawd/codeweb/releases/tag/vX.Y.Z
+- The `release` workflow run goes green (Actions tab, or `actions_list` over MCP). All three
+  jobs (`gate`, `publish`, `site`) must pass; `site` is skipped for prereleases.
+- `npm view @ghostlygawd/codeweb@X.Y.Z version` prints `X.Y.Z`.
+- The Release exists and is not a draft: https://github.com/codeweb-hq/codeweb/releases/tag/vX.Y.Z
   (over MCP: `get_release_by_tag`). Notes should read as the CHANGELOG section, not a
   fallback pointer.
+- `main` has a `site: advertise published vX.Y.Z` commit, and the live footer says `vX.Y.Z`.
 
-The workflow is idempotent — re-running it (or re-pushing the tag) skips cleanly if the
-Release already exists.
+The workflow is idempotent. Re-running it (or re-pushing the tag) re-syncs the notes, skips an
+npm version that is already published, and re-checks every step.
 
 ## Rollback
 
@@ -117,6 +138,7 @@ re-prep/re-tag. Never move a tag that others may have fetched — cut a patch re
   execution is also blocked, use the manual file-edit equivalent in step 1.
 - **Remote / gh-less, full push access** (plain CI, deploy keys): Path A; publishing
   still happens server-side in the workflow.
-- **Local with `gh`**: Path A; `gh release view vX.Y.Z` is a convenient verify. Creating
-  the release manually with `gh release create` is unnecessary (the workflow will detect
-  it and skip) but harmless.
+- **Local with `gh`**: Path A; `gh release view vX.Y.Z` is a convenient verify. Do not
+  create the release by hand with `gh release create`: that makes it public and Latest
+  before npm has the version, which is how 0.16.1 split. The workflow demotes such a
+  release to a draft until npm verifies.

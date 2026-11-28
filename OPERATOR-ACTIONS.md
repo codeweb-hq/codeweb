@@ -5,6 +5,158 @@ consoles); none of it is code, and none of it can be done from a PR. The growth 
 (`reports/SEO.md`, `reports/FUNNEL.md`, `reports/CRO.md`, `reports/RETENTION.md`) rank the first item as worth more traffic than
 every code change combined.
 
+## 0. npm trusted publishing, then republish 0.16.1 (2026-11-28 · blocks every release)
+
+The 0.16.1 publish failed with `E404 Not Found - PUT https://registry.npmjs.org/@ghostlygawd%2fcodeweb`
+(run 41243649367). The `NPM_TOKEN` secret had expired: npm caps write tokens at 90 days. The
+GitHub Release went out, npm still serves 0.16.0, and every later release would fail the same way
+(audit finding OPS-10).
+
+`release.yml` no longer reads a token. It publishes through npm trusted publishing: the job's
+GitHub OIDC token is exchanged for a short-lived publish credential, and provenance is signed
+automatically. npm has to be told which workflow it trusts. Only the npm account that owns the
+`@ghostlygawd` scope can do that.
+
+**Before you start:** the release workflow change (task T0.1) must be merged to `main`. A
+dispatched run uses the workflow file from the ref you dispatch on, so dispatching before the
+merge runs the old token-based workflow and fails again.
+
+**Do Step 2 right after Step 1.** npm expires a trusted publisher that has no successful publish
+within 2 days of saving it. npm also does not validate the values when you save, so the first
+publish is the only test.
+
+### Step 1. Add the trusted publisher on npmjs.com
+
+1. Sign in at https://www.npmjs.com as `ghostlygawd` (the scope owner). 2FA is required.
+2. Open https://www.npmjs.com/package/@ghostlygawd/codeweb/access (package page → **Settings**).
+3. Under **Trusted Publisher**, choose **GitHub Actions** and fill in the form exactly:
+
+   | Field | Value |
+   | ----- | ----- |
+   | Organization or user | `codeweb-hq` |
+   | Repository | `codeweb` |
+   | Workflow filename | `release.yml` (file name only, no `.github/workflows/` path) |
+   | Environment | leave empty |
+   | Allowed actions | turn on direct `npm publish` (see the choice below); dist-tag management can stay off |
+
+4. Save the trusted publisher.
+
+**The Allowed actions choice.** Publishers created after 2026-09-03 allow only
+`npm stage publish` by default, so you have to pick one of these:
+
+- **Allow direct `npm publish` (recommended, and what the workflow does today).** The release
+  goes live as soon as the workflow verifies it. `--tag latest` or `--tag next` sets the
+  dist-tag as part of the publish.
+- **Keep stage-only.** Every release then waits for a maintainer to approve it on npmjs.com
+  with 2FA. The workflow does not support this yet. Ask an agent to switch the publish step to
+  `npm stage publish` first, or the run fails at publish.
+
+The values are case-sensitive. They bind to the repo's current home, and the repo moved from
+`GhostlyGawd/codeweb` to `codeweb-hq/codeweb`, so a publisher configured for the old owner would
+not match.
+
+npm also checks that `package.json` `repository.url` matches the repo exactly. At tag `v0.16.1`
+it is `https://github.com/codeweb-hq/codeweb.git`. That should match. npm accepted 0.16.0 with
+provenance under the same URL shape (npm normalizes it to `git+https://….git`). But npm's docs
+do not say whether the `.git` suffix is tolerated for trusted publishing, so it is not proven.
+
+If the 0.16.1 publish fails with `E422` or a repository mismatch, 0.16.1 cannot be repaired in
+place: the tag commit cannot be edited. Ship 0.16.2 instead, with `repository.url` set to exactly
+`https://github.com/codeweb-hq/codeweb`.
+
+Trusted publishing works only on GitHub-hosted runners, and the release jobs run on
+`ubuntu-latest`.
+
+npm's requirements, from https://docs.npmjs.com/trusted-publishers: npm CLI 11.5.1 or later and
+Node 22.14.0 or later. The workflow installs npm 11.21.3 and fails early if Node is older than
+22.14.0. Provenance is generated automatically.
+
+### Step 2. Re-dispatch the release for 0.16.1
+
+```sh
+gh workflow run release.yml -R codeweb-hq/codeweb --ref main -f version=0.16.1
+gh run watch -R codeweb-hq/codeweb \
+  "$(gh run list -R codeweb-hq/codeweb --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+```
+
+Or use the browser: Actions → **release** → **Run workflow** → branch `main`, version `0.16.1`.
+
+The tag `v0.16.1` already exists, so the run checks out the tag commit (`69f0584`) and packs that
+tree. It does not pack the tip of `main` (finding OPS-11). The log line reads
+`tag v0.16.1 already exists — releasing its commit 69f0584…`.
+
+What the run does, in order (task T0.2):
+
+1. `gate` waits for the `ci` and `check` push runs on `69f0584` and requires both green. They
+   passed on 2026-10-31.
+2. `publish` finds the existing v0.16.1 GitHub Release. It is public, but npm lacks 0.16.1, so
+   the run demotes it to a draft. Then it attaches the `.vsix`, publishes to npm, waits until
+   `npm view` serves 0.16.1, and marks the release public and Latest again.
+3. `site` writes `0.16.1` to `site/data/published-version.json`, rebuilds `docs/`, and pushes a
+   `site: advertise published v0.16.1` commit to `main`. That push rebuilds Pages.
+
+Until this run succeeds, the site advertises 0.16.0, the version npm serves.
+
+### Step 3. Verify
+
+```sh
+npm view @ghostlygawd/codeweb@0.16.1 version             # 0.16.1
+npm view @ghostlygawd/codeweb@0.16.1 dist.attestations   # present (provenance)
+npm view @ghostlygawd/codeweb homepage                   # https://codeweb-hq.github.io/codeweb/
+npm view @ghostlygawd/codeweb dist-tags.latest           # 0.16.1
+```
+
+The `mcp-registry` workflow starts by itself after the release run succeeds. The live start
+page's npm quickstart should pin `@ghostlygawd/codeweb@0.16.1`, and the footer should say
+`v0.16.1`.
+
+One thing to know about the provenance. This run is dispatched on `main`, so the signed
+statement names the tip of `main` as its source commit, even though the tarball is built from
+`69f0584`.
+
+Sigstore binds the statement to the run's OIDC identity, which cannot be pointed at an older
+commit. Releases cut by pushing a tag do not have this gap, because there the run's commit is
+the tagged commit.
+
+### Step 4. Close the old credential (after Step 3 passes)
+
+1. On the package's **Settings** page, set **Publishing access** to
+   **Require two-factor authentication and disallow tokens**. Trusted publishing keeps working;
+   long-lived tokens stop working.
+2. Revoke the expired token at https://www.npmjs.com/settings/ghostlygawd/tokens.
+3. Delete the repo secret: `gh secret delete NPM_TOKEN -R codeweb-hq/codeweb`.
+
+If Step 2 fails at publish with `Unable to authenticate` (`ENEEDAUTH`) or `E404`, npm did not
+accept the trusted publisher. The usual causes are a value that differs from the table
+(including case), Allowed actions still on stage-only, or a publisher that expired after 2 days
+without a publish.
+
+Fix it on npmjs.com, then re-run the same dispatch. The run is safe to repeat.
+
+If a later job fails after npm published (for example the `site` push, or the `npm view` check
+timing out), re-run only the failed jobs. Every step is safe to repeat:
+
+```sh
+gh run rerun <run-id> --failed -R codeweb-hq/codeweb
+```
+
+The run id is in the run's URL, or comes from `gh run list -R codeweb-hq/codeweb --workflow release.yml --limit 1`.
+
+When you protect `main` (section 7 and task T0.7), the `site` job still has to push the version
+stamp. Without a way through, the release run ends red after npm has already published. A bypass
+for `github-actions[bot]` works, but it is broad: any workflow with `contents: write` could then
+push to `main`.
+
+Prefer one of these instead:
+
+- A GitHub App with contents write on this repo only, added to the ruleset bypass list. The
+  `site` job mints its token with `actions/create-github-app-token`, so only that job can push.
+- A pull-request flow. The `site` job opens a PR with the stamp and rebuilt `docs/`, and you or
+  auto-merge merge it once checks pass. Pages then updates on merge, not at publish time.
+
+Either needs a small workflow change; ask an agent when T0.7 is scheduled. The weekly ledger
+commit needs the same decision.
+
 ## 1. GitHub repo settings (SEO F1 · two browser steps, once · highest reach)
 
 Session credentials cannot write repository settings. The remote proxy returns HTTP 403, and
@@ -66,14 +218,14 @@ your Google account to enable the dashboard:
 Bing Webmaster Tools (optional, dashboard only) can then import the verified Search Console
 property in one click.
 
-## 4. npm republish — nothing left to do
+## 4. npm publishing, superseded by section 0 (2026-11-28)
 
-`NPM_TOKEN` is configured and working. The release workflow published version 0.9.0 to npm.
-The workflow publishes each new release automatically.
+This section used to say `NPM_TOKEN` was configured and working. That stopped being true when
+the token expired around 2026-10-17, and the 0.16.1 publish failed. Releases now publish through
+npm trusted publishing. Section 0 has the one-time setup and the 0.16.1 republish.
 
 Version 0.10.0 added the corrected registry document, category keywords, and the site as the
-package homepage. The original plan called this release 0.9.1. Batches 7 and 8 added features, so
-the release runbook required a minor version.
+package homepage.
 
 ## 5. Personal email in plugin.json — resolved
 

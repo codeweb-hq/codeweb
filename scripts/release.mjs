@@ -101,4 +101,6 @@ console.log('\nNext (gated — run when ready):');
 console.log(`  git add -A && git commit -m "release: v${next}"`);
 console.log(`  git tag -a v${next} -m "codeweb v${next}"`);
 console.log('  git push origin main --tags');
-console.log(`  gh release create v${next} --title "codeweb v${next}" --notes-from-tag`);
+// T0.2 (OPS-09): never create the GitHub Release by hand. The tag push runs release.yml, which
+// drafts the release, publishes npm, verifies `npm view`, and only then marks it Latest.
+console.log(`  (the v${next} tag push runs .github/workflows/release.yml: draft release -> npm -> verify -> Latest -> site stamp)`);
