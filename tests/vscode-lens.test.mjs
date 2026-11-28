@@ -106,8 +106,10 @@ test('lens-core: full-file pass work scales linearly (2N pass touches exactly 2x
     assert.equal(lenses.length, N, 'the pass lenses every symbol');
     return ops.n;
   };
-  const n = opsOf(16000), n2 = opsOf(32000);
-  assert.ok(n > 16000, `the counter sees the pass (${n} operations)`);
+  // Small N on purpose: the test is synchronous, so a quadratic regression must FAIL here in
+  // seconds rather than hang the per-edit hook for minutes (T9.1 verifier).
+  const n = opsOf(1024), n2 = opsOf(2048);
+  assert.ok(n > 1024, `the counter sees the pass (${n} operations)`);
   assert.equal(n2, 2 * n, `2N pass did ${n2} operations, ${(n2 / n).toFixed(3)}x the ${n} of the N pass (linear is exactly 2x)`);
 });
 
