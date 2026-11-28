@@ -125,9 +125,29 @@ without a publish.
 
 Fix it on npmjs.com, then re-run the same dispatch. The run is safe to repeat.
 
-When you protect `main` (section 7 and task T0.7), give `github-actions[bot]` the same narrow
-bypass as the weekly ledger commit. Without it, the `site` job cannot push the version stamp,
-and the release run ends red after npm has already published.
+If a later job fails after npm published (for example the `site` push, or the `npm view` check
+timing out), re-run only the failed jobs. Every step is safe to repeat:
+
+```sh
+gh run rerun <run-id> --failed -R codeweb-hq/codeweb
+```
+
+The run id is in the run's URL, or comes from `gh run list -R codeweb-hq/codeweb --workflow release.yml --limit 1`.
+
+When you protect `main` (section 7 and task T0.7), the `site` job still has to push the version
+stamp. Without a way through, the release run ends red after npm has already published. A bypass
+for `github-actions[bot]` works, but it is broad: any workflow with `contents: write` could then
+push to `main`.
+
+Prefer one of these instead:
+
+- A GitHub App with contents write on this repo only, added to the ruleset bypass list. The
+  `site` job mints its token with `actions/create-github-app-token`, so only that job can push.
+- A pull-request flow. The `site` job opens a PR with the stamp and rebuilt `docs/`, and you or
+  auto-merge merge it once checks pass. Pages then updates on merge, not at publish time.
+
+Either needs a small workflow change; ask an agent when T0.7 is scheduled. The weekly ledger
+commit needs the same decision.
 
 ## 1. GitHub repo settings (SEO F1 · two browser steps, once · highest reach)
 

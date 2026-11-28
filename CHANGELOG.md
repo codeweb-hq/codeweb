@@ -12,6 +12,9 @@ notes so validated results, papers, and new tools never get lost in commit histo
 ### Fixed
 - The MCP registry publish no longer loses a release to one transient error. `mcp-registry.yml` retries `mcp-publisher publish` 10 times, 30 s apart, and stops early with a clear error when the npm version's `mcpName` does not match `server.json`. It runs a pinned `mcp-publisher` (v1.8.21) only after its sha256 matches, because the job holds `id-token: write`. The post-publish check now passes only when the registry marks `server.json`'s own name and version as latest.
 - `server.json` declares the 2025-12-11 schema. The current `mcp-publisher` rejects the 2025-07-09 schema it named before.
+- The site's install commands, footer and metadata name the version npm serves (`site/data/published-version.json`), not the `package.json` version. The 0.16.1 quickstart failed with `notarget` because npm never got 0.16.1. The release workflow moves the stamp only after npm confirms the publish, and CI fails if the stamp names a version npm lacks.
+- Releases publish to npm through trusted publishing (OIDC). There is no long-lived token to expire, which is what broke the 0.16.1 publish. A re-dispatch for an existing tag packs the tag's commit.
+- A release goes public only after npm serves it. The workflow requires green CI for the release commit, keeps the GitHub Release a draft until `npm view` confirms the version, fails when the publish credential is missing, publishes prereleases to the npm `next` tag, and never moves GitHub Latest or npm `latest` back to an older version.
 
 ## [0.16.1] - 2026-10-31
 

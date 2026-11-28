@@ -8,6 +8,11 @@
  *   node scripts/release-steps.mjs ci-green --repo <owner/name> --sha <commit>
  *       Wait until the push runs of ci.yml and check.yml for <commit> finish. Exit 0 if all
  *       succeeded, 1 if any did not or none exists (OPS-22). Needs `gh` with actions: read.
+ *   node scripts/release-steps.mjs bump-commit <version> [--root <dir>]
+ *       Print the commit that set package.json to <version>: walk first parents back from HEAD
+ *       while package.json still says <version>. A dispatch with no tag yet releases that commit,
+ *       not bot commits on top of it, which CI never runs on. If HEAD is at another version,
+ *       print HEAD (the release job's package.json guard then fails the run).
  *   node scripts/release-steps.mjs stamp-site <version> [--root <dir>]
  *       Move site/data/published-version.json to <version> if it is a newer stable version
  *       (UX-02). The release job runs this only after `npm view` confirms npm serves it.
@@ -23,6 +28,7 @@ import {
 const USAGE = [
   'usage: release-steps.mjs dist-tag <version>',
   '       release-steps.mjs ci-green --repo <owner/name> --sha <commit> [--timeout <s>] [--interval <s>] [--grace <s>]',
+  '       release-steps.mjs bump-commit <version> [--root <dir>]',
   '       release-steps.mjs stamp-site <version> [--root <dir>]',
 ].join('\n');
 
@@ -56,6 +62,22 @@ if (cmd === 'dist-tag') {
   } else {
     console.log(`site stamp unchanged at ${current} (published ${version} is a prerelease or not newer)`);
   }
+} else if (cmd === 'bump-commit') {
+  const version = semver(arg);
+  const git = (...a) => execFileSync('git', a, { cwd: opts.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const versionAt = (rev) => {
+    try { return JSON.parse(git('show', `${rev}:package.json`)).version; } catch { return null; }
+  };
+  let sha = git('rev-parse', 'HEAD');
+  if (versionAt(sha) === version) {
+    for (;;) {
+      let parent;
+      try { parent = git('rev-parse', '--verify', '-q', `${sha}^1`); } catch { break; } // root commit
+      if (versionAt(parent) !== version) break;
+      sha = parent;
+    }
+  }
+  console.log(sha);
 } else if (cmd === 'ci-green') {
   if (!opts.repo || !opts.sha) die(`ci-green needs --repo and --sha\n${USAGE}`, 2);
   const runsFor = (wf) => JSON.parse(execFileSync('gh', [

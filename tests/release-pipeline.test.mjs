@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import { PLUGIN_ROOT, runNode, script, tmpDir, cleanup, writeTree } from './helpers.mjs';
+import { spawnSync } from 'node:child_process';
+import { PLUGIN_ROOT, runNode, script, tmpDir, cleanup, writeTree, fixtureGitIdentity } from './helpers.mjs';
 import {
   npmDistTag, ciVerdict, nextSiteStamp, readPublishedVersion, RELEASE_CI_WORKFLOWS,
 } from '../scripts/release-utils.mjs';
@@ -107,5 +108,38 @@ test('release-steps stamp-site writes the stamp only when it moves forward', () 
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /unchanged/);
     assert.equal(readPublishedVersion(root), '0.16.1', 'a prerelease never becomes the site stamp');
+  } finally { cleanup(root); }
+});
+
+// ---- dispatch without a tag: release the version-bump commit --------------------------------
+
+test('release-steps bump-commit walks back to the commit that set package.json to the version', () => {
+  const root = tmpDir('codeweb-bump-');
+  const id = fixtureGitIdentity();
+  const git = (...a) => {
+    const r = spawnSync('git', ['-c', `user.name=${id.name}`, '-c', `user.email=${id.email}`, '-c', 'commit.gpgsign=false', ...a],
+      { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const commit = (version, file, msg) => {
+    writeTree(root, { 'package.json': JSON.stringify({ name: 'x', version }) + '\n', [file]: msg + '\n' });
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', msg);
+    return git('rev-parse', 'HEAD');
+  };
+  try {
+    git('init', '-q');
+    const first = commit('0.1.0', 'a.txt', 'start');
+    const bump = commit('0.2.0', 'b.txt', 'release: v0.2.0');
+    commit('0.2.0', 'c.txt', 'feature after the bump');
+    const tip = commit('0.2.0', 'd.txt', 'ledger [skip ci]');
+    const run = (v) => runNode(script('release-steps.mjs'), ['bump-commit', v, '--root', root]);
+    const r = run('0.2.0');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), bump, 'the oldest first-parent commit still at 0.2.0');
+    assert.equal(run('0.1.0').stdout.trim(), tip, 'HEAD at another version: HEAD (the package.json guard then fails the run)');
+    git('checkout', '-q', first);
+    assert.equal(run('0.1.0').stdout.trim(), first, 'a root commit at the version is its own bump commit');
   } finally { cleanup(root); }
 });

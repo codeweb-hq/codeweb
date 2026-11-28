@@ -80,8 +80,9 @@ runs use the workflow file at the tagged commit, not at main.
 **Path B — tag push denied** (remote agent sessions: push access is scoped to the
 designated branch, so `refs/tags/*` gets HTTP 403; retrying is pointless — it's policy,
 not network): dispatch the `release` workflow on `main` instead. It creates the tag
-server-side at the dispatched ref, then publishes **in the same run** (a
-GITHUB_TOKEN-pushed tag never re-triggers the tag-push path — GitHub's recursion guard).
+server-side on the version-bump commit (see the rules below), then publishes **in the same
+run** (a GITHUB_TOKEN-pushed tag never re-triggers the tag-push path — GitHub's recursion
+guard).
 
 - UI: Actions → release → "Run workflow" on `main` (version input optional — defaults to
   `package.json`).
@@ -90,11 +91,17 @@ GITHUB_TOKEN-pushed tag never re-triggers the tag-push path — GitHub's recursi
 Rules the workflow enforces on both paths:
 
 - The full CI (`ci` and `check` push runs) must be green for the release commit. The run waits
-  while they finish and fails on any red, cancelled, or missing run. Dispatching on a `main`
-  tip that is a bot commit (ledger, site stamp) fails, because CI never runs on those. Use
-  Path A on the version-bump commit instead.
-- The version must match `package.json` at the tagged/dispatched ref (mismatch fails the run).
+  while they finish and fails on any red, cancelled, or missing run.
+- If the tag does not exist yet, the run releases the commit that set `package.json` to the
+  version. It walks back from the dispatched ref along first parents, past later commits that
+  kept the version (including bot commits like the ledger and the site stamp, which CI never
+  runs on), and tags that commit. So dispatching on `main` works even when its tip is a bot
+  commit.
 - If the tag already exists, the run releases the tag's commit, not the dispatched ref.
+- The version must match `package.json` at the release commit (mismatch fails the run).
+- Latest only moves forward. Re-releasing an older version (a notes repair, or a patch on an
+  older line) publishes it to npm as `latest-X.Y` and to GitHub without the Latest badge.
+- Release runs never overlap. A second run waits for the first to finish.
 - A hyphenated version (`v1.0.0-rc.1`) publishes as a GitHub prerelease and to the npm `next`
   dist-tag, never `latest`, and does not move the site's version stamp.
 - Order: draft GitHub Release, attach the `.vsix`, `npm publish` (trusted publishing, no

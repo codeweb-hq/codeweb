@@ -114,7 +114,41 @@ test('release.yml: draft release, attach .vsix, npm publish, verify npm view, th
   for (let i = 1; i < steps.length; i++) {
     assert.ok(steps[i - 1][1] < steps[i][1], `${steps[i - 1][0]} must come before ${steps[i][0]}`);
   }
-  assert.match(release, /--draft=false --latest\b/, 'a stable release is marked Latest only at the end');
+  assert.match(release, /--draft=false --latest="\$GH_LATEST"/, 'Latest is set only at the end, and only when the guard allows it');
+});
+
+// Verifier finding on T0.2: re-dispatching an OLDER version (a notes repair for 0.16.1 after
+// 0.17.0 ships, or a patch on an older line) must not move GitHub Latest or npm `latest` back to
+// it. Inline shell, because the publish job runs at the tag commit where release-steps.mjs may
+// not exist.
+test('release.yml: Latest only moves forward, on GitHub and on npm', () => {
+  const at = release.indexOf('Decide whether this release becomes Latest');
+  assert.ok(at !== -1, 'a decide step exists');
+  const step = release.slice(at, release.indexOf('\n      - ', at + 1));
+  assert.match(step, /releases\/latest/, 'reads the current GitHub Latest release');
+  assert.match(step, /dist-tags\.latest/, "reads npm's current latest");
+  assert.match(step, /sort -V/, 'compares versions, not strings');
+  assert.match(step, /HTTP 404/, 'only a missing Latest release counts as "none"; other API errors fail closed');
+  assert.match(step, /E404/, 'only a missing npm package counts as "none"; other npm errors fail closed');
+  assert.match(step, /NPM_TAG="latest-/, 'an older-line patch publishes under latest-X.Y, not latest');
+  assert.match(step, /GH_LATEST=false/, 'an older version is published without the Latest badge');
+  assert.ok(at < release.indexOf('npm publish --provenance'), 'the decision is made before npm publish');
+  assert.match(release, /--latest="\$GH_LATEST"/, 'the final edit applies the decision');
+  assert.doesNotMatch(release, /--draft=false --latest\s*$/m, 'no unconditional --latest remains');
+});
+
+test('release.yml: release runs never overlap', () => {
+  // A second run for the same version could demote a release the first run just published.
+  // One group for every run: a tag push and a dispatch for the same version name it differently
+  // (refs/tags/v0.16.1 vs 0.16.1), so a per-version group would not serialize them.
+  assert.match(release, /^concurrency:\s*\n\s+group: release\s*\n\s+cancel-in-progress: false/m);
+});
+
+test('release.yml: a dispatch without a tag releases the version-bump commit, not a bot commit on top', () => {
+  // CI never runs on bot commits (ledger, site stamp), so tagging main's tip would fail the gate.
+  // Environments that cannot push tags have no other way to release the bump commit.
+  const gateJob = release.slice(release.search(/^ {2}gate:/m), release.search(/^ {2}publish:/m));
+  assert.match(gateJob, /release-steps\.mjs bump-commit "\$VERSION"/);
 });
 
 test('release.yml: a missing publish credential fails the job; no green "prep only" path', () => {
@@ -128,7 +162,8 @@ test('release.yml: a missing publish credential fails the job; no green "prep on
 
 test('release.yml: a prerelease publishes to the npm next tag, never latest', () => {
   assert.match(release, /release-steps\.mjs dist-tag/, 'the gate computes the dist-tag');
-  assert.match(release, /npm publish --provenance --access public --tag "\$DIST_TAG"/, 'every publish names its dist-tag');
+  assert.match(release, /npm publish --provenance --access public --tag "\$NPM_TAG"/, 'every publish names its dist-tag');
+  assert.match(release, /if \[ "\$PRERELEASE" = "true" \]; then\s*\n\s*NPM_TAG=next/, 'a prerelease always gets next');
 });
 
 test('release.yml: the site stamp is written after npm verifies, then Pages rebuilds from the push', () => {
@@ -144,6 +179,11 @@ test('release.yml: the site stamp is written after npm verifies, then Pages rebu
   const pushAt = site.indexOf('git push');
   assert.ok(viewAt !== -1 && viewAt < stampAt && stampAt < buildAt && buildAt < pushAt,
     'order: npm view (fails if empty) -> stamp -> site build -> push to main (Pages rebuilds)');
+  // A lost push race must rebuild docs/ from the new main, not rebase a build of the old tree.
+  assert.doesNotMatch(site, /pull --rebase/);
+  assert.match(site, /git reset --hard FETCH_HEAD/);
+  const loopAt = site.search(/for attempt in/);
+  assert.ok(loopAt !== -1 && loopAt < stampAt && loopAt < buildAt, 'stamp and build run inside the retry loop');
 });
 
 test('ci.yml: the site version stamp must exist on npm before the site build', () => {
@@ -151,6 +191,11 @@ test('ci.yml: the site version stamp must exist on npm before the site build', (
   assert.ok(at !== -1, 'ci reads the site stamp');
   assert.ok(at < ci.indexOf('node site/build.mjs'), 'the npm check runs before the site build');
   assert.match(ci, /npm view "\$N@\$V" version/);
+  // A registry hiccup is not a missing version: retry it, and say which one failed.
+  const step = ci.slice(ci.indexOf('Site version stamp is published on npm'), ci.indexOf('name: Build site'));
+  assert.match(step, /for attempt in 1 2 3/, 'retries npm view');
+  assert.match(step, /E404/, 'a missing version fails at once');
+  assert.match(step, /network/i, 'exhausted retries fail with a network message');
 });
 
 // ---- finding #3: CI breadth (matrix), AST tier can't silently un-test itself, gate sees deps ---

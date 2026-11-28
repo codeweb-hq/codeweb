@@ -61,6 +61,9 @@
 <ul>
 <li>The MCP registry publish no longer loses a release to one transient error. <code>mcp-registry.yml</code> retries <code>mcp-publisher publish</code> 10 times, 30 s apart, and stops early with a clear error when the npm version's <code>mcpName</code> does not match <code>server.json</code>. It runs a pinned <code>mcp-publisher</code> (v1.8.21) only after its sha256 matches, because the job holds <code>id-token: write</code>. The post-publish check now passes only when the registry marks <code>server.json</code>'s own name and version as latest.</li>
 <li><code>server.json</code> declares the 2025-12-11 schema. The current <code>mcp-publisher</code> rejects the 2025-07-09 schema it named before.</li>
+<li>The site's install commands, footer and metadata name the version npm serves (<code>site/data/published-version.json</code>), not the <code>package.json</code> version. The 0.16.1 quickstart failed with <code>notarget</code> because npm never got 0.16.1. The release workflow moves the stamp only after npm confirms the publish, and CI fails if the stamp names a version npm lacks.</li>
+<li>Releases publish to npm through trusted publishing (OIDC). There is no long-lived token to expire, which is what broke the 0.16.1 publish. A re-dispatch for an existing tag packs the tag's commit.</li>
+<li>A release goes public only after npm serves it. The workflow requires green CI for the release commit, keeps the GitHub Release a draft until <code>npm view</code> confirms the version, fails when the publish credential is missing, publishes prereleases to the npm <code>next</code> tag, and never moves GitHub Latest or npm <code>latest</code> back to an older version.</li>
 </ul>
 <h2 class="cl-ver">[0.16.1] - 2026-10-31</h2>
 <h3 class="cl-grp">Changed</h3>

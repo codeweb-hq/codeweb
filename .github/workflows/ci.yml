@@ -137,15 +137,28 @@ jobs:
       # UX-02: the site advertises site/data/published-version.json (moved by release.yml only
       # after npm verifies). A stamp npm does not serve would put a failing install command on the
       # live start page, which is what happened with 0.16.1.
+      # E404 means npm does not have the version: fail at once. Any other npm error is treated
+      # as the network or registry and retried, then fails with a message that says so.
       - name: Site version stamp is published on npm
         run: |
           V="$(node -p "require('./site/data/published-version.json').version")"
           N="$(node -p "require('./package.json').name")"
-          GOT="$(npm view "$N@$V" version 2>/dev/null || true)"
-          if [ "$GOT" != "$V" ]; then
-            echo "::error::site/data/published-version.json says $V, but npm view $N@$V is empty"
-            exit 1
-          fi
+          for attempt in 1 2 3; do
+            if GOT="$(npm view "$N@$V" version 2>"$RUNNER_TEMP/npm-view.err")"; then
+              if [ "$GOT" = "$V" ]; then echo "npm serves $N@$V"; exit 0; fi
+              echo "::error::site/data/published-version.json says $V, but npm view $N@$V returned '$GOT'"
+              exit 1
+            fi
+            if grep -q E404 "$RUNNER_TEMP/npm-view.err"; then
+              echo "::error::site/data/published-version.json says $V, but npm has no $N@$V (E404)"
+              exit 1
+            fi
+            echo "npm view failed (attempt $attempt of 3), not an E404; retrying:"
+            cat "$RUNNER_TEMP/npm-view.err"
+            sleep 10
+          done
+          echo "::error::could not reach the npm registry to check $N@$V after 3 attempts (network or registry error, not a missing version)"
+          exit 1
       # The website is a zero-dependency, deterministic build — it must build cleanly.
       - name: Build site
         run: node site/build.mjs

@@ -14,7 +14,8 @@ name: release
 #   gate     full CI green for the release commit (OPS-22)
 #   publish  draft GitHub Release -> attach .vsix -> npm publish -> `npm view` verify -> mark
 #            Latest (OPS-09). A missing credential fails the job (OPS-26); a prerelease goes to
-#            the npm `next` tag (OPS-23).
+#            the npm `next` tag (OPS-23). Latest only moves forward: an older version never
+#            takes GitHub's Latest badge or npm's `latest`.
 #   site     stamp the published version and push docs/, which rebuilds Pages (UX-02).
 # A failure anywhere leaves the release a draft (or the site on the previous version) and the run
 # red, so mcp-registry (gated on this run's success) does not announce it either.
@@ -30,6 +31,13 @@ on:
 
 permissions: {}
 
+# Release runs never overlap: a second run could demote a release the first one just published.
+# One group for every run, because a tag push and a dispatch name the same version differently
+# (refs/tags/v0.16.1 vs 0.16.1). Queued runs wait; none is cancelled mid-publish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   # OPS-22: the old `test` job re-ran a subset (ubuntu, Node 22, npm test + consistency) and
   # skipped windows, Node 24, no-AST, bench and site freshness. This job instead requires the
@@ -43,7 +51,6 @@ jobs:
     outputs:
       version: ${{ steps.ver.outputs.version }}
       sha: ${{ steps.sha.outputs.sha }}
-      dist_tag: ${{ steps.ver.outputs.dist_tag }}
       prerelease: ${{ steps.ver.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
@@ -61,19 +68,22 @@ jobs:
             VERSION="${INPUT_VERSION#v}"
             VERSION="${VERSION:-$(node -p "require('./package.json').version")}"
           fi
-          # OPS-23: a prerelease publishes to npm `next`, so `npx` users never land on an RC.
+          # OPS-23: a prerelease publishes to npm `next`, so `npx` users never land on an RC. The
+          # publish job picks the final tag (next, latest, or latest-X.Y for an older line).
           DIST_TAG="$(node scripts/release-steps.mjs dist-tag "$VERSION")"
           {
             echo "version=$VERSION"
-            echo "dist_tag=$DIST_TAG"
             if [ "$DIST_TAG" = "next" ]; then echo "prerelease=true"; else echo "prerelease=false"; fi
           } >> "$GITHUB_OUTPUT"
-          echo "releasing $VERSION to npm dist-tag $DIST_TAG"
+          echo "releasing $VERSION (prerelease: $([ "$DIST_TAG" = next ] && echo yes || echo no))"
 
       # OPS-11: a dispatch that reuses an existing tag (the repair path, e.g. re-dispatching 0.16.1)
       # must release the TAGGED commit, not the dispatched ref. main's tip can be commits ahead
       # with package.json still at the old version, so the package.json guard would pass and npm
-      # would get main's tree under the old version number. The publish job checks out this sha.
+      # would get main's tree under the old version number. With no tag yet, the release commit is
+      # the one that set package.json to the version: bot commits on top (ledger, site stamp)
+      # never get CI, and environments that cannot push tags have no other way to name the bump
+      # commit. The publish job checks out this sha and tags it.
       - name: Resolve the release commit
         id: sha
         env:
@@ -84,8 +94,8 @@ jobs:
             SHA="$(git rev-parse "v$VERSION^{commit}")"
             echo "tag v$VERSION already exists — releasing its commit $SHA"
           else
-            SHA="$(git rev-parse HEAD)"
-            echo "tag v$VERSION does not exist yet — releasing the dispatched commit $SHA"
+            SHA="$(node scripts/release-steps.mjs bump-commit "$VERSION")"
+            echo "tag v$VERSION does not exist yet — releasing the commit that set package.json to $VERSION: $SHA (dispatched ref $(git rev-parse HEAD))"
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 
@@ -104,7 +114,6 @@ jobs:
     env:
       VERSION: ${{ needs.gate.outputs.version }}
       TAG: v${{ needs.gate.outputs.version }}
-      DIST_TAG: ${{ needs.gate.outputs.dist_tag }}
       PRERELEASE: ${{ needs.gate.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
@@ -168,6 +177,43 @@ jobs:
             echo "::warning::no CHANGELOG section found for ${VERSION}; using a pointer instead"
             echo "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/main/CHANGELOG.md)." > /tmp/notes.md
           fi
+
+      # Latest only moves forward. Re-dispatching an older version (a notes repair for 0.16.1
+      # after 0.17.0 ships, or a patch on an older line) must not move GitHub's Latest badge or
+      # npm's `latest` dist-tag back to it: that is the GitHub/npm split OPS-09 closes. An older
+      # stable version publishes to npm as `latest-X.Y` and to GitHub without the badge. Inline
+      # shell on purpose: this job runs at the release commit, where scripts/release-steps.mjs
+      # may not exist (0.16.1's tag predates it). Only "none yet" (HTTP 404 / E404) counts as no
+      # current Latest; any other lookup error fails the job rather than guess.
+      - name: Decide whether this release becomes Latest (GitHub and npm)
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # at_least A B: A is the same as or newer than B, or there is no B.
+          at_least() { [ -z "$2" ] || [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
+          PKG="$(node -p "require('./package.json').name")"
+          if [ "$PRERELEASE" = "true" ]; then
+            NPM_TAG=next
+            GH_LATEST=false
+          else
+            if ! GH_CUR="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>"$RUNNER_TEMP/gh.err")"; then
+              if grep -q 'HTTP 404' "$RUNNER_TEMP/gh.err"; then GH_CUR=; else
+                cat "$RUNNER_TEMP/gh.err"; echo "::error::could not read the current Latest release"; exit 1
+              fi
+            fi
+            if ! NPM_CUR="$(npm view "$PKG" dist-tags.latest 2>"$RUNNER_TEMP/npm.err")"; then
+              if grep -q 'E404' "$RUNNER_TEMP/npm.err"; then NPM_CUR=; else
+                cat "$RUNNER_TEMP/npm.err"; echo "::error::could not read npm's current latest for $PKG"; exit 1
+              fi
+            fi
+            GH_CUR="${GH_CUR#v}"
+            if at_least "$VERSION" "$GH_CUR"; then GH_LATEST=true; else GH_LATEST=false; fi
+            if at_least "$VERSION" "$NPM_CUR"; then NPM_TAG=latest; else NPM_TAG="latest-$(echo "$VERSION" | cut -d. -f1,2)"; fi
+            echo "current Latest: GitHub ${GH_CUR:-none}, npm ${NPM_CUR:-none}"
+          fi
+          echo "$VERSION: npm dist-tag $NPM_TAG, GitHub Latest $GH_LATEST"
+          { echo "npm_tag=$NPM_TAG"; echo "gh_latest=$GH_LATEST"; } >> "$GITHUB_OUTPUT"
 
       # OPS-09: the release is created as a DRAFT. It becomes public and Latest only in the last
       # step, after npm serves the version. Idempotent: re-running never duplicates a release. An
@@ -239,6 +285,8 @@ jobs:
       # npmjs.com, `npm publish` itself fails. Either way the release stays a draft and the run
       # is red.
       - name: Publish to npm (trusted publishing)
+        env:
+          NPM_TAG: ${{ steps.latest.outputs.npm_tag }}
         run: |
           if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
             echo "::error::no OIDC credential: the publish job needs permissions id-token: write for npm trusted publishing"
@@ -253,7 +301,7 @@ jobs:
           fi
           # Provenance is automatic with trusted publishing; --provenance stays so a run that
           # somehow lacks OIDC fails instead of publishing without an attestation.
-          if ! npm publish --provenance --access public --tag "$DIST_TAG"; then
+          if ! npm publish --provenance --access public --tag "$NPM_TAG"; then
             echo "::error::npm publish failed. \"Unable to authenticate\" (ENEEDAUTH) or E404 means the npmjs.com trusted publisher does not match codeweb-hq / codeweb / release.yml exactly (case-sensitive), does not allow direct npm publish, or expired unused after 2 days. See OPERATOR-ACTIONS.md section 0."
             exit 1
           fi
@@ -261,11 +309,13 @@ jobs:
       # OPS-09: no step trusts npm publish's exit code alone. The registry can lag for a minute or
       # two after a publish (mcp-registry.yml documents the 2026-10-02 run that hit this), so poll.
       - name: Verify npm serves the version
+        env:
+          NPM_TAG: ${{ steps.latest.outputs.npm_tag }}
         run: |
           PKG="$(node -p "require('./package.json').name")"
           for _ in $(seq 20); do
             if [ "$(npm view "${PKG}@${VERSION}" version 2>/dev/null)" = "$VERSION" ]; then
-              echo "npm serves ${PKG}@${VERSION} (dist-tag ${DIST_TAG}: $(npm view "$PKG" "dist-tags.${DIST_TAG}" 2>/dev/null))"
+              echo "npm serves ${PKG}@${VERSION} (dist-tag ${NPM_TAG}: $(npm view "$PKG" "dist-tags.${NPM_TAG}" 2>/dev/null))"
               exit 0
             fi
             sleep 15
@@ -273,15 +323,14 @@ jobs:
           echo "::error::npm does not serve ${PKG}@${VERSION} after 5 minutes; the release stays a draft"
           exit 1
 
-      - name: Publish the release and mark it Latest
+      - name: Publish the release (Latest only if the guard above allowed it)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_LATEST: ${{ steps.latest.outputs.gh_latest }}
         run: |
-          if [ "$PRERELEASE" = "true" ]; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
-          else
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          fi
+          PRE=
+          if [ "$PRERELEASE" = "true" ]; then PRE=--prerelease; fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$GH_LATEST" $PRE
 
       # CHARTER non-goal 6 (standing instruction): NO VS Code Marketplace publish. The step that
       # auto-published whenever a VSCE_PAT secret existed is removed — a secret's presence must
@@ -294,8 +343,8 @@ jobs:
   # site/data/published-version.json, and only this job moves it, after the publish verified.
   # Pages deploys from main:/docs, and a push by GITHUB_TOKEN still starts pages-build-deployment
   # (the weekly ledger commits prove it), so the push below is the Pages rebuild. A prerelease
-  # never becomes the site stamp. If main is protected, github-actions needs the same narrow
-  # bypass as the ledger bot (OPERATOR-ACTIONS.md section 0).
+  # never becomes the site stamp. Protecting main needs a way for this push through; see the
+  # options in OPERATOR-ACTIONS.md section 0.
   site:
     needs: [gate, publish]
     if: needs.gate.outputs.prerelease != 'true'
@@ -322,25 +371,25 @@ jobs:
             exit 1
           fi
 
-      - name: Stamp the published version and rebuild the site
+      # A lost push race restarts from the new main: docs/ is rebuilt from that tree, never
+      # rebased as a build of the old one.
+      - name: Stamp the published version, rebuild the site, push to main (rebuilds Pages)
         run: |
-          node scripts/release-steps.mjs stamp-site "$VERSION"
-          node site/build.mjs
-
-      - name: Push the stamp and docs/ to main (rebuilds Pages)
-        run: |
-          git add site/data/published-version.json docs
-          if git diff --cached --quiet; then
-            echo "site already advertises the published version — nothing to push"
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "site: advertise published v$VERSION [skip ci]"
           for attempt in 1 2 3; do
+            node scripts/release-steps.mjs stamp-site "$VERSION"
+            node site/build.mjs
+            git add site/data/published-version.json docs
+            if git diff --cached --quiet; then
+              echo "site already advertises the published version — nothing to push"
+              exit 0
+            fi
+            git commit -q -m "site: advertise published v$VERSION [skip ci]"
             if git push origin HEAD:main; then exit 0; fi
-            echo "push attempt $attempt lost a race with another push to main; rebasing"
-            git pull --rebase origin main
+            echo "push attempt $attempt lost a race with another push to main; rebuilding from the new main"
+            git fetch --depth=1 origin main
+            git reset --hard FETCH_HEAD
           done
-          echo "::error::could not push the site stamp to main"
+          echo "::error::could not push the site stamp to main after 3 attempts"
           exit 1
