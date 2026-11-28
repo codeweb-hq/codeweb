@@ -290,3 +290,16 @@ test('Rust: renaming the crate in Cargo.toml invalidates cached edges', async ()
     assert.ok(!hasEdge(second.edges, 'tests/t.rs:finds', 'src/lib.rs:find_at'), 'use alpha:: no longer names this crate');
   } finally { cleanup(dir); }
 });
+
+test('JS/TS: a method declared at the start of its line is not a call (object literal, class, interface)', async () => {
+  const frag = await extract({
+    'package.json': '{"name":"m","type":"module"}\n',
+    'lib/adapter.js': 'export function adapter(config) { return config; }\nexport function transformRequest(d) { return d; }\n',
+    'lib/schema.ts': 'export function optional() { return 1; }\nexport function clone() { return 2; }\nexport function refine() { return 3; }\n',
+    'tests/api.test.js': "test('x', () => {\n  const instance = make({\n    adapter(config) {\n      return config;\n    },\n    async transformRequest(data) {\n      return data;\n    },\n  });\n});\n",
+    'src/types.ts': 'export interface Schema {\n  clone(def?: string, params?: { parent: boolean }): this;\n}\nexport class Base {\n  optional(): Base {\n    return this;\n  }\n  refine(\n    check: (v: unknown) => boolean,\n  ): Base {\n    return this;\n  }\n}\n',
+  });
+  const files = Object.keys(frag.meta.analysis.files || {});
+  assert.deepEqual(files.filter((f) => f === 'tests/api.test.js' || f === 'src/types.ts'), [], 'declarations are not unresolved calls');
+  assert.ok(!frag.edges.some((e) => ['tests/api.test.js', 'src/types.ts'].includes(idFile(e.from)) && ['lib/adapter.js', 'lib/schema.ts'].includes(idFile(e.to))));
+});

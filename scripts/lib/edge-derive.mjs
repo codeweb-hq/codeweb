@@ -446,6 +446,24 @@ export function createEdgeDeriver(ctx) {
       local.push({ from: callerId, to: calleeId, kind: edgeKind, weight: 1 });
     };
     const callRe = /([A-Za-z_$][\w$]*)\s*\(/g;
+    // T3.1 (verifier): a JS/TS method declared at the start of its line — an object-literal or class
+    // method (`adapter(config) {`, `async transformRequest(data) {`) or a TS signature
+    // (`optional(): Base {`, `clone(def?: D): this;`) — declares; it does not call. The test is
+    // the token after the balanced parameter list: `{` or a `:` return type (no call is followed
+    // by either), looking ahead a few lines when the parameters wrap.
+    const METHOD_PREFIX_RE = /^\s*(?:(?:async|static|get|set|public|private|protected|readonly|override|abstract|declare)\s+)*\*?\s*$/;
+    const jsMethodDeclarator = (i, ln, m) => {
+      if (!METHOD_PREFIX_RE.test(ln.slice(0, m.index))) return false;
+      let depth = 0;
+      for (let j = i, k = m.index + m[1].length; j < lines.length && j < i + 30; j++, k = 0) {
+        const s2 = j === i ? ln : lines[j];
+        for (; k < s2.length; k++) {
+          if (s2[k] === '(') depth++;
+          else if (s2[k] === ')' && --depth === 0) return /^\s*[{:]/.test(s2.slice(k + 1));
+        }
+      }
+      return false;
+    };
     const refRe = /[(,]\s*([A-Za-z_$][\w$]*)\s*(?=[,)])/g;
     // finding #12: body-less TS overload stubs have NO range, so declStarts can't cover them. A line
     // shaped `name(params)[: Ret];` whose ENCLOSING range is a CLASS is a signature, not code — skip
@@ -527,6 +545,7 @@ export function createEdgeDeriver(ctx) {
       while ((m = callRe.exec(ln))) {
         // An object-method declarator is not a call to a repo-wide same-named function.
         if (/[,{]\s*$/.test(ln.slice(0, m.index)) && /^\s*\([^)]*\)\s*\{/.test(ln.slice(m.index + m[1].length))) continue;
+        if (isJs && jsMethodDeclarator(i, ln, m)) continue;
         // Round 2, finding #9: `...fn(` (the char before the `.` is another `.`) is a SPREAD call,
         // not a member call — the backward identifier match below can never succeed on dots, so the
         // member branch silently dropped the edge (trend.mjs:metrics showed 0 callers). Fall through
