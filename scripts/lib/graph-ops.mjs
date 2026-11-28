@@ -22,7 +22,7 @@ export const CYCLE_KINDS = new Set(['call', 'import', 'inherit', 'ref']);
 export const isTestFile = (file) =>
   /(?:^|\/)(?:tests?|__tests__|spec)\//.test(file || '') || /(?:\.test\.|\.spec\.|_test\.|_spec\.)/.test(file || '') ||
   /(?:^|\/)src\/test\//.test(file || '') ||                       // Maven/Gradle convention
-  /(?:Tests?|Spec)\.(?:java|cs|php|swift|kt)$/.test(file || '');  // FooTest.java / FooTests.swift / FooTest.php …
+  /(?:Tests?|Spec)\.(?:java|cs|php|swift|kt|kts)$/.test(file || '');  // FooTest.java / FooTests.swift / FooTest.php …
 
 // Code ROLE by path — product code vs the supporting cast (one truth: the extractor stamps it on
 // every node; normalizeGraph back-fills older graphs). Rankings and default report views scope to

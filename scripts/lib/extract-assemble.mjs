@@ -69,7 +69,7 @@ function bannerOf(run, fragment) {
     dispatchEdgeCount, dispatchDropped, typedWired, typedDropped, scanCount, edgedCount, edgeFiles } = run;
   const astProbe = ast.probe;
   const astAvailable = opts.engine !== 'regex' && Object.entries(astProbe).some(([k, v]) => k !== 'tsVersion' && v === true);
-  const typedLangs = ['java', 'csharp', 'python', 'go', 'rust', 'php', 'cpp'].filter((k) => typedLangsSeen.has(k)); // ruby has no static types — self/implicit dispatch only; C has no receivers at all (its tier resolves function-pointer tables, counted as dispatch edges)
+  const typedLangs = ['python', 'rust', 'go', 'java', 'csharp', 'php', 'cpp'].filter((k) => typedLangsSeen.has(k)); // ruby has no static types — self/implicit dispatch only; C has no receivers at all (its tier resolves function-pointer tables, counted as dispatch edges)
   const dispatchNote = astAvailable
     ? `; wired ${dispatchEdgeCount} dispatch edge(s)${dispatchDropped ? `, dropped ${dispatchDropped} (missing endpoint)` : ''}` +
       (typedLangs.length ? `; typed-dispatch (${typedLangs.join('+')}) ${typedWired} wired${typedDropped ? `, ${typedDropped} dropped (ambiguous/absent)` : ''}` : '')

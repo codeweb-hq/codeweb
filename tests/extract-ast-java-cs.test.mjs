@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { runNode, script, tmpDir, cleanup, writeTree, readJSON } from './helpers.mjs';
 import { loadLangEngine, _resetForTest } from '../scripts/lib/ts-engine.mjs';
 
-const HAVE = { java: !!(await loadLangEngine('java')), csharp: !!(await loadLangEngine('csharp')) };
+const HAVE = { java: !!(await loadLangEngine('java')), csharp: !!(await loadLangEngine('csharp')), python: !!(await loadLangEngine('python')) };
 _resetForTest();
 
 function extract(files, extraArgs = []) {
@@ -31,6 +31,12 @@ const JAVA_FIX = {
   'Helper.java': 'public class Helper {\n  public int compute(int x) {\n    return x * 2;\n  }\n}\n',
   'App.java': 'public class App {\n  public int run(Helper helper) {\n    return helper.compute(21);\n  }\n}\n',
 };
+
+// T3.1: the banner lists typed-dispatch languages in the language table's order (python before java).
+test('the typed-dispatch banner lists languages in language-table order', { skip: HAVE.java && HAVE.python ? false : 'java or python grammar unavailable' }, () => {
+  const ast = extract({ ...JAVA_FIX, 'util.py': 'def twice(x):\n    return x * 2\n' });
+  assert.match(ast.banner, /typed-dispatch \(python\+java\)/);
+});
 
 test('T1 (java): unique typed-receiver dispatch resolves cross-file with the AST tier only', { skip: HAVE.java ? false : 'java grammar unavailable' }, () => {
   const ast = extract(JAVA_FIX);
