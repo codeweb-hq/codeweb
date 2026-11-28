@@ -189,6 +189,9 @@ export function syncTargets(version, count) {
       file: 'server.json',
       subs: [
         [/("version":\s*")[^"]+(")/g, `$1${version}$2`],
+        // T5.6: the npx package argument pins the listing's own version. Unlike the site stamp, this
+        // may lead npm: the mcp-registry workflow publishes the listing only once npm serves it.
+        [/("value":\s*"@ghostlygawd\/codeweb@)[^"]+(")/, `$1${version}$2`],
         [/(\d+)(\s+MCP tools)/, `${count}$2`],
       ],
     },
@@ -377,6 +380,22 @@ export function checkConsistency(root) {
         problems.push(`marketplace.json pins ${p.name} to npm ${p.source.version}; site/data/published-version.json says npm serves ${published}`);
       }
     }
+  }
+
+  // T5.6 (SEC-19): an MCP registry client launches `npx <runtimeArguments>`. The package argument
+  // pins the listing's version, which the registry publishes only after npm serves it.
+  const serverPath = join(root, 'server.json');
+  if (existsSync(serverPath)) {
+    try {
+      const server = JSON.parse(readText(serverPath));
+      for (const p of server.packages || []) {
+        for (const a of p.runtimeArguments || []) {
+          if (typeof a.value === 'string' && /^@ghostlygawd\/codeweb(?:@|$)/.test(a.value) && a.value !== `@ghostlygawd/codeweb@${p.version}`) {
+            problems.push(`server.json runtimeArguments launch "${a.value}"; pin @ghostlygawd/codeweb@${p.version}, the listing's version (node scripts/version-sync.mjs)`);
+          }
+        }
+      }
+    } catch { /* an unparseable server.json is reported by the registry workflow's validate step */ }
   }
 
   // The MCP handshake surface: serverInfo.version must agree with package.json. The shipped server

@@ -78,9 +78,12 @@ if (cmd === 'dist-tag') {
   }
   const next = nextSiteStamp(current, version, latest);
   if (next) {
+    // Recipe pins first: writeNpxPins refuses a .github/ pin before writing anything, so a refusal
+    // leaves the stamp and the plugin pin unmoved too.
+    let recipes;
+    try { recipes = writeNpxPins(opts.root, next); } catch (e) { die(e.message, 1); }
     writePublishedVersion(opts.root, next);
     writePluginPin(opts.root, next);
-    const recipes = writeNpxPins(opts.root, next);
     console.log(`site stamp, plugin pin and npx recipe pins: ${current} -> ${next}${recipes.length ? ` (${recipes.join(', ')})` : ''}`);
   } else if (latest !== version) {
     console.log(`site stamp unchanged at ${current} (npm latest is ${latest}, not ${version})`);

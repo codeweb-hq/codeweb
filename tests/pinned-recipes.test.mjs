@@ -9,10 +9,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLUGIN_ROOT, runNode, script, tmpDir, cleanup, writeTree } from './helpers.mjs';
-import { clientRecipes, inspectClientConfig, pinnedVersion, packageSpec } from '../scripts/lib/client-setup.mjs';
+import { clientRecipes, inspectClientConfig, pinnedVersion, packageSpec, resolvePin } from '../scripts/lib/client-setup.mjs';
 
 const published = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'site', 'data', 'published-version.json'), 'utf8')).version;
 const spec = `@ghostlygawd/codeweb@${published}`;
@@ -180,10 +180,36 @@ test('t5_6: stamp-site moves the recipe pins with the stamp, and nothing else', 
   } finally { cleanup(root); }
 });
 
-test('t5_6: the release site job commits the recipe files stamp-site rewrites', () => {
+test('t5_6: the release site job commits a reviewed file list and fails on any file stamp-site moved outside it', async () => {
+  const { npxPinFiles } = await import('../scripts/lib/claim-surfaces.mjs');
   const release = readFileSync(join(PLUGIN_ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
   const site = release.slice(release.search(/^ {2}site:\s*$/m));
-  assert.match(site, /git add -u\b/, 'README and docs recipes moved by stamp-site ride the site commit');
+  assert.doesNotMatch(site, /git add -u\b/, 'no blanket staging in a job that pushes to main');
+  const add = site.match(/git add -- ([^\n]+)/);
+  assert.ok(add, 'the site job stages an explicit list');
+  const paths = add[1].trim().split(/\s+/);
+  for (const rel of npxPinFiles(PLUGIN_ROOT)) {
+    assert.ok(paths.some((p) => rel === p || rel.startsWith(`${p}/`)), `${rel} carries a literal recipe pin that stamp-site moves, but the site job does not commit it`);
+  }
+  const addAt = site.indexOf('git add -- ');
+  const leftoverAt = site.search(/git diff --quiet\s*;?\s*then|! git diff --quiet/);
+  assert.ok(leftoverAt > addAt, 'after staging, an unstaged leftover is checked');
+  assert.match(site, /stamp-site changed a file the site job does not commit/);
+});
+
+test('t5_6: stamp-site refuses to rewrite a pin under .github/', () => {
+  const root = tmpDir('codeweb-pin-gh-');
+  try {
+    writeTree(root, {
+      'site/data/published-version.json': '{ "version": "0.16.0" }\n',
+      '.claude-plugin/marketplace.json': JSON.stringify({ plugins: [] }, null, 2) + '\n',
+      '.github/workflows/try.yml': '      - run: npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main\n',
+    });
+    const r = runNode(script('release-steps.mjs'), ['stamp-site', '0.17.0', '--root', root, '--npm-latest', '0.17.0']);
+    assert.notEqual(r.status, 0, 'GITHUB_TOKEN cannot push workflow changes; the step must fail loudly');
+    assert.match(r.stderr, /\.github\/workflows\/try\.yml/);
+    assert.match(readFileSync(join(root, '.github/workflows/try.yml'), 'utf8'), /codeweb@0\.16\.0/, 'the workflow file is left alone');
+  } finally { cleanup(root); }
 });
 
 test('t5_6: the built start page and its client selector print pinned commands', async () => {
@@ -199,4 +225,131 @@ test('t5_6: the built start page and its client selector print pinned commands',
     assert.ok(start.includes(`<code id="setup-command">npx -y ${spec} setup --client claude</code>`), 'the setup command is pinned');
     assert.ok(start.includes(`data-package="${spec}"`), 'the selector carries the pinned spec for setup.js');
   } finally { cleanup(out); }
+});
+
+// ---- verifier round 1: no silent fallback, the JSON args and npm exec forms, dist-tags -----------
+
+// A copy of scripts/ with the given extra files beside it, to run the CLI outside this checkout.
+function copyWith(files) {
+  const root = tmpDir('codeweb-pin-copy-');
+  cpSync(join(PLUGIN_ROOT, 'scripts'), join(root, 'scripts'), { recursive: true });
+  writeTree(root, files);
+  return root;
+}
+
+test('t5_6: an unreadable stamp never falls back to package.json, and the reason is returned', () => {
+  const root = tmpDir('codeweb-pin-bad-');
+  try {
+    writeTree(root, { 'package.json': JSON.stringify({ version: '0.16.1' }), 'site/data/published-version.json': '{' });
+    const pin = resolvePin(root);
+    assert.equal(pin.version, null, 'a broken stamp must not become the unpublished package.json version');
+    assert.match(pin.reason, /published-version\.json/);
+    assert.equal(packageSpec(root), '@ghostlygawd/codeweb');
+  } finally { cleanup(root); }
+  const installed = tmpDir('codeweb-pin-inst-');
+  try {
+    writeTree(installed, { 'package.json': JSON.stringify({ version: '0.16.0' }) });
+    assert.deepEqual(resolvePin(installed), { version: '0.16.0', source: 'package' });
+  } finally { cleanup(installed); }
+  assert.deepEqual(resolvePin(), { version: published, source: 'published' });
+});
+
+test('t5_6: setup says so on stderr and drops the "pins" step when it cannot pin', () => {
+  for (const [label, files] of [
+    ['bare scripts/ copy', {}],
+    ['unreadable stamp', { 'package.json': JSON.stringify({ name: '@ghostlygawd/codeweb', version: '0.16.1', type: 'module' }), 'site/data/published-version.json': '{' }],
+  ]) {
+    const root = copyWith(files);
+    try {
+      const r = runNode(join(root, 'scripts', 'setup.mjs'), ['--client', 'claude'], { cwd: root, env: { CODEWEB_WS: '' } });
+      assert.equal(r.status, 0, r.stderr);
+      assert.doesNotMatch(r.stdout, /0\.16\.1/, `${label}: never the unpublished package.json version`);
+      assert.doesNotMatch(r.stdout, /The recipe pins/, `${label}: no false "pins" claim`);
+      assert.match(r.stderr, /not pinned|cannot pin|could not pin/i, `${label}: one stderr note`);
+      assert.equal(r.stderr.trim().split('\n').length, 1, `${label}: one line: ${r.stderr}`);
+    } finally { cleanup(root); }
+  }
+});
+
+test('t5_6: the banner and doctor note an unpinned recipe on stderr', () => {
+  const root = copyWith({
+    'package.json': JSON.stringify({ name: '@ghostlygawd/codeweb', version: '0.16.1', type: 'module' }),
+    'site/data/published-version.json': '{',
+    'proj/src/a.js': 'export function add(a, b) { return a + b; }\n',
+  });
+  try {
+    const run = runNode(join(root, 'scripts', 'run.mjs'), [join(root, 'proj', 'src'), '--out-dir', join(root, 'proj', '.codeweb')], { cwd: join(root, 'proj'), env: { CODEWEB_WS: '' } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.doesNotMatch(run.stdout, /codeweb@0\.16\.1/);
+    assert.match(run.stderr, /not pinned/i);
+    const doctor = runNode(join(root, 'scripts', 'doctor.mjs'), ['--json'], { cwd: tmpDir('codeweb-pin-doc2-'), env: { CODEWEB_WS: '' } });
+    assert.doesNotMatch(doctor.stdout, /codeweb@0\.16\.1/);
+    assert.match(doctor.stderr, /not pinned/i);
+  } finally { cleanup(root); }
+});
+
+test('t5_6: the audit catches the JSON/TOML args form and npm exec', async () => {
+  const { auditNpxPins } = await import('../scripts/lib/claim-surfaces.mjs');
+  const root = tmpDir('codeweb-pin-args-');
+  try {
+    writeTree(root, {
+      'site/data/published-version.json': '{ "version": "0.16.0" }\n',
+      'docs/guides/cursor.md': '```json\n{ "mcpServers": { "codeweb": { "command": "npx", "args": ["-y","-p","@ghostlygawd/codeweb","codeweb-mcp"] } } }\n```\n',
+      'docs/guides/codex.md': 'args = ["-y", "-p", "@ghostlygawd/codeweb@latest", "codeweb-mcp"]\n',
+      'docs/guides/gemini.md': '"args": [\n  "-y",\n  "@ghostlygawd/codeweb@0.15.0"\n]\n',
+      'docs/guides/exec.md': 'npm exec -y -p @ghostlygawd/codeweb codeweb-mcp\nnpm exec --yes --package=@ghostlygawd/codeweb@0.16.0 -- codeweb .\n',
+      // Not recipes: a package name as a value or a key.
+      'package.json': JSON.stringify({ name: '@ghostlygawd/codeweb', dependencies: { a: '1', '@ghostlygawd/codeweb': '0.1.0' } }),
+      '.claude-plugin/marketplace.json': JSON.stringify({ plugins: [{ source: { source: 'npm', package: '@ghostlygawd/codeweb', version: '0.16.0' } }] }, null, 2),
+    });
+    const problems = auditNpxPins(root);
+    for (const at of ['docs/guides/cursor.md:2', 'docs/guides/codex.md:1', 'docs/guides/gemini.md:3', 'docs/guides/exec.md:1']) {
+      assert.ok(problems.some((p) => p.startsWith(`${at} `)), `${at} is not reported: ${problems.join('; ') || '(none)'}`);
+    }
+    assert.equal(problems.length, 4, problems.join('\n'));
+  } finally { cleanup(root); }
+});
+
+test('t5_6: stamp-site moves pins in the args form too', async () => {
+  const root = tmpDir('codeweb-pin-args-stamp-');
+  try {
+    writeTree(root, {
+      'site/data/published-version.json': '{ "version": "0.16.0" }\n',
+      '.claude-plugin/marketplace.json': JSON.stringify({ plugins: [] }, null, 2) + '\n',
+      'README.md': '"args": ["-y", "-p", "@ghostlygawd/codeweb@0.16.0", "codeweb-mcp"]\nnpm exec -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp\n',
+    });
+    const r = runNode(script('release-steps.mjs'), ['stamp-site', '0.17.0', '--root', root, '--npm-latest', '0.17.0']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(root, 'README.md'), 'utf8'), '"args": ["-y", "-p", "@ghostlygawd/codeweb@0.17.0", "codeweb-mcp"]\nnpm exec -y -p @ghostlygawd/codeweb@0.17.0 codeweb-mcp\n');
+  } finally { cleanup(root); }
+});
+
+test('t5_6: doctor treats @latest or another dist-tag like an unpinned recipe', () => {
+  for (const recipe of clientRecipes) {
+    for (const tag of ['latest', 'next']) {
+      const r = inspectClientConfig(recipe, recipe.content.replace(spec, `@ghostlygawd/codeweb@${tag}`));
+      assert.equal(r.status, 'pass', `${recipe.id}@${tag}: still launches the server`);
+      assert.equal(r.pinned, false, `${recipe.id}@${tag}: floats like an unpinned recipe`);
+    }
+  }
+});
+
+test('t5_6: the MCP registry manifest pins its npx package argument to its own version', async () => {
+  const server = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'server.json'), 'utf8'));
+  const args = server.packages[0].runtimeArguments.map((a) => a.value);
+  assert.ok(args.includes(`@ghostlygawd/codeweb@${server.packages[0].version}`), args.join(' '));
+  const { syncTargets, checkConsistency } = await import('../scripts/release-utils.mjs');
+  const target = syncTargets('9.9.9', 28).find((t) => t.file === 'server.json');
+  let text = readFileSync(join(PLUGIN_ROOT, 'server.json'), 'utf8');
+  for (const [re, rep] of target.subs) text = text.replace(re, rep);
+  assert.ok(JSON.parse(text).packages[0].runtimeArguments.some((a) => a.value === '@ghostlygawd/codeweb@9.9.9'), 'version-sync moves the pin with the version');
+  const root = tmpDir('codeweb-pin-server-');
+  try {
+    for (const rel of ['package.json', '.claude-plugin/plugin.json', 'skills/codebase-anatomy/SKILL.md', 'scripts/mcp-server.mjs',
+      'scripts/lib/tool-specs.mjs', 'site/data/product.json', 'site/data/published-version.json', 'CHANGELOG.md']) {
+      writeTree(root, { [rel]: readFileSync(join(PLUGIN_ROOT, rel), 'utf8') });
+    }
+    writeTree(root, { 'server.json': readFileSync(join(PLUGIN_ROOT, 'server.json'), 'utf8').replace(/@ghostlygawd\/codeweb@[\d.]+/, '@ghostlygawd/codeweb') });
+    assert.ok(checkConsistency(root).problems.some((p) => /server\.json/.test(p) && /runtimeArguments/.test(p)), 'an unpinned registry argument fails the gate');
+  } finally { cleanup(root); }
 });

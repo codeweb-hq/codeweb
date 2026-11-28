@@ -260,8 +260,16 @@ export function auditOldOrg(root) {
 // so one bad publish reaches every configured editor; a pin npm does not serve fails to install.
 // Built pages and product.json carry `{{version}}`, filled by site/build.mjs from the same stamp;
 // literal pins (README, docs/*.md, the editor lens) move with the stamp in release-steps stamp-site.
-// Group 1 is whatever follows `@` after the package name, or undefined when nothing does.
-const NPX_RECIPE_RE = /npx\s+(?:(?:-y|--yes)\s+)?(?:(?:-p|--package)(?:\s+|=))?@ghostlygawd\/codeweb(?![\w-])(?:@([^\s`'"<>)\]]*))?/g;
+// Two shapes launch the package: a shell command (`npx`, `npm exec`, with or without -y/-p), and a
+// quoted element of an args array (the JSON and TOML recipes setup prints, often pasted multi-line).
+// An array element sits after `[` or `,` and before `,` or `]`, so a package name used as a JSON key
+// or value (package.json name, marketplace.json, server.json) is not a recipe.
+// Group `pin` is whatever follows `@` after the package name, or undefined when nothing does.
+const NPX_RECIPE_RES = [
+  /(?:npx|npm\s+exec)\s+(?:(?:-y|--yes)\s+)?(?:(?:-p|--package)(?:\s+|=))?@ghostlygawd\/codeweb(?![\w-])(?:@(?<pin>[^\s`'"<>)\]]*))?/g,
+  /(?<=[[,]\s*)(["'])@ghostlygawd\/codeweb(?:@(?<pin>[^"'\s]*))?(?=\1\s*[,\]])/g,
+];
+const recipeMatches = (text) => NPX_RECIPE_RES.flatMap((re) => [...text.matchAll(re)]).sort((x, y) => x.index - y.index);
 const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
 // Dated records keep the command they recorded: audits, specs, reviews, receipts, the changelog,
 // the ADR log, and the terminal recordings under assets/screens.
@@ -291,28 +299,41 @@ export function auditNpxPins(root) {
   for (const rel of walkPinSurfaces(root).sort()) {
     const text = read(root, rel);
     if (!text.includes('@ghostlygawd/codeweb')) continue;
-    text.split('\n').forEach((line, i) => {
-      for (const m of line.matchAll(NPX_RECIPE_RE)) {
-        const pin = m[1];
-        if (pin === want || pin === '{{version}}' || pin?.startsWith('${')) continue;
-        const what = pin === undefined || pin === '' ? 'has no version, so it runs npm latest on every start'
-          : SEMVER.test(pin) ? `pins ${pin}, which is not the version npm serves` : `pins the floating tag "${pin}"`;
-        problems.push(`${rel}:${i + 1} npx recipe "${m[0]}" ${what} — ${fix}`);
-      }
-    });
+    for (const m of recipeMatches(text)) {
+      const pin = m.groups.pin;
+      if (pin === want || pin === '{{version}}' || pin?.startsWith('${')) continue;
+      const what = pin === undefined || pin === '' ? 'has no version, so it runs npm latest on every start'
+        : SEMVER.test(pin) ? `pins ${pin}, which is not the version npm serves` : `pins the floating tag "${pin}"`;
+      const line = text.slice(0, m.index).split('\n').length;
+      problems.push(`${rel}:${line} npx recipe "${m[0].replace(/^["']/, '')}" ${what} — ${fix}`);
+    }
   }
   return problems;
 }
 
+const repin = (text, version) => NPX_RECIPE_RES.reduce((t, re) => t.replace(re, (...a) => {
+  const m = a[0], pin = a.at(-1).pin;
+  return pin && SEMVER.test(pin) ? m.slice(0, m.length - pin.length) + version : m;
+}), text);
+
+/** Files carrying a literal release pin, the files stamp-site rewrites. The release workflow's site
+ *  job commits a reviewed list of paths; tests/pinned-recipes.test.mjs checks it covers these. */
+export function npxPinFiles(root) {
+  return walkPinSurfaces(root).filter((rel) => {
+    const text = read(root, rel);
+    return text.includes('@ghostlygawd/codeweb@') && recipeMatches(text).some((m) => SEMVER.test(m.groups.pin || ''));
+  }).sort();
+}
+
 /** release-steps stamp-site: move every literal recipe pin on the audited surfaces to `version`.
- *  Unpinned and floating recipes are left for auditNpxPins to report. Returns the changed files. */
+ *  Unpinned and floating recipes are left for auditNpxPins to report. Returns the changed files.
+ *  Refuses, before writing anything, to touch .github/: GITHUB_TOKEN cannot push workflow changes,
+ *  and a workflow pin should move in a reviewed change. */
 export function writeNpxPins(root, version) {
-  const changed = [];
-  for (const rel of walkPinSurfaces(root)) {
-    const before = read(root, rel);
-    if (!before.includes('@ghostlygawd/codeweb@')) continue;
-    const after = before.replace(NPX_RECIPE_RE, (m, pin) => (pin && SEMVER.test(pin) ? m.slice(0, m.length - pin.length) + version : m));
-    if (after !== before) { writeFileSync(join(root, rel), after); changed.push(rel); }
-  }
-  return changed;
+  const edits = npxPinFiles(root).map((rel) => [rel, read(root, rel)]).map(([rel, before]) => [rel, before, repin(before, version)])
+    .filter(([, before, after]) => after !== before);
+  const workflows = edits.filter(([rel]) => rel.startsWith('.github/')).map(([rel]) => rel);
+  if (workflows.length) throw new Error(`refusing to rewrite npx recipe pins under .github/ (${workflows.join(', ')}): the release job cannot push workflow changes; move them in a reviewed commit`);
+  for (const [rel, , after] of edits) writeFileSync(join(root, rel), after);
+  return edits.map(([rel]) => rel);
 }

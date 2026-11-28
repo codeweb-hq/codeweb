@@ -88,7 +88,7 @@ export function runDoctor({ target = '.', graph = null, json = false } = {}) {
 }
 
 
-import { getClientRecipe, inspectClientConfig, npxCommand, packageSpec } from './lib/client-setup.mjs';
+import { getClientRecipe, inspectClientConfig, npxCommand, packageSpec, pinWarning } from './lib/client-setup.mjs';
 
 export function runDoctorCommand(args = process.argv.slice(2)) {
   // Preserve explicit-target diagnostics; bare doctor performs the full setup check.
@@ -148,10 +148,12 @@ if (opts.client) {
   catch { result = { status: 'fail', message: 'Cannot read the supplied configuration file.' }; }
   add('configuration', result.status, result.message);
   // CLI-22: the unpinned recipe still launches, but runs whatever npm serves as latest on each start.
-  if (result.pinned === false) add('pin', 'warn', `The recipe has no version, so each client start runs whatever npm serves as latest. Pin it: replace the package with ${packageSpec()}.`, false);
+  if (result.pinned === false) add('pin', 'warn', `The recipe has no fixed version (none, or a dist-tag such as latest), so each client start runs whatever npm serves for it. Pin it: replace the package with ${packageSpec()}.`, false);
 }
 add('editor', 'unknown', 'Editor connection is unverified. A local server check does not establish an editor connection. Run a caller query in your client.', false);
 const ok = checks.every(check => !check.required || check.status === 'pass');
+// CLI-22: a check that prints a codeweb command says so when the command cannot be pinned.
+if (checks.some(check => check.message.includes('@ghostlygawd/codeweb'))) { const unpinned = pinWarning(); if (unpinned) console.error(unpinned); }
 const report = { ...diagnoseSetup({ graphPath: opts.graph }), ok, checks, editorConnection: 'unverified' };
 if (opts.json) emitJson(report, ok ? 0 : 2);
 else emitText(checks.map(check => `${check.status.toUpperCase()} ${check.name}: ${check.message}`).join('\n'), ok ? 0 : 2);

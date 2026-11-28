@@ -388,10 +388,14 @@ jobs:
           for attempt in 1 2 3; do
             node scripts/release-steps.mjs stamp-site "$VERSION"
             node site/build.mjs
-            # T5.6: stamp-site also moves the npx recipe pins in README, docs/*.md and the editor
-            # lens; -u stages those tracked files, the explicit paths add any new docs/ page.
-            git add -u
-            git add site/data/published-version.json .claude-plugin/marketplace.json docs
+            # T5.6: stamp-site also moves the literal npx recipe pins (README, docs/*.md, the editor
+            # lens). The list is reviewed; tests/pinned-recipes.test.mjs checks it covers every file
+            # that carries a pin. Anything else stamp-site or the build changed fails the job.
+            git add -- site/data/published-version.json .claude-plugin/marketplace.json docs README.md editor/vscode-codeweb/extension.js
+            if ! git diff --quiet; then
+              echo "::error::stamp-site changed a file the site job does not commit: $(git diff --name-only | tr '\n' ' ')"
+              exit 1
+            fi
             if git diff --cached --quiet; then
               echo "site already advertises the published version — nothing to push"
               exit 0
