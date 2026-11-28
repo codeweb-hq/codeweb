@@ -14,6 +14,7 @@ so the notes that ship with the package stay short.
 ## [Unreleased]
 
 ### Security
+- Client setup recipes, the first-run banner, doctor, README, docs and the site pin `@ghostlygawd/codeweb@<version npm serves>` instead of running npm `latest` on every client start; doctor warns about an unpinned or dist-tag recipe, and check-consistency fails on one (CLI-22, SEC-19).
 - codeweb does not write through a symbolic link in its `.codeweb` workspace. A map refuses a `.codeweb` that is a symlink or contains one unless `--out-dir` is explicit, appends refuse hard-linked files, hooks and the MCP server write nothing into a symlinked workspace, the CI gate's `--history` append refuses symlinks and hard links, and `--serve` refuses paths whose real location is outside the served directory (SEC-06, SEC-10).
 - `--open` no longer passes the report path through a shell, so a directory named with `$(...)` can't run commands (CLI-03, SEC-05).
 - Reading a repository never runs a command that repository configures. Every git call disables fsmonitor, hooks and signature display and empties every filter driver the repository defines (including drivers added only for worktrees), and ignores dirty submodules; overrides travel in `GIT_CONFIG_*` so no name can split them. ctags runs with `--options=NONE` from an empty directory. Git-lfs is disabled the same way, so LFS-tracked sources map as pointer files in gate and trend worktrees (SEC-20, SEC-23).
