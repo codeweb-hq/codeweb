@@ -1,6 +1,6 @@
 // Additive evidence for the existing structural review. Gate rules stay in graph-ops.
 import { readFileSync, existsSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawnGit } from './external-tools.mjs';
 import { normalizeGraph, reviewImpact } from './graph-ops.mjs';
 import { checkStaleness, sourceReader } from './cli.mjs';
 import { coverageNote } from './coverage.mjs';
@@ -21,7 +21,7 @@ export function reviewGitHunks(ref, root) {
   if (!root || !existsSync(root)) throw new Error('--range requires an available graph source root');
   if (ref.startsWith('-')) throw new Error('git range must not start with a dash');
   const git = args => {
-    const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const r = spawnGit(args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
     if (r.status !== 0) throw new Error(`git diff failed: ${(r.stderr || r.error?.message || '').trim()}`);
     return r.stdout;
   };

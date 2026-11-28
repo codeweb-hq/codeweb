@@ -26,6 +26,7 @@ const SPARK = '▁▂▃▄▅▆▇█';
 
 const USAGE = 'usage: trend.mjs (--history <history.jsonl> | --git <repo> [--last N] [--focus <subdir>] | <a.json> <b.json> ... [--labels a,b,...]) [--json]';
 import { parseArgs } from './lib/cli.mjs';
+import { execGit } from './lib/external-tools.mjs';
 
 // ---- pure metrics ----
 // RETENTION R8 — and the gate's own catch on this very change: metricsRow (lib/history.mjs) is
@@ -86,7 +87,7 @@ function renderTrend(rows, { json } = {}) {
 const loadSnapshot = (p) => JSON.parse(readFileSync(resolve(p), 'utf8'));
 
 function gitSnapshots(repo, last, focus) {
-  const git = (args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  const git = (args) => execGit(['-C', repo, ...args], { encoding: 'utf8' });
   const log = git(['log', '-n', String(last), '--format=%H\t%cs', '--', focus]).trim();
   if (!log) return [];
   const commits = log.split(/\r?\n/).map((l) => { const [sha, date] = l.split('\t'); return { sha, date }; }).reverse();

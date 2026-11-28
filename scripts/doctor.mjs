@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { nearestWorkspace, checkStaleness, parseArgs, die, emitJson, emitText } from './lib/cli.mjs';
 import { probeAst } from './lib/ts-engine.mjs';
 import { trustGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: a root outside the workspace reads as unavailable
+import { spawnCtags } from './lib/external-tools.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -61,7 +62,7 @@ export function diagnoseSetup({ cwd = process.cwd(), graphPath = null } = {}) {
     }
   }
   const ast = probeAst();
-  const ctags = spawnSync('ctags', ['--version'], { encoding: 'utf8', timeout: 2000 });
+  const ctags = spawnCtags(['--version'], { encoding: 'utf8', timeout: 2000 });
   const parsers = { regex: true, universalCtags: ctags.status === 0 && /Universal Ctags/i.test(ctags.stdout), ast, probeOnly: true };
   if (!ast.ts) issues.push({ code: 'optional-ast-unavailable', level: 'warning', next: 'Regex extraction remains available. For AST support, reinstall Codeweb with optional dependencies enabled in this installation.' });
   return { ok: !issues.some((i) => i.level === 'error'), installation, target: cwd, graph, parsers, issues };

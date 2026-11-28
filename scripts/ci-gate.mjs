@@ -22,6 +22,7 @@ import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { gateComment } from './lib/gate-md.mjs';
+import { spawnGit } from './lib/external-tools.mjs';
 import { die, parseArgs } from './lib/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -68,12 +69,12 @@ let preExistingOnly = false; // inconclusive only because on-incomplete=fail blo
 try {
   // A working-tree graph is only eligible for HEAD links when the checkout is
   // clean before and after analysis and HEAD has not moved in between.
-  const headBefore = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-  const cleanBefore = spawnSync('git', ['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
+  const headBefore = spawnGit(['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+  const cleanBefore = spawnGit(['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
   // AFTER = the current working tree (what the PR proposes to merge)
   const afterGraph = buildGraph(join(repo, opts.target), 'after', afterWs);
   // BEFORE = the base ref, materialized read-only in an ephemeral worktree
-  const r = spawnSync('git', ['-C', repo, 'worktree', 'add', '--detach', '--force', wt, opts.base], { encoding: 'utf8' });
+  const r = spawnGit(['-C', repo, 'worktree', 'add', '--detach', '--force', wt, opts.base], { encoding: 'utf8' });
   if (r.status !== 0) {
     // throw (NOT process.exit) so the finally block still removes the worktree + temp dir — a bare
     // process.exit() runs synchronously and skips finally, leaking the scratch dir on every failure.
@@ -121,8 +122,8 @@ try {
     } catch (e) { console.error(`[codeweb] gate history not recorded: ${(e && e.message) || e}`); }
   }
   // The terminal and PR comment render the same validated, completed result.
-      const head = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-      const cleanAfter = spawnSync('git', ['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
+      const head = spawnGit(['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
+      const cleanAfter = spawnGit(['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
       const linkedRef = headBefore.status === 0 && head.status === 0 &&
         headBefore.stdout.trim() === head.stdout.trim() &&
         cleanBefore.status === 0 && cleanAfter.status === 0 &&
@@ -144,7 +145,7 @@ try {
   console.error(`[codeweb] gate error: ${(e && e.message) || e}`);
   code = 2;
 } finally {
-  try { spawnSync('git', ['-C', repo, 'worktree', 'remove', '--force', wt]); } catch { /* best-effort */ }
+  try { spawnGit(['-C', repo, 'worktree', 'remove', '--force', wt]); } catch { /* best-effort */ }
   try { rmSync(base, { recursive: true, force: true }); } catch { /* best-effort */ }
 }
 if (opts['report-only'] && completedRegression && code === 1) {

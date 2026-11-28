@@ -11,7 +11,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { writeSidecars } from './lib/sidecars.mjs'; // finding #25: THE map-time sidecar trio writer (refresh reuses it)
 import { atomicWrite, loadGraph, parseArgs } from './lib/cli.mjs';
@@ -177,14 +177,16 @@ if (args.md) {
 }
 
 if (args.open) {
-  const cmd =
-    process.platform === 'win32'
-      ? `start "" "${outPath}"`
-      : process.platform === 'darwin'
-        ? `open "${outPath}"`
-        : `xdg-open "${outPath}"`;
+  // SEC-05: the path is one argv entry, never shell text. A shell expanded `$(...)` in a target
+  // directory name. Windows uses explorer.exe, not `cmd /c start`: cmd re-parses its command
+  // line, so `&` in a path would run a command. explorer.exe exits 1 even on success, which the
+  // best-effort catch absorbs.
+  const [cmd, ...cmdArgs] =
+    process.platform === 'win32' ? ['explorer.exe', outPath]
+      : process.platform === 'darwin' ? ['open', outPath]
+        : ['xdg-open', outPath];
   try {
-    execSync(cmd, { stdio: 'ignore', shell: true });
+    execFileSync(cmd, cmdArgs, { stdio: 'ignore' });
   } catch {
     /* opening is best-effort */
   }

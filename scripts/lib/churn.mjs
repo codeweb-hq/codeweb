@@ -9,7 +9,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnGit } from './external-tools.mjs';
 import { atomicWrite } from './cli.mjs';
 
 export const CHURN_WINDOW = 5000; // commits
@@ -20,7 +20,7 @@ export const CHURN_WINDOW = 5000; // commits
  * Pass `cacheDir` (the workspace dir, beside graph.json) to enable the HEAD-keyed cache.
  */
 export function churnFromGit(root, { cacheDir = null, maxCommits = CHURN_WINDOW } = {}) {
-  const git = (args) => spawnSync('git', ['-C', root || '.', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const git = (args) => spawnGit(['-C', root || '.', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
   const head = git(['rev-parse', 'HEAD']);
   const headSha = head.status === 0 ? head.stdout.trim() : null;
   const cachePath = cacheDir && headSha ? join(cacheDir, 'churn-cache.json') : null;
