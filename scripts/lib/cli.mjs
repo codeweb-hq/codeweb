@@ -8,6 +8,7 @@
 
 import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
+import { homedir } from 'node:os';
 import { normalizeGraph } from './graph-ops.mjs';
 import { sha1 } from './hash.mjs';
 import { confinedRead, confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
@@ -290,17 +291,42 @@ export function manifestEntryFiles(root, relFiles) {
   return entries;
 }
 
-// THE .codeweb walk-up (Spec E, finished by D3b): walk from a directory toward the FS root
-// (≤40 levels) to the nearest workspace holding `.codeweb/<filename>`. Previously restated four
-// ways (findTarget here, twice in mcp-server, once in session-brief) — codeweb's own campaign
-// flagged the original pair; this is the one answer to "which graph am I talking to".
+// THE .codeweb walk-up (Spec E, finished by D3b): walk from a directory toward the nearest
+// workspace holding `.codeweb/<filename>`. Previously restated four ways (findTarget here, twice
+// in mcp-server, once in session-brief) — codeweb's own campaign flagged the original pair; this
+// is the one answer to "which graph am I talking to".
+// SEC-02: the walk stops at the repository root (the nearest directory holding a `.git` directory
+// or file). It used to climb 40 levels, so a stray ~/.codeweb or a /tmp/.codeweb on a shared host
+// applied to every unmapped repo below it. Outside a repository it climbs only through directories
+// the current user owns, and never into the home directory from below it (~/.codeweb holds
+// codeweb's own key and stamps; it maps the home directory only when you start there).
+export function walkBoundary(startDir, { home = homedir(), uid = process.getuid?.() } = {}) {
+  const start = resolve(startDir);
+  for (let dir = start, i = 0; i < 40; i++) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const h = home ? resolve(home) : null;
+  let last = start;
+  for (let dir = dirname(start), i = 0; i < 40 && dir !== last; i++) {
+    if (dir === h) break;
+    if (uid != null) { try { if (statSync(dir).uid !== uid) break; } catch { break; } }
+    last = dir;
+    dir = dirname(dir);
+  }
+  return last;
+}
+
 export function nearestWorkspace(startDir, filename = 'graph.json') {
   let dir = resolve(startDir);
+  const stop = walkBoundary(dir);
   for (let i = 0; i < 40; i++) {
     const path = join(dir, '.codeweb', filename);
     if (existsSync(path)) return { root: dir, path };
     const parent = dirname(dir);
-    if (parent === dir) break;
+    if (dir === stop || parent === dir) break;
     dir = parent;
   }
   return null;

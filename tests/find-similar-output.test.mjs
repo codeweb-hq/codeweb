@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, writeTree, cleanup } from './helpers.mjs';
+import { runNode, script, tmpDir, writeTree, cleanup, stampGraph } from './helpers.mjs';
 
 const FS = script('find-similar.mjs');
 const node = (id, file, line = 1, loc = 1) => ({ id, label: id.split(':')[1], kind: 'function', file, line, loc, domain: 'fixture' });
@@ -13,7 +13,7 @@ function fixture(files, nodes, analysis) {
   const dir = tmpDir('cw-sim-output-');
   writeTree(dir, files);
   const graphPath = join(dir, 'graph.json');
-  writeFileSync(graphPath, JSON.stringify({ meta: { root: dir, ...(analysis ? { analysis } : {}) }, nodes, edges: [], domains: [], overlaps: [] }));
+  writeFileSync(graphPath, JSON.stringify({ meta: { root: dir, ...(analysis ? { analysis } : {}) }, nodes, edges: [], domains: [], overlaps: [] })); stampGraph(graphPath);
   return { dir, graphPath };
 }
 function invoke(graphPath, candidate, flags = []) {

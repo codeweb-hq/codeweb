@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 import { bump, readStats, monthLine } from '../scripts/lib/stats.mjs';
 
 const FIXTURE = {
@@ -23,7 +23,7 @@ function buildMapped() {
   const r = runNode(script('extract-symbols.mjs'), [dir, '--no-ctags', '--out', join(ws, 'fragment.json')]);
   assert.equal(r.status, 0, r.stderr);
   const frag = readJSON(join(ws, 'fragment.json'));
-  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(join(ws, 'graph.json'));
   return { dir, ws, graph: join(ws, 'graph.json') };
 }
 
@@ -98,7 +98,7 @@ test('receipt survives the month boundary (lifetime) and the brief nudges on a s
     // and the map itself is 30 days old
     const g = JSON.parse(readFileSync(graph, 'utf8'));
     g.meta.generatedAt = new Date(Date.now() - 30 * 86400000).toISOString();
-    writeFileSync(graph, JSON.stringify(g));
+    writeFileSync(graph, JSON.stringify(g)); stampGraph(graph);
     const brief = runNode(script('brief.mjs'), [graph]);
     assert.equal(brief.status, 0, brief.stderr);
     assert.match(brief.stdout, /codeweb here since 2026-01: 7 pre-edit card\(s\) · 40 queries served/, 'lifetime receipt shows despite an empty current month');

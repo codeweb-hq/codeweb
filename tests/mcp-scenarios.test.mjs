@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { startServer, initServer } from './mcp-harness.mjs';
-import { tmpDir, cleanup, script, writeTree, runNode, readJSON } from './helpers.mjs';
+import { tmpDir, cleanup, script, writeTree, runNode, readJSON, stampGraph } from './helpers.mjs';
 import { loadBriefSidecar } from '../scripts/lib/brief-sidecar.mjs';
 import { loadSimilarIndex } from '../scripts/lib/similar-index.mjs';
 
@@ -95,7 +95,7 @@ test('S2 refresh→diff in one burst: the diff reads POST-refresh bytes (waited,
   try {
     await initServer(h);
     const before = join(dir, 'before.json');
-    writeFileSync(before, readFileSync(graph));                       // pre-edit snapshot
+    writeFileSync(before, readFileSync(graph)); stampGraph(before);                       // pre-edit snapshot
     writeFileSync(join(src, 'util.js'), readFileSync(join(src, 'util.js'), 'utf8') + '\nexport function brandNewFn(z) {\n  return z * 7;\n}\n'); // on-disk edit
     // ONE stdin write, refresh line first — enqueue order == line order in a single drain.
     h.sendBurst([
@@ -364,7 +364,7 @@ test('I2/I3 writer-barrier: [reader, writer, reader] one burst → end(reader1) 
 test('cancel-during-diff-fast-path: cancel while the diff awaits the writer tail → NO reply, ping answers', async () => {
   const { dir, src, graph } = mapFresh('codeweb-scn-cdf-');
   const before = join(dir, 'before.json');
-  writeFileSync(before, readFileSync(graph));
+  writeFileSync(before, readFileSync(graph)); stampGraph(before);
   writeFileSync(join(src, 'util.js'), readFileSync(join(src, 'util.js'), 'utf8') + '\nexport function slowly() { return 1; }\n');
   const h = startServer({ env: TRACE_ENV });
   try {

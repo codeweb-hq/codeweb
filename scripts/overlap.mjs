@@ -429,7 +429,7 @@ const overlapsOut = keptOverlaps;
 graph.overlaps = overlapsOut;
 if (suppressedOverlaps.length) graph.meta.suppressedOverlaps = suppressedOverlaps.length;
 else delete graph.meta.suppressedOverlaps;
-safeWritePath(GRAPH_PATH, JSON.stringify(graph));
+safeWritePath(GRAPH_PATH, JSON.stringify(graph), { origin: 'keep' }); // SEC-02: a rewrite stays vouched only if its input was
 
 const patternFindings = overlapsOut.filter((o) => o.kind === 'interface-pattern');
 const findings = overlapsOut.filter((o) => o.kind !== 'interface-pattern' && (o.confidence === 'high' || o.confidence === 'medium'));

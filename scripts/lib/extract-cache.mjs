@@ -4,7 +4,7 @@
 // stage that owns each product (extract-scan / extract-bind / extract-derive).
 
 import { join, resolve } from 'node:path';
-import { safeWritePath } from './trust.mjs'; // SEC-06 (no symlink is followed); finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
+import { safeWritePath, workspaceIsLocal } from './trust.mjs'; // SEC-06 (no symlink is followed); finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
 import { sha1 } from './hash.mjs';
 
 /**
@@ -24,7 +24,9 @@ export function openScanCache({ opts, root, rel, files, jsonFiles, scannerVersio
   // file add/delete. (jsonFiles is already sorted; rel preserves order.)
   const fileSig = sha1([...files.map(rel), ...jsonFiles.map(rel)].sort().join('\n'));
   let oldCache = null;
-  if (opts.cache) { try { const c = JSON.parse(readFileSync(opts.cache, 'utf8')); if (c && c.version === scannerVersion && c.engine === engineMode) oldCache = c; } catch { /* corrupt/absent -> cold */ } }
+  // SEC-02: the cache is keyed by content hash, so a committed .codeweb/.scan-cache.json could seed
+  // forged symbols and edges into a fresh map. Only a cache this machine wrote is reused.
+  if (opts.cache && workspaceIsLocal(opts.cache)) { try { const c = JSON.parse(readFileSync(opts.cache, 'utf8')); if (c && c.version === scannerVersion && c.engine === engineMode) oldCache = c; } catch { /* corrupt/absent -> cold */ } }
   const newCache = opts.cache ? { version: scannerVersion, engine: engineMode, rulesSig, fileSig, files: Object.create(null) } : null;
   // finding 10: the STAMP TIER. A file whose mtime+size match its cache entry reuses every cached
   // per-file product (nodes, ranges, dynamic flag, re-export table, bindings, edges) without being
@@ -71,6 +73,7 @@ export function writeScanCache(cachePath, newCache, { absByRel, fileSyms, resolv
       // edges in memory (the edge loop (re)assigns them each run), encoded here in one pass.
       if (e.edges) { const enc = encodeEntryEdges(e.edges); e.ids = enc.ids; e.edges = enc.edges; }
     }
-    safeWritePath(resolve(cachePath), JSON.stringify(newCache));
+    // SEC-02: openScanCache only reuses a cache this machine vouched for, so the new one is ours.
+    safeWritePath(resolve(cachePath), JSON.stringify(newCache), { origin: 'adopt' });
   } catch { /* cache is best-effort */ }
 }

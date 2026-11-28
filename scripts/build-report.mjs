@@ -70,7 +70,9 @@ graph.meta.stats = {
 // generatedAt, the computed meta.stats, default-filled domains, and the dangling-edge drop
 // become part of the machine-readable artifact (they previously lived only in report.html/md).
 // Minified, matching the upstream writers (cluster3.mjs / overlap.mjs).
-safeWritePath(graphPath, JSON.stringify(graph));
+// SEC-02: build-report is the step that makes a graph this user's own (the agent fallback writes
+// graph.json by hand and then runs it), so it vouches for what it writes.
+safeWritePath(graphPath, JSON.stringify(graph), { origin: 'adopt' });
 
 // Spec P / finding #25: the map-time sidecar trio (brief.json, index-lite.json, similar-index.json),
 // stamped against the FINAL graph.json bytes just written (mtime+size — the hooks stat, never parse,

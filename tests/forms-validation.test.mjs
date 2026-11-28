@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, runNode, writeTree, MCP_ALLOW_TMP } from './helpers.mjs';
+import { tmpDir, cleanup, script, runNode, writeTree, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 const GRAPH = {
   meta: { target: 'forms-fixture' },
@@ -42,12 +42,12 @@ let RWS, RGP;    // fixture WITH a valid codeweb.rules.json beside the graph (F1
 before(() => {
   WS = tmpDir('codeweb-forms-');
   GP = join(WS, 'graph.json');
-  writeFileSync(GP, JSON.stringify(GRAPH));
+  writeFileSync(GP, JSON.stringify(GRAPH)); stampGraph(GP);
   RWS = tmpDir('codeweb-forms-rules-');
   RGP = join(RWS, 'graph.json');
-  writeFileSync(RGP, JSON.stringify(GRAPH));
+  writeFileSync(RGP, JSON.stringify(GRAPH)); stampGraph(RGP);
   writeFileSync(join(RWS, 'codeweb.rules.json'),
-    JSON.stringify({ rules: [{ id: 'fan-in-cap', type: 'max-fan-in', severity: 'error', limit: 100 }] }));
+    JSON.stringify({ rules: [{ id: 'fan-in-cap', type: 'max-fan-in', severity: 'error', limit: 100 }] })); stampGraph(join(RWS, 'codeweb.rules.json'));
 });
 after(() => { if (WS) cleanup(WS); if (RWS) cleanup(RWS); });
 
@@ -128,7 +128,7 @@ test('F4: a misconfigured fitness rule dies at load — the gate never passes wh
   const dir = tmpDir('codeweb-forms-fit-');
   try {
     const gp = join(dir, 'graph.json');
-    writeFileSync(gp, JSON.stringify(GRAPH));
+    writeFileSync(gp, JSON.stringify(GRAPH)); stampGraph(gp);
     const run = (rules) => {
       const p = join(dir, 'rules.json');
       writeFileSync(p, JSON.stringify({ rules }));
@@ -158,7 +158,7 @@ test('F5: a roles-only codeweb.rules.json is "0 rules configured", not a rejecti
   const dir = tmpDir('codeweb-forms-roles-');
   try {
     const gp = join(dir, 'graph.json');
-    writeFileSync(gp, JSON.stringify(GRAPH));
+    writeFileSync(gp, JSON.stringify(GRAPH)); stampGraph(gp);
     writeFileSync(join(dir, 'codeweb.rules.json'), JSON.stringify({ roles: [] }));
     const r = runNode(script('fitness.mjs'), [gp]);
     assert.equal(r.status, 0, `a valid roles-only file must not fail fitness (stderr: ${r.stderr})`);

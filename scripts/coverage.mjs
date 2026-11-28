@@ -46,7 +46,7 @@ for (const reportPath of pos.slice(1)) {
 }
 
 const summary = annotateCoverage(graph, covFiles, labels.join('+'));
-safeWritePath(abs, JSON.stringify(graph)); // finding #42: compact (was the last pretty-printed graph.json — 20.6 → 13.0 MB)
+safeWritePath(abs, JSON.stringify(graph), { origin: 'keep' }); // SEC-02: vouched only if its input was; finding #42: compact (was the last pretty-printed graph.json — 20.6 → 13.0 MB)
 
 const line = `codeweb coverage: ${summary.filesMapped} file(s) mapped, ${summary.symbolsCovered}/${summary.symbolsSeen} instrumented symbol(s) covered — annotated ${abs}`;
 if (json) { emitJson({ ok: true, graph: abs, ...summary, note: 'explain/tests/context answers now carry measured-coverage facts; re-annotate after codeweb_refresh' }); }

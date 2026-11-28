@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON, MCP_ALLOW_TMP } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 import { preview } from '../hooks/pre-edit-impact.mjs';
 import { writeFileSync, mkdirSync, readFileSync, copyFileSync, utimesSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -18,7 +18,7 @@ function buildMapped(dirFiles) {
   assert.equal(r1.status, 0, r1.stderr);
   // promote the fragment to a graph (meta carries root + sources; nodes/edges as-is)
   const frag = readJSON(join(ws, 'fragment.json'));
-  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(join(ws, 'graph.json'));
   return { dir, graph: join(ws, 'graph.json') };
 }
 

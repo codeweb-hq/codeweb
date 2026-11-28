@@ -15,6 +15,13 @@
 // 3. Writes never follow a symlink (SEC-06). Git preserves committed symlinks, so a cloned repo can
 //    plant `.codeweb -> ~/somewhere` or `.codeweb/history.jsonl -> ~/.bashrc`. ensureWorkspace
 //    vets the workspace before a map; safeWrite / safeRemove / atomicWrite vet every write.
+// 4. Provenance (SEC-02): the hooks and the MCP server serve a workspace only when THIS machine
+//    built it. Writing graph.json (or the scan cache) records an HMAC of its bytes in the untracked
+//    `.codeweb/.origin`, keyed by a per-user secret in ~/.codeweb/key. A committed .codeweb/ has no
+//    matching .origin, so it is foreign: the agent gets a rebuild notice and nothing from it.
+// 5. Agent text (SEC-02/SEC-03): every repo-derived string a hook puts in agent context goes
+//    through agentText — control characters escaped, odd names quoted, every value capped — so a
+//    file name holding "\n[codeweb] ..." cannot forge a line in codeweb's voice.
 //
 // The pattern generalizes lib/evidence-store.mjs: realpath the anchor, refuse symlinks, check
 // containment. The read-side helpers are synchronous, never throw, and return null (or a problem
@@ -25,6 +32,8 @@ import { realpathSync, readFileSync, lstatSync, readlinkSync, readdirSync, mkdir
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { SCAN_CACHE_NAME } from './common.mjs';
 
 /** realpath, or null when the path does not exist or cannot be resolved. */
 export function realpathOrNull(p) {
@@ -354,9 +363,15 @@ export function atomicWrite(path, data) {
  * lstat still fails (Windows has no O_NOFOLLOW: there the lstat check alone guards appends), and
  * refuse a file with more than one hard link. Throws an Error naming the refused path.
  */
-export function safeWrite(ws, name, data, { append = false } = {}) {
+export function safeWrite(ws, name, data, { append = false, origin = ORIGIN_FILES.has(name) ? 'keep' : null } = {}) {
   const p = workspaceLeaf(ws, name);
-  if (!append) { atomicWrite(p, data); return; } // atomicWrite refuses a symlink leaf itself
+  if (!append) {
+    // SEC-02: decide BEFORE the write whether this machine vouches for the new bytes (see recordOrigin).
+    const vouch = origin === 'adopt' || (origin === 'keep' && verifyOrigin(ws, name));
+    atomicWrite(p, data); // atomicWrite refuses a symlink leaf itself
+    if (origin) recordOrigin(ws, name, vouch, { bytes: data });
+    return;
+  }
   // Only links are refused: git cannot commit a device or FIFO.
   if (lstatOrNull(p)?.isSymbolicLink()) throw linkRefusal(p, name);
   const fd = openSync(p, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW || 0), 0o666);
@@ -369,6 +384,14 @@ export function safeWrite(ws, name, data, { append = false } = {}) {
   } finally { closeSync(fd); }
 }
 
+/**
+ * SEC-06 + SEC-02 docs for safeWrite's `origin` option (graph.json and the scan cache default to
+ * 'keep'; other names to null, which skips provenance entirely):
+ *   'adopt' — this process built the bytes from source or from inputs it verified: vouch for them.
+ *   'keep'  — a rewrite of the file already there (overlap, coverage, refresh): vouch only when the
+ *             file being replaced was itself vouched for, so a rewrite never launders a foreign map.
+ *   'drop'  — the bytes come from somewhere unverified: remove any earlier vouch for this name.
+ */
 /** safeWrite for callers holding a full path: the directory is the workspace, the base name the file. */
 export function safeWritePath(path, data, opts) {
   const abs = resolve(path);
@@ -379,4 +402,156 @@ export function safeWritePath(path, data, opts) {
  *  symlink leaf is removed itself (unlink never touches a link's target). */
 export function safeRemove(ws, name) {
   rmSync(workspaceLeaf(ws, name, 'remove'), { force: true });
+}
+
+// ---- provenance (SEC-02) -------------------------------------------------------------------------
+//
+// The question a hook or the MCP server asks before serving a workspace: did this machine build
+// it? A repository can commit `.codeweb/` (the workspace .gitignore whitelists memory files, so a
+// committed directory looks normal), and everything in it is attacker text. codeweb answers with
+// an HMAC-SHA256 over each vouched file's bytes, keyed by a per-user secret that never leaves the
+// home directory (~/.codeweb/key, created 0600 on first use). The MACs live in `.codeweb/.origin`,
+// which the workspace .gitignore (`*`) keeps untracked; a committed one cannot match because its
+// author does not hold this user's key. A .codeweb copied from another machine (or another user)
+// is foreign too, and a re-map makes it local. A stat MAC (size, mtime, inode, device) is the
+// fast path, so a session start or an edit does not re-hash a multi-MB graph; any stat change
+// falls back to hashing the bytes.
+
+export const ORIGIN_NAME = '.origin';
+// The files a stamp may vouch for by default: the graph every surface reads, and the extractor's
+// scan cache (keyed by content hash, so a committed one could seed forged symbols into a fresh map).
+const ORIGIN_FILES = new Set(['graph.json', SCAN_CACHE_NAME]);
+const KEY_RE = /^[0-9a-f]{64}$/;
+
+/** What the hooks say, and all they say, about a foreign workspace. One line. */
+export const FOREIGN_NOTICE = '[codeweb] found a .codeweb/ not built on this machine (it may have come with the repository), so codeweb ignores it; run codeweb_map (or /codeweb) to rebuild it here.';
+
+/** The MCP server's refusal for a foreign graph: what happened, why, and the one next step. */
+export function foreignGraphProblem(graphPath) {
+  return `the map at ${graphPath} was not built on this machine (no matching ${ORIGIN_NAME} beside it), so codeweb will not answer from it: a cloned repository can commit a .codeweb/ holding planted text. Run codeweb_map to rebuild the map here (seconds), then call this tool again.`;
+}
+
+/**
+ * The per-user HMAC key (32 bytes), or null when there is none and `create` is false, or when it
+ * cannot be read or created (a read-only home: maps still build, they just are not vouched for).
+ * A key that is a symlink or not 64 hex characters is refused rather than repaired.
+ */
+export function originKey({ home = homedir(), create = false } = {}) {
+  if (!home) return null;
+  const dir = join(home, '.codeweb');
+  const p = join(dir, 'key');
+  const read = () => {
+    const st = lstatOrNull(p);
+    if (!st || !st.isFile()) return null;
+    const text = readFileSync(p, 'utf8').trim();
+    return KEY_RE.test(text) ? Buffer.from(text, 'hex') : null;
+  };
+  try { const k = read(); if (k || !create || lstatOrNull(p)) return k; } catch { return null; }
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(p, randomBytes(32).toString('hex') + '\n', { flag: 'wx', mode: 0o600 }); // wx: never follows or replaces
+  } catch (e) { if (e.code !== 'EEXIST') return null; }
+  try { return read(); } catch { return null; }
+}
+
+const macOf = (key, name, bytes) => createHmac('sha256', key).update(`codeweb-origin-v1\0${name}\0`).update(bytes).digest('hex');
+const statMacOf = (key, name, st, mac) => createHmac('sha256', key).update(`codeweb-origin-stat-v1\0${name}\0${st.size}\0${st.mtimeMs}\0${st.ino}\0${st.dev}\0${mac}`).digest('hex');
+const sameHex = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+function readOrigin(ws) {
+  const p = join(ws, ORIGIN_NAME);
+  const st = lstatOrNull(p);
+  if (!st || !st.isFile()) return null;
+  try {
+    const doc = JSON.parse(readFileSync(p, 'utf8'));
+    return doc && doc.version === 1 && doc.files && typeof doc.files === 'object' ? doc : null;
+  } catch { return null; }
+}
+
+/** True when `<ws>/<name>` is a regular file whose bytes this user's key vouched for. Never throws. */
+export function verifyOrigin(ws, name, { home = homedir() } = {}) {
+  try {
+    const key = originKey({ home });
+    if (!key) return false;
+    const rec = readOrigin(ws)?.files;
+    const entry = rec && Object.hasOwn(rec, name) ? rec[name] : null;
+    if (!entry || typeof entry.mac !== 'string') return false;
+    const p = join(ws, name);
+    const st = lstatOrNull(p);
+    if (!st || !st.isFile()) return false;
+    if (sameHex(entry.stat, statMacOf(key, name, st, entry.mac))) return true;
+    return sameHex(entry.mac, macOf(key, name, readFileSync(p)));
+  } catch { return false; }
+}
+
+/** verifyOrigin for a full path (graph.json, a snapshot, a cache file). */
+export function workspaceIsLocal(filePath, opts) {
+  if (!filePath) return false;
+  const abs = resolve(filePath);
+  return verifyOrigin(dirname(abs), basename(abs), opts);
+}
+
+/**
+ * Record (vouch = true) or withdraw (false) this machine's vouch for `<ws>/<name>` in .origin.
+ * Best-effort: provenance must never fail a map, so every error is swallowed (the file then reads
+ * as foreign, and the next map tries again). Returns true when the vouch was recorded.
+ */
+export function recordOrigin(ws, name, vouch, { home = homedir(), bytes = null } = {}) {
+  try {
+    const doc = readOrigin(ws) || { version: 1, files: {} };
+    const files = Object.assign(Object.create(null), doc.files);
+    delete files[name];
+    let ok = false;
+    if (vouch) {
+      const key = originKey({ home, create: true });
+      const p = join(ws, name);
+      const st = key && lstatOrNull(p);
+      if (st && st.isFile()) {
+        const mac = macOf(key, name, bytes ?? readFileSync(p)); // the bytes just written, when the caller has them
+        files[name] = { mac, stat: statMacOf(key, name, lstatSync(p), mac) };
+        ok = true;
+      }
+    } else if (!Object.hasOwn(doc.files, name)) return false; // nothing to withdraw
+    safeWrite(ws, ORIGIN_NAME, JSON.stringify({ version: 1, files }) + '\n', { origin: null });
+    return ok;
+  } catch { return false; }
+}
+
+/** The explicit adoption step: vouch for the file as it is now (tests, and a user's own import). */
+export function stampOrigin(ws, name, opts) {
+  return recordOrigin(resolve(ws), name, true, opts);
+}
+
+// ---- agent text (SEC-02, SEC-03) -----------------------------------------------------------------
+
+/** The default cap, in characters, for one repo-derived value in agent context. */
+export const AGENT_TEXT_MAX = 120;
+// C0 and C1 controls, DEL, line and paragraph separators, bidi embeddings/overrides/isolates and
+// marks, zero-width and invisible format characters, and the BOM: anything that can start a new
+// line, reorder what the reader sees, or hide text.
+const UNSAFE_CHAR = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu;
+// A name or path made only of these needs no quotes: it cannot hide a boundary.
+const PLAIN_NAME = /^[\p{L}\p{N}_.\/@:+\-#$~,=()<>[\]{}!*&%^|']+$/u;
+const escapeChar = (c) => (c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t' : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
+
+/**
+ * Render one repo-derived value (a file name, symbol label, domain summary, map target...) for
+ * agent context: the result is always ONE line of at most `max` characters (plus quotes).
+ * Control and invisible characters are replaced by visible escapes (\n, \u202e). quote: 'auto'
+ * (the default, for names and paths) wraps the value in double quotes, escaping " and \, unless
+ * it is a plain name; true always quotes; false never quotes (free text inside codeweb's own
+ * sentence). Over the cap, the value is cut at a character boundary and ends in "…".
+ * null and undefined render as ''.
+ */
+export function agentText(value, { max = AGENT_TEXT_MAX, quote = 'auto' } = {}) {
+  if (value == null) return '';
+  const raw = String(value);
+  const q = quote === true || (quote === 'auto' && !PLAIN_NAME.test(raw));
+  let s = q ? raw.replace(/["\\]/g, (c) => `\\${c}`) : raw;
+  s = s.replace(UNSAFE_CHAR, escapeChar);
+  const chars = [...s];
+  if (chars.length > max) {
+    s = chars.slice(0, Math.max(0, max - 1)).join('').replace(/\\(u[0-9a-f]{0,3})?$/, '') + '…';
+  }
+  return q ? `"${s}"` : s;
 }

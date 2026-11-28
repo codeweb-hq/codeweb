@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 import { preview } from '../hooks/session-brief.mjs';
 
 const FIXTURE = {
@@ -25,7 +25,7 @@ function buildMapped() {
   const r = runNode(script('extract-symbols.mjs'), [dir, '--no-ctags', '--out', join(ws, 'fragment.json')]);
   assert.equal(r.status, 0, r.stderr);
   const frag = readJSON(join(ws, 'fragment.json'));
-  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(join(ws, 'graph.json'));
   return { dir, graph: join(ws, 'graph.json') };
 }
 

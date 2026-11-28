@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { runExtract } from '../scripts/extract-symbols.mjs';
 import { normalizeGraph, buildIndex, impactOf, impactCountOf, allBlastCounts } from '../scripts/lib/graph-ops.mjs';
 import { runQuery } from '../scripts/lib/query-core.mjs';
-import { tmpDir, cleanup, writeTree, runNode, script, hasEdge } from './helpers.mjs';
+import { tmpDir, cleanup, writeTree, runNode, script, hasEdge, stampGraph } from './helpers.mjs';
 import { startServer, initServer } from './mcp-harness.mjs';
 import { captureSnapshot } from '../scripts/lib/evidence-snapshot.mjs';
 import { createReceipt, reconcileReceipt, validateRecord } from '../scripts/lib/evidence-core.mjs';
@@ -66,7 +66,7 @@ test('ac_36 impact: references participate transitively and all counting paths a
 test('ac_36 cleanup: JSX component orphans require review and mapped live components are absent', async () => {
   const { dir, graph } = await mapped(REACT);
   try {
-    const gp = join(dir, 'graph.json'); writeFileSync(gp, JSON.stringify(graph));
+    const gp = join(dir, 'graph.json'); writeFileSync(gp, JSON.stringify(graph)); stampGraph(gp);
     const r = runNode(script('deadcode.mjs'), [gp, '--json']); assert.equal(r.status, 0, r.stderr);
     const p = JSON.parse(r.stdout);
     for (const id of ['shell.tsx:AppShell', 'routes.tsx:LocalCard', 'routes.tsx:handleClick']) assert.ok(![...p.safe, ...p.review].some(n => n.id === id), id);
@@ -83,7 +83,7 @@ test('ac_36 cleanup: incomplete and dynamic graphs cannot supply deletion propos
       const graph = normalizeGraph((await runExtract({ path: dir, ctags: false })).fragment);
       if (condition === 'incomplete') graph.meta.analysis = { status: 'incomplete', diagnosticCount: 1, diagnostics: [{ code: 'unresolved-jsx-component', file: 'unused.js', line: 1 }] };
       else graph.meta.dynamic = { files: 1, sample: ['router.js'] };
-      const gp = join(dir, 'graph.json'); writeFileSync(gp, JSON.stringify(graph));
+      const gp = join(dir, 'graph.json'); writeFileSync(gp, JSON.stringify(graph)); stampGraph(gp);
       const p = JSON.parse(runNode(script('deadcode.mjs'), [gp, '--json']).stdout);
       assert.equal(p.safe.length, 0, condition); assert.ok(p.review.some(n => n.id === 'unused.js:unused'));
     } finally { cleanup(dir); }
@@ -153,7 +153,7 @@ test('ac_36 imports: namespace re-exports resolve and external packages stay out
 test('ac_36 MCP: actual server returns the same JSX/reference impact and cleanup classifications', async () => {
   const f = await mapped(REACT); let server;
   try {
-    const gp = join(f.dir, 'graph.json'); writeFileSync(gp, JSON.stringify(f.graph));
+    const gp = join(f.dir, 'graph.json'); writeFileSync(gp, JSON.stringify(f.graph)); stampGraph(gp);
     server = startServer({ cwd: f.dir, env: { CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1' } });
     await initServer(server);
     const call = async (id, name, args) => {
@@ -170,7 +170,7 @@ test('ac_36 MCP: actual server returns the same JSX/reference impact and cleanup
     assert.ok(!dead.safe.some(n => n.id === 'routes.tsx:UnwiredComponent'));
     assert.ok(dead.review.some(n => n.id === 'routes.tsx:UnwiredComponent'));
     f.graph.meta.analysis = { status: 'incomplete', diagnosticCount: 1, diagnostics: [{ code: 'unresolved-jsx-component', file: 'routes.tsx', line: 9 }] };
-    writeFileSync(gp, JSON.stringify(f.graph));
+    writeFileSync(gp, JSON.stringify(f.graph)); stampGraph(gp);
     const incomplete = await call(5, 'codeweb_deadcode', {}); assert.equal(incomplete.safe.length, 0);
   } finally { if (server) { server.close(); await server.exited; } cleanup(f.dir); }
 });
@@ -207,7 +207,7 @@ test('ac_36 bindings: import declarations are not callback references; registere
 test('ac_36 CLI: zero direct callers expose reference use and impact names mapped consumers', async () => {
   const f = await mapped(REACT);
   try {
-    const gp = join(f.dir, 'graph.json'); writeFileSync(gp, JSON.stringify(f.graph));
+    const gp = join(f.dir, 'graph.json'); writeFileSync(gp, JSON.stringify(f.graph)); stampGraph(gp);
     const callers = runNode(script('query.mjs'), [gp, '--callers', 'routes.tsx:handleClick']);
     assert.equal(callers.status, 0); assert.match(callers.stdout, /callers.*: 0/); assert.match(callers.stdout, /1 mapped reference user/);
     const impact = runNode(script('query.mjs'), [gp, '--impact', 'routes.tsx:handleClick']);

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync, readFileSync, mkdirSync, existsSync } from 'node:fs';
-import { tmpDir, cleanup, script } from './helpers.mjs';
+import { tmpDir, cleanup, script, stampGraph } from './helpers.mjs';
 
 let ROOT, PROJ, WSDIR, GP, ORIGINAL;
 before(() => {
@@ -24,7 +24,7 @@ before(() => {
     nodes: [{ id: 'a.js:one', label: 'one', file: 'a.js', domain: 'app', exports: true }],
     edges: [], domains: [], overlaps: [],
   });
-  writeFileSync(GP, ORIGINAL);
+  writeFileSync(GP, ORIGINAL); stampGraph(GP);
 });
 after(() => { if (ROOT) cleanup(ROOT); });
 
@@ -67,7 +67,7 @@ test('ac_9: refresh {snapshot:true} then diff {} completes the loop in one MCP s
 });
 
 test('ac_9: the refresh CLI serves the same flag (--snapshot)', () => {
-  writeFileSync(GP, ORIGINAL); // reset after the MCP leg rewrote it
+  writeFileSync(GP, ORIGINAL); stampGraph(GP); // reset after the MCP leg rewrote it
   const r = spawnSync(process.execPath, [script('refresh.mjs'), GP, '--snapshot', '--json'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const p = JSON.parse(r.stdout);

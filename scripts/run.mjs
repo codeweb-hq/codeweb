@@ -22,7 +22,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { SCAN_CACHE_NAME, parseArgs, rejectExtra, parsePort, PORT_RANGE_HINT } from './lib/cli.mjs';
-import { ensureWorkspace, safeWrite } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
+import { ensureWorkspace, safeWrite, workspaceIsLocal } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
 import { recordMap } from './lib/stats.mjs';                   // RETENTION §4: firstMapAt/lastMapAt/mapCount
@@ -265,7 +265,8 @@ const outputsIntact = () => {
   }
   return true;
 };
-const reusable = !opts.full && prevMemo?.key === memoKey && outputsIntact();
+// SEC-02: reuse only a graph this machine vouched for; a committed or copied workspace is rebuilt.
+const reusable = !opts.full && prevMemo?.key === memoKey && outputsIntact() && workspaceIsLocal(join(ws, 'graph.json'));
 
 if (reusable) {
   console.error('\n[run] stages reused (fragment unchanged) — skipping downstream recompute; --full forces');

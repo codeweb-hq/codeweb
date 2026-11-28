@@ -24,7 +24,7 @@ import { hookFileInScope, readHookGraph, hookIssue, formatHookIssue } from '../s
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXTRACT = join(HERE, '..', 'scripts', 'extract-symbols.mjs');
 import { SRC_RE, SCAN_CACHE_NAME, findTarget } from '../scripts/lib/cli.mjs'; // Spec E: one truth (was a stale local copy missing five languages)
-import { safeWritePath } from '../scripts/lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
+import { safeWritePath, workspaceIsLocal, agentText } from '../scripts/lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink; SEC-02/SEC-03: local maps only, repo strings escaped
 
 
 // Incremental: THE per-file scan cache (finding 17: one shared name — the hook used its own
@@ -65,6 +65,9 @@ export async function check(raw) {
   if (!fp || !SRC_RE.test(fp)) return null;
   const t = findTarget(fp);
   if (!t) return null;
+  // SEC-02: a foreign .codeweb/ is not a baseline: no extraction, no message, no writes into it.
+  // The session brief and the pre-edit card already told the agent to rebuild.
+  if (!workspaceIsLocal(t.baseline)) return null;
   if (!hookFileInScope(fp, t)) return null;
   const side = loadHookBaseline(t.baseline);
   let baseline;
@@ -133,9 +136,10 @@ export function dedupeFlags(baselinePath, out) {
 
 function format(out) {
   if (out.status === 'unavailable') return formatHookIssue(out);
-  const lines = [`[codeweb] ⚠ structural regression after edit (target: ${out.root}):`];
-  for (const c of out.newCycles) lines.push(`  new dependency cycle: ${c.join(' <-> ')}`);
-  for (const id of out.lostCallers) lines.push(`  ${id} lost all callers (now uncalled)`);
+  // SEC-03: the root, the cycle's file names and the symbol ids are repository data.
+  const lines = [`[codeweb] ⚠ structural regression after edit (target: ${agentText(out.root, { max: 400 })}):`];
+  for (const c of out.newCycles) lines.push(`  new dependency cycle: ${c.map((f) => agentText(f)).join(' <-> ')}`);
+  for (const id of out.lostCallers) lines.push(`  ${agentText(id, { max: 240 })} lost all callers (now uncalled)`);
   lines.push('  (call-caller preflight — stricter than the CI gate, which exempts exported symbols)');
   lines.push('  -> full verdict: codeweb_diff (agents) or codeweb diff; /codeweb re-maps.');
   return lines.join('\n');
@@ -151,7 +155,8 @@ if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))
     try { out = await check(raw); } catch { /* fail-open */ }
     try {
       const fp = JSON.parse(raw)?.tool_input?.file_path || JSON.parse(raw)?.tool_input?.filePath;
-      const t = fp && SRC_RE.test(fp) && findTarget(fp);
+      const t0 = fp && SRC_RE.test(fp) && findTarget(fp);
+      const t = t0 && workspaceIsLocal(t0.baseline) ? t0 : null; // SEC-02: no receipts in a foreign workspace
       // R4: dedupe BEFORE the ledger so regressionsFlagged counts fresh flags, not repeats.
       if (out && t && out.status !== 'unavailable') { try { out = dedupeFlags(t.baseline, out); } catch { /* keep the warning */ } }
       if (t) {

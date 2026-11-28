@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, MCP_ALLOW_TMP } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 const GRAPH = {
   meta: { target: 'dependents-fixture' },
@@ -30,7 +30,7 @@ const GRAPH = {
 };
 
 let WS, GP;
-before(() => { WS = tmpDir('codeweb-dep-'); GP = join(WS, 'graph.json'); writeFileSync(GP, JSON.stringify(GRAPH)); });
+before(() => { WS = tmpDir('codeweb-dep-'); GP = join(WS, 'graph.json'); writeFileSync(GP, JSON.stringify(GRAPH)); stampGraph(GP); });
 after(() => { if (WS) cleanup(WS); });
 
 const INIT = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } };

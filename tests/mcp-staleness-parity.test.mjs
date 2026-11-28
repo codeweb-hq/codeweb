@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpDir, cleanup, script, MCP_ALLOW_TMP } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 let ROOT, PROJ, GP;
 before(() => {
@@ -27,7 +27,7 @@ before(() => {
     ],
     edges: [{ from: 'a.js:one', to: 'a.js:two', kind: 'call' }],
     domains: [], overlaps: [],
-  }));
+  })); stampGraph(GP);
 });
 after(() => { if (ROOT) cleanup(ROOT); });
 
