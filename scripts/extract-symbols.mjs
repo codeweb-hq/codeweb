@@ -22,7 +22,7 @@ import { SRC_EXTS } from './lib/languages.mjs'; // the extensions discovery look
 import { sha1 } from './lib/hash.mjs'; // one truth — codeweb's own gate flagged the duplicate on this branch
 // ENG-26: runExtract is the orchestrator; each stage is its own module (lib/extract-*.mjs), and
 // every per-language decision reads the one table in lib/languages.mjs.
-import { ExtractError, loadRoleFor, listFiles, createPkgOf } from './lib/extract-discover.mjs'; // stage 1: discover
+import { ExtractError, loadRoleFor, listFiles, createPkgOf, createCrateOf } from './lib/extract-discover.mjs'; // stage 1: discover
 import { createCtags, createAstTier, ctagsAvailable } from './lib/extract-engines.mjs'; // optional ctags + tree-sitter accelerators
 import { openScanCache } from './lib/extract-cache.mjs'; // scan cache load (signatures, stamp tier)
 import { createMaskCache, scanFiles } from './lib/extract-scan.mjs'; // stage 2: per-file symbol discovery
@@ -148,6 +148,7 @@ export async function runExtract(opts = {}) {
     opts, input, fs, root, rel, roleFor, files, jsonFiles, useCtags, ast, ...cache,
     scannerVersion: SCANNER_VERSION, codewebVersion: CODEWEB_VERSION,
     pkgOf: createPkgOf(root, fs),
+    crateOf: createCrateOf(root, fs), // T3.1: a Rust package's own crate name is `crate` to its tests/examples
     maskedOnce: createMaskCache(), // finding 8: one mask per file per language
     ctagsSymbols: createCtags(files, () => cache.oldCache == null),
     cacheDirty: !cache.oldCache,

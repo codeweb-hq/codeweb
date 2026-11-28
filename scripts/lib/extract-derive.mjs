@@ -10,7 +10,7 @@ import { sha1 } from './hash.mjs';
 import { langOfPath } from './languages.mjs';
 
 export function deriveEdges(run) {
-  const { opts, input, files, jsonFiles, rel, nodes, nodeIdSet, fileSyms, byName, pkgOf, roleFor, resolver, closureLocalIds, kindById,
+  const { opts, input, files, jsonFiles, rel, nodes, nodeIdSet, fileSyms, byName, pkgOf, crateOf, roleFor, resolver, closureLocalIds, kindById,
     newCache, oldCache, rulesSig, symbolSig, bindSig, pkgSig, rexSig, rexStable, deltaDirty, bindReplayed, textOf, maskedOnce,
     aliasByFile, nsAliasByFile, classAliasByFile, externalByFile, namespaceOnlyByFile, evidenceByFile, importEdges, reExportEdges,
     sources, dispatchByFile, typedIntentsByFile } = run;
@@ -25,7 +25,7 @@ export function deriveEdges(run) {
   // method), closureLocalIds (WS-D-review magnet fix), legacyFallback (the env read stays here);
   // KEYWORDS/parseSignature/isTestFile/buildInnermostIndex are the lib's own pure-module imports.
   // The edge loop below (cache replay/record) + #17 delta/dirty-label computation stay orchestration.
-  const { deriveFileEdges } = createEdgeDeriver({ byName, pkgOf, roleFor, resolveFileMember: resolver.resolveFileMember, closureLocalIds, legacyFallback: LEGACY_FALLBACK, kindById });
+  const { deriveFileEdges } = createEdgeDeriver({ byName, pkgOf, crateOf, roleFor, resolveFileMember: resolver.resolveFileMember, closureLocalIds, legacyFallback: LEGACY_FALLBACK, kindById });
 
   const edges = [];
   let ambiguousDropped = 0, shortNameDropped = 0, unresolvedDropped = 0, edgedCount = 0;

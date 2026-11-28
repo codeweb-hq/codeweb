@@ -79,7 +79,9 @@ function rustUses(code) {
     if (!names.has(name)) names.set(name, new Set());
     names.get(name).add(prev);
   };
-  for (const m of code.matchAll(/\buse\s+([^;]+);/g)) expand(m[1].replace(/\s+as\s+/g, ' as ').replace(/\s+(?!as\b)/g, '').replace(/as(?=[A-Za-z_])/g, 'as '), []);
+  // Drop whitespace but keep ` as ` renames: mark them first, so a name that merely contains "as"
+  // (fast_path, CaseMode) is never split.
+  for (const m of code.matchAll(/\buse\s+([^;]+);/g)) expand(m[1].replace(/\s+as\s+/g, '\u0000').replace(/\s+/g, '').replace(/\u0000/g, ' as '), []);
   return { names, globs };
 }
 // Java/Kotlin imports: `import a.b.Name;`, `import a.b.*;`, `import static a.b.C.m;`,
@@ -105,7 +107,7 @@ function jvmImports(code) {
  * per file (orchestrator) and callable in-process (tests + the in-process hook).
  */
 export function createEdgeDeriver(ctx) {
-  const { byName, pkgOf, roleFor, resolveFileMember, closureLocalIds, legacyFallback, kindById } = ctx;
+  const { byName, pkgOf, crateOf, roleFor, resolveFileMember, closureLocalIds, legacyFallback, kindById } = ctx;
 
   function deriveFileEdges(r, lines, ranges, aliasMap, nsAliasMap, classAliasMap, externalBindings, namespaceOnly, evidence) {
     const usages = scanStaticUsages(lines.join('\n'), r);
@@ -134,7 +136,10 @@ export function createEdgeDeriver(ctx) {
     const jvm = lang?.bareScope === 'namespace' ? jvmImports(lines.join('\n')) : null;
     // Go dot-imports (`import . "mod/internal/util"`) put another package's names in scope.
     const goDotImports = lang?.id === 'go' ? [...lines.join('\n').matchAll(/^[ \t]*(?:import[ \t]+)?\.[ \t]+"([^"]+)"/gm)].map((m) => m[1]) : null;
-    const rustSegOk = (seg, d) => RUST_RELATIVE.has(seg) || ownerOf(d) === seg || pathSegments(idFile(d)).has(seg);
+    // A package's tests and examples name their own crate (`use grep_matcher::Matcher`): that root
+    // means `crate`, as Cargo's [lib]/[package] name says.
+    const ownCrate = isRust ? crateOf?.(pkgOf(r)) ?? null : null;
+    const rustSegOk = (seg, d) => RUST_RELATIVE.has(seg) || seg === ownCrate || ownerOf(d) === seg || pathSegments(idFile(d)).has(seg);
     // Is another file's definition `d` visible to this bare (or `qualifier::`-qualified) name?
     const visibleHere = (name, d, qualifier, callerOwner) => {
       const f = idFile(d);

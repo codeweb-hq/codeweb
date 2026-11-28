@@ -190,3 +190,52 @@ test('Python: a dotted base class names its module — flask.views.View is views
   assert.ok(hasEdge(frag.edges, 'tests/test_views.py:Sub', 'src/flask/app.py:Flask', 'inherit'), 'flask.Flask names the flask package');
   assert.ok(!frag.edges.some((e) => e.from === 'tests/test_np.py:Arr'), 'np.View names an external module');
 });
+
+// Verifier round 1. Each test below fails if the one rule it names is removed.
+
+test('Rust: a `use` group keeps names that contain "as" whole (fast_path, CaseMode)', async () => {
+  const frag = await extract({
+    'Cargo.toml': '[package]\nname = "r"\n',
+    'src/a.rs': 'pub fn fast_path() -> i32 { 1 }\n\npub fn slow_path() -> i32 { 2 }\n\npub fn base_dir() -> i32 { 3 }\n',
+    'src/b.rs': 'use crate::a::{fast_path, slow_path};\nuse crate::a::base_dir as root;\n\npub fn run() -> i32 { fast_path() + slow_path() + root() }\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'src/b.rs:run', 'src/a.rs:fast_path', 'call'), 'fast_path is not "f as t_path"');
+  assert.ok(hasEdge(frag.edges, 'src/b.rs:run', 'src/a.rs:slow_path', 'call'));
+  assert.ok(!Object.keys(frag.meta.analysis.files || {}).includes('src/b.rs'), 'no false unresolved-identifier in b.rs');
+});
+
+test('Rust: a crate\'s own name is `crate` for its tests and examples ([package] or [lib] name, - as _)', async () => {
+  const frag = await extract({
+    'Cargo.toml': '[workspace]\nmembers = ["crates/*"]\n',
+    'crates/matcher/Cargo.toml': '[package]\nname = "grep-matcher"\nversion = "0.1.0"\n',
+    'crates/matcher/src/lib.rs': 'pub fn find_at(x: i32) -> i32 { x }\n',
+    'crates/matcher/tests/t.rs': 'use grep_matcher::find_at;\n\n#[test]\nfn finds() { find_at(1); }\n',
+    'crates/printer/Cargo.toml': '[package]\nname = "grep-printer"\n\n[lib]\nname = "gprint"\n',
+    'crates/printer/src/lib.rs': 'pub fn emit_line(x: i32) -> i32 { x }\n',
+    'crates/printer/examples/demo.rs': 'use gprint::emit_line;\n\nfn main() { emit_line(1); }\n',
+    'crates/printer/examples/other.rs': 'use grep_printer::emit_line;\n\nfn other_main() { emit_line(2); }\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'crates/matcher/tests/t.rs:finds', 'crates/matcher/src/lib.rs:find_at'), 'use grep_matcher:: names its own crate');
+  assert.ok(hasEdge(frag.edges, 'crates/printer/examples/demo.rs:main', 'crates/printer/src/lib.rs:emit_line'), '[lib] name wins');
+  assert.ok(!hasEdge(frag.edges, 'crates/printer/examples/other.rs:other_main', 'crates/printer/src/lib.rs:emit_line'), 'the package name is not the lib name');
+});
+
+test('Rust: renaming the crate in Cargo.toml invalidates cached edges', async () => {
+  const dir = tmpDir('codeweb-crate-cache-');
+  try {
+    writeTree(dir, {
+      'Cargo.toml': '[package]\nname = "alpha"\n',
+      'src/lib.rs': 'pub fn find_at(x: i32) -> i32 { x }\n',
+      'tests/t.rs': 'use alpha::find_at;\n\n#[test]\nfn finds() { find_at(1); }\n',
+      'tools/x.js': 'export function x() { return 1; }\n', // a JS file gives the run a re-export signature, which edge replay needs
+    });
+    const cache = `${dir}/.scan-cache.json`;
+    await runExtract({ path: dir, target: 'c', ctags: false, cache }); // cold
+    const warm = await runExtract({ path: dir, target: 'c', ctags: false, cache }); // records the reusable edge cache
+    assert.ok(hasEdge(warm.fragment.edges, 'tests/t.rs:finds', 'src/lib.rs:find_at'));
+    assert.match((await runExtract({ path: dir, target: 'c', ctags: false, cache })).banner, /edged 0\/3/, 'fixture: an unchanged run replays edges');
+    writeTree(dir, { 'Cargo.toml': '[package]\nname = "beta"\n' });
+    const second = (await runExtract({ path: dir, target: 'c', ctags: false, cache })).fragment;
+    assert.ok(!hasEdge(second.edges, 'tests/t.rs:finds', 'src/lib.rs:find_at'), 'use alpha:: no longer names this crate');
+  } finally { cleanup(dir); }
+});

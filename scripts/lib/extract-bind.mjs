@@ -184,7 +184,7 @@ const symbolKey = (n, locals, defaults) => n.id + (locals.has(n.id) ? '\u0001' :
  * bindSig, rexStable, bindReuse, and the #17 name-delta dirty-label set (null = not eligible).
  */
 export function computeSignatures(run) {
-  const { opts, files, rel, nodes, fileSyms, pkgOf, newCache, oldCache, stampTier, rulesSig, fileSig, defaultExportByFile, rexSig, byName } = run;
+  const { opts, files, rel, nodes, fileSyms, pkgOf, crateOf, newCache, oldCache, stampTier, rulesSig, fileSig, defaultExportByFile, rexSig, byName } = run;
   // F9: global symbol signature — a hash of the discovered symbol-node id set (module nodes are derived,
   // so excluded). A file's edges depend ONLY on its own text + global symbol resolution (byName/alias),
   // so when the symbol set is unchanged AND a file's content is unchanged, that file's edges are
@@ -193,7 +193,9 @@ export function computeSignatures(run) {
   // Package boundaries participate in the signature: adding/removing a manifest changes bare-name
   // resolution, so cached per-file edges must invalidate then too. (Moved above the binding loop for
   // finding 10 — cached bindings gate on it.)
-  const pkgBoundaries = [...new Set(files.map((f) => pkgOf(rel(f))))].sort();
+  // T3.1: a Rust package's crate name is part of its boundary — renaming the crate changes which
+  // `use <crate>::…` lines are evidence, so it must invalidate cached edges like a manifest move.
+  const pkgBoundaries = [...new Set(files.map((f) => pkgOf(rel(f))))].sort().map((p) => (crateOf?.(p) ? p + '\x01' + crateOf(p) : p));
   const closureLocalIds = new Set();
   for (const [fAbs2, rec2] of fileSyms) collectClosureLocals(rel(fAbs2), rec2.ranges, closureLocalIds);
   const nodeEligibility = new Map(nodes.map(n => [n.id, symbolKey(n, closureLocalIds, defaultExportByFile)]));

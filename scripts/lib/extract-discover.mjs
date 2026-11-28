@@ -104,3 +104,32 @@ export function createPkgOf(root, { existsSync, readdirSync }) {
     return found;
   };
 }
+
+/**
+ * T3.1: the name a Rust package's own tests, examples and benches `use` it by — Cargo.toml's
+ * `[lib] name`, else its `[package] name`, with `-` as `_` (Cargo's rule). null when the package
+ * directory has no Cargo.toml or it names neither (a `[workspace]`-only root).
+ */
+export function cargoCrateName(toml) {
+  let section = null;
+  const names = {};
+  for (const line of toml.split(/\r?\n/)) {
+    const header = line.match(/^\s*\[([^\]]+)\]/);
+    if (header) { section = header[1].trim(); continue; }
+    const m = line.match(/^\s*name\s*=\s*["']([^"']+)["']/);
+    if (m && (section === 'lib' || section === 'package') && !names[section]) names[section] = m[1];
+  }
+  const name = names.lib || names.package;
+  return name ? name.replace(/-/g, '_') : null;
+}
+export function createCrateOf(root, { readFileSync }) {
+  const memo = new Map(); // package dir -> crate name | null
+  return function crateOf(pkgDir) {
+    if (!memo.has(pkgDir)) {
+      let name = null;
+      try { name = cargoCrateName(readFileSync(join(root, pkgDir, 'Cargo.toml'), 'utf8')); } catch { /* no Cargo.toml here */ }
+      memo.set(pkgDir, name);
+    }
+    return memo.get(pkgDir);
+  };
+}
