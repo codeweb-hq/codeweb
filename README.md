@@ -314,7 +314,7 @@ check before writing, gate an edit, and plan cleanup.
 The September 14 packaged assessment
 exercised the baseline loop with Codex CLI 0.154.0; it did not certify every tool in every
 client. Claude runtime compatibility and other clients were not tested in that assessment.
-See [the recorded scope](reports/paperclip-pilot/readiness-01/PACKAGED-ACCEPTANCE.md).
+Its record was never committed to this repository.
 
 **The plugin registers the server automatically.** To register the standalone server, run:
 

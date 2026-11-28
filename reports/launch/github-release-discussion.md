@@ -1,5 +1,9 @@
 # GitHub Discussion draft — v0.14.0 announcement
 
+<!-- Note 2026-11-28 (ADR-0003 in DECISIONS.md): this is the text as posted, kept unchanged as a
+record. Its "There is a hosted tier" sentence predates CHARTER ruling R5: Teams is planned, not
+available. Its oracle-comparison figure is withdrawn from public copy by ruling R4. -->
+
 **Posted 2026-09-02: https://github.com/GhostlyGawd/codeweb/discussions/89**
 
 The repo's own Announcements category, so no third-party account is involved — this is the one

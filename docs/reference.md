@@ -271,7 +271,7 @@ production `--callers` answers exclude tests.
 
 `scripts/mcp-server.mjs` exposes **28** tools over MCP. The September 14 packaged assessment exercised the
 baseline loop with Codex CLI 0.154.0; it did not test Claude runtime compatibility or
-certify all tools across clients. See [assessment scope](../reports/paperclip-pilot/readiness-01/PACKAGED-ACCEPTANCE.md). In the order
+certify all tools across clients. Its record was never committed to this repository. In the order
 your agents meet them:
 
 - **Orient** — `codeweb_map` builds the graph; `codeweb_brief` is the day-one repo page (call it

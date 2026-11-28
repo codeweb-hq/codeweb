@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec H: Type-3 (near-miss) clone detection via AST subtree hashing
 
 ## Problem

@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # WS-C spec — resolution truth (#11, #10, #16)
 
 Build order: **#11 → #10 → #16**. #11 is isolated (import-resolve + one mirrored list); #10 rewrites ref/fallback

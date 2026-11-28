@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec J: reach — report→editor links, npm publishability, VS Code packaging
 
 ## Problem

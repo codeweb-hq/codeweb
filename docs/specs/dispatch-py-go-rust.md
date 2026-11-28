@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec F: Python/Go/Rust dispatch tiers (tree-sitter)
 
 ## Problem

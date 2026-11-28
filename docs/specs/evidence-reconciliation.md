@@ -1,6 +1,10 @@
+---
+status: shipped@v0.16.0
+---
+
 # Evidence reconciliation — implementation specification
 
-Status: **implemented locally; unreleased**. Version 1, 2026-09-15 UTC.
+Status: **shipped in 0.16.0** (`CHANGELOG.md` [0.16.0]; corrected 2026-11-28, ADR-0003). Version 1, 2026-09-15 UTC.
 Integration base: `2fb533f38ec9d69ecf4ab4a82d1dbe17983983aa` (`main`, 2026-09-22). Original specification was drafted against `e3a09756a13634a858e04d0a0e4957833048a694`.
 Authority: [CHARTER](../../CHARTER.md), [controlling product SPEC](../../SPEC.md).
 Integration verification: [evidence reconciliation integration](../../reports/evidence-reconciliation-integration/README.md).

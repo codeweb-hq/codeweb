@@ -1,4 +1,4 @@
-// D1 (reports/DEBT.md): THE tool-interface manifest — every MCP tool's INTERFACE declared once.
+// D1 (DEBT.md, see reports/archive/README.md): THE tool-interface manifest — every MCP tool's INTERFACE declared once.
 // Each tool used to state its interface once per surface (the script's parseArgs spec,
 // mcp-server's TOOLS table, the docs) and 5 of mcp-server's 7 recorded fix commits were exactly
 // that triplication drifting (CLI↔MCP parity). One spec per tool now: mcp-server.mjs composes

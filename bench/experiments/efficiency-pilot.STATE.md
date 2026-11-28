@@ -3,6 +3,10 @@
 Resume point for the "does codeweb measurably improve a coding agent?" workstream. Read this +
 the project memory `codeweb-north-star-agent-improvement` to continue cold.
 
+> Note (2026-11-28, ADR-0003 in `DECISIONS.md`): that project memory lives outside this
+> repository, and no other reader can open it. This file and the committed files in
+> `bench/experiments/` are the full record of this workstream.
+
 ## The goal (north star)
 codeweb must **measurably improve a coding agent — including frontier models — on BOTH efficiency
 (tokens/steps/latency) and effectiveness (edit quality)**. An accurate engine that adds zero agent

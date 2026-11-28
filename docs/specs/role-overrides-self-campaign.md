@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec E: role-override config + self-campaign execution
 
 ## Problem

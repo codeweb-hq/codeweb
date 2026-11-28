@@ -1,5 +1,11 @@
 # LAUNCH-KIT — the honest launch, prepared
 
+> **Correction (2026-11-28, ADR-0003):** this kit is no longer the launch plan. Ruling R1 puts
+> distribution and false claims, the trust boundary and a passing gate ahead of any launch, and
+> the Market kill criteria replace the distribution trigger it measures against (struck by
+> amendment A1). Ruling R4 withdraws the oracle-comparison receipt from public copy, so the
+> "comparisons, zero disagreements" line below must not be posted. Kept as a dated record.
+
 **Drafted 2026-08-17** (PLAN Phase 2.8, executing GRW-F1 / PROOF §4.4). Repo-side prep only:
 **posting, timing, and channel are the operator's** — nothing here goes out until you send it.
 Every number below traces to a committed receipt; the claim table lists the source beside each.
@@ -69,5 +75,5 @@ premise (C7); "two modes" external-review billing (C3); price or SLA language (C
 The distribution trigger (charter non-goal 5) needs >2k downloads/wk **or** >10 external gate
 repos. A good launch moves the weekly baseline and seeds the first external gate adopters; it
 does not need to hit the trigger in a week. A quiet launch is information too — the next lever
-is the measurement batch / edit-quality evidence (the Next pack in `reports/PLAN.md`), not
+is the measurement batch / edit-quality evidence (the Next pack in `PLAN.md`, listed in `reports/archive/README.md`), not
 louder copy.

@@ -5,6 +5,12 @@
 > the benchmarks cost no actual API money. The ratified sponsorship story is: support the
 > project; sponsors get featured README/site placement. Preserved below as a dated audit
 > record — do not treat its cost claims or the strategy built on them as fact.
+>
+> **Correction (2026-11-28, ADR-0003):** §2 and Next item 5 say to build Teams "only when the
+> distribution trigger fires". Amendment A1 (2026-08-17) struck that trigger and green-lit the
+> build; the Market kill criteria (2026-11-28) decide whether feature work continues at all.
+> Teams is described as planned on every surface (ruling R5). The free-forever boundary and the
+> price intent in the charter are the current rules, not this map's §2 table.
 
 **Date:** 2026-07-23 · **Scope:** read-only pass over every surface money could touch — package.json, LICENSE, site/ (footer, product, start), README.md, .github/ (workflows, actions, no FUNDING.yml), scripts/ (ci-gate, trend, stats, gate-md, annotate, context-pack, run), hooks/, editor/, docs/ROADMAP.md — plus the two sibling audits (COMPETITIVE.md, FUNNEL.md) for market pricing and funnel evidence. This file is the only write. No prior REVENUE.md existed.
 

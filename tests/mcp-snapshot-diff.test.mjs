@@ -1,7 +1,7 @@
 // AC-9 (ac_9): the MCP-only after-edit gate loop. codeweb_refresh {snapshot:true} preserves the
 // pre-refresh graph as graph.prev.json, and codeweb_diff defaults before:"prev" / after: the
 // discovered graph — so refresh → diff completes with no shell copy step (the gap that made the
-// prescribed loop Claude-hooks-only; reports/PLAN.md finding 2, reports/API.md F9).
+// prescribed loop Claude-hooks-only; PLAN.md finding 2 and API.md F9, see reports/archive/README.md).
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

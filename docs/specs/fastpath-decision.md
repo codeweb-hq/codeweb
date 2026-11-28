@@ -1,3 +1,7 @@
+---
+status: done@v0.10.0
+---
+
 # Spec P: resident-daemon go/no-go — a decision priced by the new numbers
 
 ## Problem

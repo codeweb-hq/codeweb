@@ -1,5 +1,11 @@
 # Competitive Gap Scan — codeweb
 
+> **Correction (2026-11-28, ADR-0003):** Bet 1 cites a frontier-agent A/B with "−44% tokens".
+> That figure did not reproduce under budget parity (`CHARTER.md` C6). The replicated result is
+> the v0.9.0 pilot's caller recall, which public copy may use only with the framing "v0.9.0 pilot,
+> 4 tasks" (ruling R4). The oracle A/B ratio this bet leans on is withdrawn from public copy until
+> re-measured (R4). The rest of this scan is a dated record of 2026-07-23.
+
 **Date:** 2026-07-23 · **Scope:** codeweb v0.9.0 (repo state: 27 MCP tools, 11 native languages, zero runtime deps, MIT, no accounts) placed against real rivals researched live on the web today. Every rival claim below cites a page actually fetched during this scan; where only search-result snippets were available (G2, CodeSee coverage) that is said explicitly. Repo claims cite files in this working tree. Read-only pass; this file is the only write.
 
 ---

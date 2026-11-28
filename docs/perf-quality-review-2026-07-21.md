@@ -1,7 +1,7 @@
 # codeweb — Performance & Quality Review
 
 > Historical review. Its implementation and follow-up work are reconciled in the
-> [audit inventory](../reports/AUDIT-STATUS.md). Current guides start at the
+> [archived audit inventory](../reports/archive/README.md). Current guides start at the
 > [documentation index](README.md).
 
 **Date:** 2026-07-21 · **Scope:** performance and internal quality across every executing surface — extract engine (regex + AST tiers), post-graph advisors (overlap/risk/optimize/campaign/deadcode), hooks, MCP server, report.html, tests, CI, release tooling.

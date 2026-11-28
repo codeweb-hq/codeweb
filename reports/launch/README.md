@@ -1,5 +1,12 @@
 # Launch drafts — v0.14.0
 
+> **Correction (2026-11-28, ADR-0003):** the Show HN post is not ready to send. `CHARTER.md`
+> ruling R1 puts distribution and false claims, the trust boundary and a passing gate ahead of any
+> launch, and the Market kill criteria set the deadline the launch serves. Ruling R4 withdraws the
+> oracle-comparison receipt both drafts quote, and ruling R5 requires Teams to be described as
+> planned. The "Nothing blocks the post" timing note below is superseded. The Discussion post is
+> a record of what was posted on 2026-09-02.
+
 The posts that go out for the v0.14.0 launch, and the receipt behind every number in them.
 
 Written 2026-09-02, against the released tag `v0.14.0` (`2e97e29`). The LAUNCH-KIT

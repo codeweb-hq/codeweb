@@ -12,7 +12,7 @@ unreleased may be absent from the published npm package.
 | Gate pull requests | [CI-gate setup and verdict contract](ci-gate.md). |
 | Contribute a change | [Prerequisites and required gate](../CONTRIBUTING.md) → [product contract](../SPEC.md) → [test guidance](../tests/README.md). |
 | Integrate with graph data | [Graph schema and operational examples](../skills/codebase-anatomy/references/graph-schema.md) → [extractor invariants](extractor-invariants.md). |
-| Understand prior audits | [Implementation inventory](../reports/AUDIT-STATUS.md) → [latest documentation audit](../reports/docs-structure-2026-09-14/README.md) → [its fixes and receipts](../reports/docs-structure-2026-09-14/FIXLOG.md). |
+| Understand prior audits | [Reports register](../reports/README.md) → [removed reports and how to read them](../reports/archive/README.md). |
 
 ## Which document governs a decision?
 
@@ -56,11 +56,14 @@ rebuilding it, especially when the report template or screenshots change.
 
 ## Reading the audit history
 
-The [reports index](../reports/README.md) routes to implementation evidence. Its historical
-[conductor index](../reports/INDEX.md) covers specific July runs, while the
-[implementation inventory](../reports/AUDIT-STATUS.md) reconciles later batches too.
+The [reports register](../reports/README.md) lists every record with its date, status and the
+ruling that admitted it. Superseded working documents, including the July conductor index, the
+September implementation inventory and the 2026-09-14 documentation audit, left the tree on
+2026-11-28. The [archive index](../reports/archive/README.md) gives the commit and command that
+prints each one.
 
 The July [product review](product-review-2026-07-18.md),
 [follow-up review](product-review-2026-07-20.md), and
 [performance review](perf-quality-review-2026-07-21.md) remain here as dated records.
-Their old counts and findings are historical; their current status lives in the inventory.
+Their old counts and findings are historical. The reports register covers `reports/` only; for
+what shipped since, use `CHANGELOG.md` and `docs/changelog-archive.md`.

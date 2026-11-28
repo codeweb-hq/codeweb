@@ -1,3 +1,7 @@
+---
+status: done@v0.10.0
+---
+
 # Spec L: report.html at scale — measure first, fix only if red
 
 ## Problem

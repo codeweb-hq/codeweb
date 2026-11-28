@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec B: pipeline stage memoization + monorepo scale test + shards decision
 
 ## Problem

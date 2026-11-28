@@ -1,5 +1,10 @@
 # Show HN draft — v0.14.0
 
+<!-- Correction 2026-11-28 (ADR-0003 in DECISIONS.md): not submission-ready. CHARTER ruling R1 puts
+distribution and false claims, the trust boundary and a passing gate ahead of any launch, and ruling
+R4 withdraws the oracle-comparison receipt this draft quotes. Revise against R4 and R5 and re-check
+every receipt before posting. The hosted-tier answer below was changed to say planned (R5). -->
+
 Submission-ready. Every number is bound in `receipts.md`. Operator submits (HN requires an
 account and expects a human submitter); steps in `README.md`.
 
@@ -107,8 +112,8 @@ it on the current engine is the next thing on my list.
 ```
 Everything that runs on one laptop against one repository is free forever, MIT - the map,
 the MCP tools, the hooks, the CI gate Action, every language. That is a ratified line in
-the repo's charter, not a phase. There is a hosted tier for teams that want the gate run
-for them across repositories, with a stated price intent of EUR 10 per active author per
+the repo's charter, not a phase. A hosted tier for teams that want the gate run for them
+across repositories is planned, not available yet, with a stated price intent of EUR 10 per active author per
 month, an active author being one who committed in the last 90 days. It is intent rather
 than a live offer, and a payment problem there degrades the hosted service without ever
 touching local tooling or your CI.

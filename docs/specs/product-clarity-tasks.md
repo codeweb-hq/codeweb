@@ -1,3 +1,7 @@
+---
+status: done@v0.15.0
+---
+
 # Product clarity task and verification record
 
 Date: 2026-09-05. Baseline: `16d3a9bebbf675ef8ccdad56cde73aa5df40fee7` (0.14.0).

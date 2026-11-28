@@ -1,6 +1,6 @@
 // AC-11 (ac_11): staleness honesty reaches the spawned advisors. The orient family annotated
 // stale answers; simulate/deadcode/risk/hotspots answered a week-old map with full confidence
-// (reports/PLAN.md finding 4). The server now attaches the call-time staleness verdict to every
+// (PLAN.md finding 4, see reports/archive/README.md). The server now attaches the call-time staleness verdict to every
 // spawned graph-consuming reply (refresh/stats/annotate excepted — they don't answer FROM the
 // structure), and the overlap-independent advisors joined the auto-refresh set.
 

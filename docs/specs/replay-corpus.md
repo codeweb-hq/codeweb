@@ -1,3 +1,7 @@
+---
+status: done@v0.8.0
+---
+
 # Spec: replay miner correctness + multi-repo corpus
 
 ## Problem

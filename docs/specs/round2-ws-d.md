@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-D — engine performance (findings #20, #21, #19, #17, #18a)
 
 Parent: `docs/specs/round2-plan.md` (Theme C). Build order: **#20 → #21 → #19 → #17 → #18a** — smallest/verified first;

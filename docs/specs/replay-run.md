@@ -1,3 +1,7 @@
+---
+status: done@v0.8.0
+---
+
 # Spec: replay A/B execution + analysis
 
 ## Question

@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-G — report & editor (#36, #38, #37, #35) · hardened
 
 Findings: IMPROVEMENTS.md Theme F. Build order **#36 → #38 → #37 → #35**: #36/#38 are isolated big

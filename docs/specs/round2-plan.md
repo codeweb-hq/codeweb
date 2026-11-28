@@ -1,3 +1,7 @@
+---
+status: done@v0.10.0
+---
+
 # Round-2 implementation plan — all 42 findings
 
 Source of truth for findings: `IMPROVEMENTS.md` (round 2, 2026-07-21). This plan partitions the 42 findings into eight workstreams, ordered by a dependency graph, and defines the per-task process. Per-workstream task specs live in `docs/specs/round2-ws-*.md`; verification evidence accumulates in `docs/specs/round2-evidence.md`.

@@ -1,3 +1,7 @@
+---
+status: done@v0.10.0
+---
+
 # Spec M: efficiency-pilot re-run on v0.9.0 — budgeted-surface treatment
 
 ## Problem

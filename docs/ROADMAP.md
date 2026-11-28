@@ -3,6 +3,11 @@
 **Refreshed 2026-09-05 against `CHARTER.md` and the user-authorized product clarity
 implementation. Earlier amendments remain recorded in the charter.**
 
+**Current order (2026-11-28, charter ruling R1).** Work runs as a remediation program:
+distribution and false claims, then the trust boundary, then a gate that passes on real
+repositories, then engine accuracy. The Next pick below ends on 2027-02-28 under the charter's
+Market kill criteria. Where this page disagrees, the charter governs.
+
 The four-phase "north-star science program" that previously lived here is retired as the
 governing plan (charter C1). Measurement continues as the receipts discipline behind public
 claims — not as the roadmap. The archived program, instruments, and results live in `bench/`

@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Spec N: LSH/MinHash banding restores full overlap coverage in near-linear time
 
 ## Problem

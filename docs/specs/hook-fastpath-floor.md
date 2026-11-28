@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Spec R: the post-edit hook's fast-path floor (baseline-fragment reuse, landed form)
 
 **Status: SHIPPED with the perf-quality round (findings 10, 17, 18). Date: 2026-07-21.

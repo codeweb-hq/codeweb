@@ -7,19 +7,22 @@ A target is **done** when it has a live listing, an open PR, or a confirmed subm
 A target is **operator-owed** when the submission route is behind a login or a human-only form —
 those carry prepared content below, so the remaining work is paste-and-send, not authoring.
 
-Last swept: 2026-09-02 (end-of-mission sweep — every row re-checked live).
+Last swept: 2026-09-02 (end-of-mission sweep — every row re-checked live). The official MCP
+registry and punkpeye/awesome-mcp-servers rows were re-checked 2026-11-28; the other rows are
+as of 2026-09-02 and need a fresh check before anyone acts on them.
 
 **Four items are owed to the operator and total roughly 12 minutes of pasting.** They are §1
 (glama claim, ~3 min), §2 (awesome-claude-code issue form, ~4 min), §4 (Anthropic community
 plugin directory, ~5 min), plus watching the mcp.directory review land. Nothing else is blocked
-on them.
+on them. Since 2026-10-08 a fifth is owed: the awesome-mcp-servers PR closed without merging and
+needs a new submission.
 
 | Target | Status | Evidence / what is owed |
 |---|---|---|
 | Official MCP registry | **Live under the old namespace; new name owed** | The entry is `io.github.codeweb-hq/codeweb`, published by `.github/workflows/mcp-registry.yml` (OIDC, no secret) with the first npm release whose `mcpName` carries it. Re-checked 2026-11-28: the registry still lists codeweb only under the personal-account namespace, latest 0.15.0; deprecating those rows is operator-owed (OPERATOR-ACTIONS.md §11). Verify: `curl 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb'` |
 | glama.ai | **Live (auto-indexed), claim owed** | Listed at https://glama.ai/mcp/servers/codeweb-hq/codeweb. Re-checked 2026-09-02: still renders "Unclaimed" and "limited discoverability". Claiming needs a Glama account — see §1 |
 | mcp.directory | **Submitted 2026-09-02, review still pending** | `POST /api/submit-server` → 200 `{"ok":true,"message":"Server submitted for review!"}`. Their policy says within 24 h; `https://mcp.directory/servers/codeweb` was **still 404** at the end-of-mission sweep. No further action is possible from our side — it is their queue |
-| punkpeye/awesome-mcp-servers | **PR open, mergeable** | https://github.com/punkpeye/awesome-mcp-servers/pull/13510 — re-checked 2026-09-02: `state=OPEN`, `mergeable=MERGEABLE`, not a draft. Waiting on their maintainer |
+| punkpeye/awesome-mcp-servers | **PR closed, not merged** | https://github.com/punkpeye/awesome-mcp-servers/pull/13510 — re-checked 2026-11-28: `state=CLOSED` on 2026-10-08, never merged. A new or reopened PR is needed; until then this target is not done |
 | appcypher/awesome-mcp-servers | **Not possible** | Repository is archived — GitHub refuses new PRs. Entry text kept in §3 if it is ever unarchived |
 | hesreallyhim/awesome-claude-code | **Operator owed** | Web-UI issue form only; CONTRIBUTING forbids PRs and `gh`, and requires a human submitter — see §2. Re-checked 2026-09-02: no codeweb issue exists on that repo, so nothing has been filed by anyone |
 | Anthropic plugin directory | **Operator owed** | Both submission forms are behind an authenticated account — see §4. Re-checked 2026-09-02: codeweb is absent from `anthropics/claude-plugins-community`'s `marketplace.json`, so the submission has not happened |
