@@ -286,21 +286,22 @@ function startServe(dir) {
 test('SEC-10: serve refuses a request whose path resolves through a symlink to outside its root', LINKS, async () => {
   const dir = join(BASE, 'serve');
   const ws = join(dir, '.codeweb');
-  writeTree(dir, { 'secret.env': 'SECRET=hunter2\n', '.codeweb/report.html': '<p>ok</p>', '.codeweb/sub/in.md': 'inside' });
-  symlinkSync(join(dir, 'secret.env'), join(ws, 'notes.md'));
+  // T1.8 (CLI-13) serves only report.html and report.md, so the links use those names: the
+  // realpath check must still refuse an allowlisted name whose target leaves the root.
+  writeTree(dir, { 'secret.env': 'SECRET=hunter2\n', '.codeweb/sub/in.html': 'inside' });
+  symlinkSync(join(dir, 'secret.env'), join(ws, 'report.md'));
   symlinkSync(dirname(ws), join(ws, 'up'), 'dir');
-  symlinkSync(join(ws, 'sub', 'in.md'), join(ws, 'alias.md'));
+  symlinkSync(join(ws, 'sub', 'in.html'), join(ws, 'report.html'));
   const { child, port } = await startServe(ws);
   try {
     const get = async (p) => { const res = await fetch(`http://127.0.0.1:${port}${p}`); return { status: res.status, body: await res.text() }; };
-    assert.equal((await get('/report.html')).status, 200);
-    const leaf = await get('/notes.md');
+    const leaf = await get('/report.md');
     assert.equal(leaf.status, 403);
     assert.doesNotMatch(leaf.body, /hunter2/);
     const viaDir = await get('/up/secret.env');
-    assert.equal(viaDir.status, 403);
+    assert.notEqual(viaDir.status, 200);
     assert.doesNotMatch(viaDir.body, /hunter2/);
-    const inRoot = await get('/alias.md');
+    const inRoot = await get('/report.html');
     assert.equal(inRoot.status, 200, 'a link that stays inside the root still serves');
     assert.equal(inRoot.body, 'inside');
   } finally { child.kill(); }

@@ -14,6 +14,7 @@ so the notes that ship with the package stay short.
 ## [Unreleased]
 
 ### Security
+- `codeweb --serve` answers only requests addressed to 127.0.0.1, localhost or [::1] on its own port and refuses others with 403, which blocks DNS-rebinding reads of the workspace. It serves only `report.html` and `report.md` with `nosniff` and a same-origin resource policy, picks a free port by default, takes `--port N`, and refuses a port outside 0–65535 before mapping. A busy port prints one line and exits 2 instead of a stack trace (CLI-13, CLI-14, SEC-10).
 - Client setup recipes, the first-run banner, doctor, README, docs and the site pin `@ghostlygawd/codeweb@<version npm serves>` instead of running npm `latest` on every client start; doctor warns about an unpinned or dist-tag recipe, and check-consistency fails on one (CLI-22, SEC-19).
 - codeweb does not write through a symbolic link in its `.codeweb` workspace. A map refuses a `.codeweb` that is a symlink or contains one unless `--out-dir` is explicit, appends refuse hard-linked files, hooks and the MCP server write nothing into a symlinked workspace, the CI gate's `--history` append refuses symlinks and hard links, and `--serve` refuses paths whose real location is outside the served directory (SEC-06, SEC-10).
 - `--open` no longer passes the report path through a shell, so a directory named with `$(...)` can't run commands (CLI-03, SEC-05).

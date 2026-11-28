@@ -21,7 +21,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { SCAN_CACHE_NAME, parseArgs, rejectExtra } from './lib/cli.mjs';
+import { SCAN_CACHE_NAME, parseArgs, rejectExtra, parsePort, PORT_RANGE_HINT } from './lib/cli.mjs';
 import { ensureWorkspace, safeWrite } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
@@ -42,13 +42,14 @@ const VERSION = (() => { try { return JSON.parse(readFileSync(join(ROOT, 'packag
 // stage memo, so an old workspace can never serve outputs computed by an older pipeline.
 const MEMO_VERSION = 2;
 
-const USAGE = `usage: run.mjs [<SRC>] [--target <label>] [--out-dir <dir>] [--open] [--full] [--allow-empty] [--json]
+const USAGE = `usage: run.mjs [<SRC>] [--target <label>] [--out-dir <dir>] [--open] [--serve [--port N]] [--full] [--allow-empty] [--json]
   <SRC>            path to the codebase to map (default: current directory)
   --target <label> display label stamped into the map (default: last two path segments of <SRC>)
   --out-dir <dir>  where the artifacts go (default: <SRC>/.codeweb — where MCP + hooks find them)
   --doctor         diagnose this installation and target without creating or changing a map
   --open           open report.html when the map is built
-  --serve          after the map, serve the workspace at http://127.0.0.1:<port> (localhost only)
+  --serve          after the map, serve report.html at http://127.0.0.1:<port> (localhost only)
+  --port <n>       with --serve: the port to serve on (default: a free port the system picks)
   --full           recompute every stage (skip the fragment memo + edge cache)
   --allow-empty    permit a target with no supported source (writes an empty map)
   --json           machine mode: one JSON result line on stdout ({ws, symbols, actionable,
@@ -74,6 +75,7 @@ const { opts: flags, pos } = parseArgs(process.argv.slice(2), {
     doctor: { type: 'bool', default: false },
     open: { type: 'bool', default: false },
     serve: { type: 'bool', default: false },         // AI-IDEAS/reach: give the report a real origin, localhost only
+    port: { type: 'string', default: null },         // CLI-14: --serve's port, checked below, forwarded to serve.mjs
     full: { type: 'bool', default: false },
     'allow-empty': { type: 'bool', default: false }, // forwarded to extract: skip the empty-map guard
     stages: { type: 'string', default: null },       // finding #42: partial pipeline (trend fast path)
@@ -93,7 +95,7 @@ if (flags.doctor) {
 // FUNNEL #2 / FORMS cut #4: the main form has zero required fields. <SRC> defaults to the
 // current directory; the empty-target guard downstream keeps a wrong cwd from producing a
 // silent nonsense map.
-const opts = { src: pos[0] ?? '.', target: flags.target, outDir: flags['out-dir'], open: flags.open, serve: flags.serve, full: flags.full, allowEmpty: flags['allow-empty'], stages: flags.stages, coverage: flags.coverage, json: flags.json };
+const opts = { src: pos[0] ?? '.', target: flags.target, outDir: flags['out-dir'], open: flags.open, serve: flags.serve, port: flags.port, full: flags.full, allowEmpty: flags['allow-empty'], stages: flags.stages, coverage: flags.coverage, json: flags.json };
 // finding #42: --stages is a partial pipeline. Only 'through-overlap' is valid — any other value dies
 // with usage (exit 2), so a typo can never silently run a different phase set. A partial run computes
 // extract+cluster+overlap (graph.json's nodes/edges/domains/overlaps — all trend's metrics need),
@@ -101,6 +103,10 @@ const opts = { src: pos[0] ?? '.', target: flags.target, outDir: flags['out-dir'
 // later full run's reuse check — the belt; the memo's per-output existence+hash check is the brace).
 if (opts.stages !== null && opts.stages !== 'through-overlap') { console.error(`[run] unknown --stages "${opts.stages}" (valid: through-overlap)\n${USAGE}`); process.exit(2); }
 const partial = opts.stages === 'through-overlap';
+// CLI-14: --port only means something to --serve; refuse it before any work rather than ignore it.
+if (opts.port !== null && !opts.serve) { console.error(`[run] --port needs --serve (it picks the port --serve listens on)\n${USAGE}`); process.exit(2); }
+// A bad port used to surface only after the whole map, as a RangeError from serve.mjs.
+if (opts.port !== null && parsePort(opts.port) === null) { console.error(`[run] --port ${PORT_RANGE_HINT} (got "${opts.port}")`); process.exit(2); }
 // Resolve the target against the CALLER's cwd (not the plugin root the stages run in) — a relative
 // <SRC> must mean the same thing as a relative --out-dir. Fail here with one clean line, not a
 // stage-level stack trace. API.md F2: a wrong path is an INPUT error — exit 2 like the sibling
@@ -161,7 +167,8 @@ const S = (p) => join(ROOT, p);
 const stageFailed = (label, e) => {
   const why = typeof e?.status === 'number' ? `exit ${e.status}` : (e?.code || e?.signal || null);
   console.error(`\n[run] stage '${label}' failed${why ? ` (${why})` : ''} — aborting`);
-  process.exit(1);
+  // CLI-14: serve exits 2 for a busy port, an input error after a good map; keep that code.
+  process.exit(label === 'serve' && e?.status === 2 ? 2 : 1);
 };
 const run = (label, file, args, useEnv) => {
   console.error(`\n[run] ${label}`);
@@ -413,4 +420,4 @@ if (opts.json) {
   }
 }
 // reach: --serve keeps the process alive serving THIS workspace on localhost (Ctrl-C to stop).
-if (!partial && opts.serve) run('serve', S('scripts/serve.mjs'), [ws], false);
+if (!partial && opts.serve) run('serve', S('scripts/serve.mjs'), [ws, ...(opts.port !== null ? ['--port', String(parsePort(opts.port))] : [])], false);

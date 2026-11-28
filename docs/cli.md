@@ -23,7 +23,8 @@ for "regression found").
 | `--target <label>` | display label stamped into the map |
 | `--out-dir <dir>` | artifact directory (default `<SRC>/.codeweb` — where MCP + hooks look) |
 | `--open` | open `report.html` when built |
-| `--serve` | after mapping, serve the workspace at `http://127.0.0.1:<port>` (localhost only) |
+| `--serve` | after mapping, serve the report at `http://127.0.0.1:<port>/report.html` (localhost only). It serves only `report.html` and `report.md` (404 for every other workspace file), answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]` on that port, and returns 403 for any other `Host` |
+| `--port <n>` | with `--serve`: the port to serve on, a whole number from 0 to 65535 (default: a free port the system picks). Any other value stops the run with exit 2 before mapping. If that port is busy, the server prints one line naming it and the run stops with exit 2 |
 | `--json` | one machine-readable result line on stdout (`{ws, symbols, actionable, reused, version, analysis}`); progress stays on stderr |
 | `--full` | recompute every stage (skip the fragment memo + edge cache) |
 | `--allow-empty` | permit a target with no supported source (writes an empty map) |
