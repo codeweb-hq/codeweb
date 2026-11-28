@@ -9,10 +9,17 @@ name: pages
 # Source: "GitHub Actions" (OPERATOR-ACTIONS.md section 3). While Pages still builds from a branch,
 # the job only prints a notice. After the switch, every push that changes docs/ deploys here, and
 # the working docs return 404 on the live site.
+#
+# A release also deploys here when it completes. release.yml's site job pushes the stamped docs/
+# with GITHUB_TOKEN and "[skip ci]", and neither starts a push workflow; workflow_run does. Its
+# checkout is the default branch's newest commit, which includes that push.
 on:
   push:
     branches: [main]
     paths: ['docs/**', 'site/publish.mjs', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
@@ -23,6 +30,8 @@ concurrency:
 
 jobs:
   deploy:
+    # A failed or cancelled release has nothing new to publish.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -37,7 +46,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TYPE="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null || echo unknown)"
+          # gh prints an API error body on stdout, so a failed call must not leak into TYPE.
+          TYPE="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" || TYPE=unknown
           echo "build_type=$TYPE" >> "$GITHUB_OUTPUT"
           if [ "$TYPE" != "workflow" ]; then
             echo "::notice::Pages build_type is '$TYPE', not 'workflow' — nothing deployed. Set Settings -> Pages -> Source to GitHub Actions (OPERATOR-ACTIONS.md section 3) to publish only the built site."

@@ -16,7 +16,8 @@ name: release
 #            Latest (OPS-09). A missing credential fails the job (OPS-26); a prerelease goes to
 #            the npm `next` tag (OPS-23). Latest only moves forward: an older version never
 #            takes GitHub's Latest badge or npm's `latest`.
-#   site     stamp the published version and push docs/, which rebuilds Pages (UX-02).
+#   site     stamp the published version and push docs/, which rebuilds Pages (UX-02). Once Pages
+#            deploys from Actions, pages.yml redeploys on this workflow's completion instead.
 # A failure anywhere leaves the release a draft (or the site on the previous version) and the run
 # red, so mcp-registry (gated on this run's success) does not announce it either.
 on:

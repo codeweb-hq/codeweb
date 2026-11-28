@@ -2,8 +2,9 @@ name: indexnow
 
 # SEO F6: tell the IndexNow-federated engines (Bing, Yandex, Seznam, Naver) the site changed.
 # The key file deploys with the site (site/build.mjs emits docs/<key>.txt), so the ping needs no
-# account and no secret. Google ignores IndexNow — it finds the same sitemap through robots.txt;
-# Search Console remains the only piece that needs the operator (OPERATOR-ACTIONS.md §3).
+# account and no secret. Google ignores IndexNow, and it reads robots.txt only at the host root, so
+# it does not find the sitemap through ours; Search Console remains the only piece that needs the
+# operator (OPERATOR-ACTIONS.md §3).
 on:
   push:
     branches: [main]

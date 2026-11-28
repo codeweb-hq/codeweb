@@ -157,6 +157,18 @@ test('UX-22: a Pages workflow deploys the publish artifact once Pages is switche
   assert.match(wf, /^permissions: \{\}/m, 'least privilege at the top level');
 });
 
+// T10.3 verifier: release.yml's site job pushes the stamped docs/ with GITHUB_TOKEN and "[skip ci]",
+// which starts no push workflow. Without another trigger, a release would never reach the live site
+// once Pages deploys from Actions.
+test('UX-22: a successful release redeploys the site, since its docs/ push starts no workflow', () => {
+  const wf = read('.github/workflows/pages.yml');
+  const rel = read('.github/workflows/release.yml');
+  const relName = rel.match(/^name:\s*(\S+)/m)[1];
+  assert.match(wf, new RegExp(`workflow_run:\\s*\\n\\s*workflows:\\s*\\[${relName}\\]\\s*\\n\\s*types:\\s*\\[completed\\]`), 'pages.yml runs when the release workflow completes');
+  assert.match(wf, /github\.event\.workflow_run\.conclusion == 'success'/, 'only a successful release deploys');
+  assert.match(rel, /\[skip ci\]/, 'if the site job stops skipping CI, revisit this trigger');
+});
+
 // ---- UX-28: modern image formats, intrinsic dimensions, no unused megabytes ----------------------
 
 const imgTags = (html) => [...html.matchAll(/<img\b[^>]*>/g)].map((m) => m[0]);
