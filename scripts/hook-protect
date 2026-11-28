@@ -17,20 +17,32 @@ What it blocks (ADR-0002, QA-13, PLG-15):
     after resolving `..`, relative paths, `~`, environment variables and
     symlinks, case-insensitively (macOS and Windows file systems are), and
     by inode, so a hard link or a case alias of a harness file is caught.
-  - Bash commands whose write targets are manifest paths: redirections
-    (`>`, `>>`, `&>`), tee, sed/perl/ruby in-place edits, cp/install/ln/
-    rsync destinations, mv/rm/touch/truncate/chmod/chown operands, dd of=,
-    git checkout/restore/rm/mv paths, find -delete/-exec roots, and inline
-    interpreter code (python -c, node -e, heredoc scripts) that names a
-    harness file next to a write call. `cd` within the command is followed,
-    `sh -c`/`eval` strings are parsed in turn, and removing or moving a
-    directory that contains a harness path counts as a write to it.
+  - Bash commands whose write targets are manifest paths:
+      redirections (`>`, `>>`, `&>`) and tee; sed/perl/ruby in-place edits
+      and `awk -i inplace`; cp/install/ln/rsync/mv destinations, including
+      `-t DIR`; mv/rm/touch/truncate/chmod/chown operands; dd of=; patch
+      and its -o; curl -o/-O, wget -O and sort -o outputs; git checkout,
+      restore, rm and mv paths (after -C/-c), where checking out a
+      directory from another commit counts for every harness file in it;
+      find -delete and -exec, judged by whether the find's -name/-path/
+      -type tests can match a harness path and what the -exec command does
+      with it; inline interpreter code (python -c, node -e, perl/ruby -e,
+      heredoc scripts) whose write calls target a harness path, or a
+      variable when the code names a harness path.
+    Wrapper commands (sudo, env, timeout, nice, xargs, ...) and their
+    options are skipped, `cd` within the command is followed, and `sh -c`,
+    `bash -lc`, `eval` and shell heredocs are parsed in turn. Removing or
+    moving a directory that holds a harness path counts as a write to it.
 
 What it cannot catch, by design of a pre-call text check:
   - a path assembled at run time (`f=scripts/chec; echo > ${f}k`), read
-    from stdin (`xargs rm`), or written by a script file the command runs;
-  - git operations that name no path (reset --hard, stash pop, merge,
-    cherry-pick, apply of a patch file) and archive extraction;
+    from stdin (`xargs rm`), or written by a script file the command runs
+    (`python3 tool.py`, `bash fix.sh`, or a subprocess call inside inline
+    code);
+  - git operations that name no path (switching branches, reset --hard,
+    stash pop, merge, cherry-pick, apply), `patch` with no file operand
+    (it takes the names from the diff), archive extraction (tar, unzip)
+    and interactive editors (vi, ed, ex);
   - anything outside Claude Code's tools. CODEOWNERS review and the
     required `check` workflow remain the real boundary.
 """
@@ -55,21 +67,60 @@ PROTECTED = (
     "evals/run.py",
 )
 
+PUNCT = "();<>|&\n"
 SEPARATORS = {";", "&&", "||", "|", "|&", "&", "(", ")", ";;", "\n"}
-WRAPPERS = {"sudo", "env", "command", "builtin", "nice", "nohup", "time",
-            "exec", "xargs", "doas", "stdbuf", "timeout"}
+# Escaped or quoted punctuation is a word, not an operator (find's `\;`).
+ESCAPED = {";": "\x00SEMI\x00", "(": "\x00LPAR\x00", ")": "\x00RPAR\x00",
+           "|": "\x00PIPE\x00", "&": "\x00AMP\x00", "<": "\x00LT\x00",
+           ">": "\x00GT\x00"}
+UNESCAPED = {v: k for k, v in ESCAPED.items()}
+# Wrapper commands, the options of theirs that take a separate value, and
+# how many positional arguments come before the wrapped command.
+WRAPPERS = {
+    "sudo": ({"-u", "-g", "-C", "-D", "-h", "-p", "-R", "-r", "-t", "-T", "-U"}, 0),
+    "doas": ({"-u", "-C"}, 0),
+    "env": ({"-u", "-C", "-S", "--unset", "--chdir", "--split-string"}, 0),
+    "nice": ({"-n", "--adjustment"}, 0),
+    "timeout": ({"-s", "-k", "--signal", "--kill-after"}, 1),
+    "stdbuf": ({"-i", "-o", "-e", "--input", "--output", "--error"}, 0),
+    "xargs": ({"-I", "-n", "-L", "-P", "-s", "-d", "-E", "-a", "--max-args",
+               "--max-procs", "--delimiter", "--arg-file", "--replace",
+               "--max-lines"}, 0),
+    "exec": ({"-a"}, 0),
+    "time": ({"-f", "-o", "--format", "--output"}, 0),
+    "nohup": (set(), 0), "command": (set(), 0), "builtin": (set(), 0),
+}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 ALL_OPERANDS = {"rm", "unlink", "touch", "truncate", "chmod", "chown",
-                "chgrp", "shred", "tee", "mv", "rmdir"}
-LAST_OPERAND = {"cp", "install", "ln", "rsync"}
-TREE = {"rm", "mv", "chmod", "chown", "chgrp", "rmdir", "rsync", "find"}
+                "chgrp", "shred", "tee", "rmdir"}
+TREE = {"rm", "chmod", "chown", "chgrp", "rmdir"}
+COPIERS = {"cp", "install", "ln", "rsync", "mv"}
+COPIER_VALUES = {"-m", "-o", "-g", "-S", "--suffix", "-e", "--rsh", "--mode",
+                 "--owner", "--group", "--exclude", "--include", "-f", "--filter"}
 IN_PLACE = {"sed", "gsed", "perl", "ruby"}
-GIT_WRITES = {"checkout", "restore", "rm", "mv"}
 INTERPRETER = re.compile(r"^(python[\d.]*|node|nodejs|deno|bun|perl|ruby|php)$")
-INLINE_FLAGS = {"-c", "-e", "-E", "--eval", "-p", "--print", "-r", "-"}
-WRITE_CALL = re.compile(
-    r"write|unlink|remove|rename|replace|rmtree|copy|move|chmod|symlink|"
-    r"truncate|open\([^)]*['\"][wax+]", re.I)
+CODE_FLAG = re.compile(r"^-[A-Za-z]*[ceEpr]$")
+
+# Inline-code write calls. The target is the first argument (ONE), the last
+# argument (LAST), every argument (MOVE), or the receiver (RECEIVER).
+ONE = {"writeFileSync", "writeFile", "appendFileSync", "appendFile",
+       "unlinkSync", "unlink", "rmSync", "rm", "rmdirSync", "rmdir", "remove",
+       "removedirs", "rmtree", "truncateSync", "truncate", "chmodSync",
+       "chmod", "lchmod", "chownSync", "chown", "lchown", "createWriteStream",
+       "utimesSync", "utime", "outputFileSync", "emptyDirSync"}
+LAST = {"copy", "copy2", "copyfile", "copytree", "copymode", "copystat",
+        "copyFileSync", "copyFile", "cpSync", "cp", "link", "linkSync",
+        "symlink", "symlinkSync"}
+MOVE = {"move", "rename", "renameSync", "renames"}
+RECEIVER = {"write_text", "write_bytes", "touch", "symlink_to", "hardlink_to"}
+OPENERS = {"open", "openSync", "fdopen"}
+MODULES = {"os", "shutil", "fs", "fsp", "fse", "pathlib", "promises", "Deno",
+           "FileUtils", "io", "sys", "path", "posix", "File", "IO"}
+CALL_RE = re.compile(r"([A-Za-z_]\w*)\s*\(")
+MODE_RE = re.compile(r"""^[rbu]?(['"])[rwaxbtU+<>]{1,3}\1$""")
+FLAG_RE = re.compile(r"""O_(WRONLY|RDWR|CREAT|TRUNC|APPEND)|flags?\s*:\s*['"][wa]""")
+INERT_RE = re.compile(r"""^(?:[\w.]+\(\s*)?[rbuRBU]?(?:'[^'{}$]*'|"[^"{}$]*")\s*\)?$|^[\d_.xXoObB]+$""")
+HEREDOC_RE = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
 
 
 def _fold(text: str) -> str:
@@ -96,23 +147,58 @@ def _contains_protected(rel: str) -> bool:
     return any(_fold(p).startswith(rel + "/") for p in PROTECTED)
 
 
+MENTION = [(p.rstrip("/"), re.compile(
+    r"(?<![\w-])" + re.escape(p.rstrip("/")) + r"(?![\w-]|\.\w)", re.I))
+    for p in PROTECTED]
+
+
+def _mentions(text: str):
+    """The manifest path named in text, as a whole path, or None."""
+    for name, rx in MENTION:
+        if rx.search(text.replace("\\", "/")):
+            return name
+    return None
+
+
 class Guard:
     def __init__(self, root: str):
         self.root = os.path.realpath(root)
-        self._inodes = None
+        self._files = None
 
-    def _protected_inodes(self) -> dict:
-        if self._inodes is None:
-            self._inodes = {}
+    def protected_files(self) -> dict:
+        """{(dev, inode): rel} for every existing harness file."""
+        if self._files is None:
+            self._files = {}
             for p in PROTECTED:
                 full = os.path.join(self.root, p)
-                files = [full] if os.path.isfile(full) else [
-                    os.path.join(d, f) for d, _s, fs in os.walk(full) for f in fs]
+                if os.path.isfile(full):
+                    files = [full]
+                else:
+                    files = [os.path.join(d, f) for d, subdirs, fs in os.walk(full)
+                             for f in fs if "__pycache__" not in d]
                 for f in files:
                     st = os.stat(f)
-                    self._inodes[(st.st_dev, st.st_ino)] = os.path.relpath(
+                    self._files[(st.st_dev, st.st_ino)] = os.path.relpath(
                         f, self.root).replace(os.sep, "/")
-        return self._inodes
+        return self._files
+
+    def find_candidates(self):
+        """(absolute path, is_dir) for harness files, harness directories,
+        and every directory above them inside the root."""
+        seen = {}
+        for rel in list(self.protected_files().values()) + [
+                p.rstrip("/") for p in PROTECTED]:
+            full = os.path.join(self.root, rel)
+            if not os.path.exists(full):
+                continue
+            seen[full] = os.path.isdir(full)
+            parent = os.path.dirname(full)
+            while parent.startswith(self.root):
+                seen[parent] = True
+                if parent == self.root:
+                    break
+                parent = os.path.dirname(parent)
+        return seen.items()
 
     def resolve(self, path: str, cwd: str) -> str:
         path = os.path.expanduser(os.path.expandvars(path))
@@ -134,7 +220,7 @@ class Guard:
             st = os.stat(real)
         except OSError:
             return None
-        return self._protected_inodes().get((st.st_dev, st.st_ino))
+        return self.protected_files().get((st.st_dev, st.st_ino))
 
     def _hit_glob(self, pattern: str, cwd: str, tree: bool):
         for match in glob.glob(self.resolve(pattern, cwd).replace("\\", "/")):
@@ -150,28 +236,53 @@ class Guard:
         return None
 
 
+# ---------------------------------------------------------------- parsing
+
+def _split_heredocs(command: str):
+    """(command without heredoc bodies, [bodies in order])."""
+    lines, out, bodies, i = command.split("\n"), [], [], 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        for m in HEREDOC_RE.finditer(line):
+            delim, strip_tabs, body = m.group(3), m.group(1) == "-", []
+            while i < len(lines):
+                cur = lines[i]
+                i += 1
+                if (cur.lstrip("\t") if strip_tabs else cur) == delim:
+                    break
+                body.append(cur)
+            bodies.append("\n".join(body))
+    return "\n".join(out), bodies
+
+
 def _tokens(command: str):
     """[(token, is_operator)] with newlines kept as separators."""
+    command = re.sub(r"\\([;()|&<>])", lambda m: f" {ESCAPED[m.group(1)]} ", command)
+    command = re.sub(r"(['\"])([;()|&<>])\1", lambda m: f" {ESCAPED[m.group(2)]} ", command)
     try:
-        lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+        lex = shlex.shlex(command, posix=True, punctuation_chars=PUNCT)
         lex.whitespace = " \t\r"
         lex.whitespace_split = True
         lex.commenters = ""
-        out = []
-        for tok in lex:
-            is_op = bool(tok) and all(c in "();<>|&\n" for c in tok)
-            out.append((tok, is_op))
-        return out
+        raw = list(lex)
     except ValueError:  # unbalanced quotes: fall back to a rough split
-        return [(t.strip("'\""), bool(re.fullmatch(r"[;&|()<>\n]+", t)))
-                for t in re.findall(r"[^\s;&|()<>]+|[;&|()<>\n]+", command)]
+        raw = [t.strip("'\"") for t in
+               re.findall(r"[^\s;&|()<>]+|[;&|()<>\n]+", command)]
+    out = []
+    for tok in raw:
+        is_op = bool(tok) and all(c in PUNCT for c in tok)
+        for k, v in UNESCAPED.items():
+            tok = tok.replace(k, v)
+        out.append((tok, is_op))
+    return out
 
 
 def _segments(tokens):
     seg = []
     for tok, op in tokens:
-        if op and (tok in SEPARATORS or tok.strip("\n") in SEPARATORS
-                   or set(tok) <= {"\n"}):
+        if op and (tok in SEPARATORS or set(tok) <= {"\n"}):
             if seg:
                 yield seg
             seg = []
@@ -181,86 +292,417 @@ def _segments(tokens):
         yield seg
 
 
-def bash_hit(guard: Guard, command: str, cwd: str, depth: int = 0):
-    if depth > 3:
-        return None
-    for seg in _segments(_tokens(command)):
-        targets, args, i = [], [], 0
-        while i < len(seg):
-            tok, op = seg[i]
-            if op:
-                nxt = seg[i + 1] if i + 1 < len(seg) else None
-                if ">" in tok and nxt and not nxt[1]:
-                    dup = tok.endswith("&") and (nxt[0].isdigit() or nxt[0] == "-")
-                    if not dup:
-                        targets.append((nxt[0], False))
-                    i += 2
-                    continue
-                if tok.startswith("<") and nxt and not nxt[1]:
-                    i += 2  # input file or heredoc delimiter: a read
-                    continue
-                i += 1
-                continue
-            args.append(tok)
-            i += 1
-        while args and (args[0] in WRAPPERS
-                        or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", args[0])):
+def _strip_wrappers(args):
+    while args:
+        head = os.path.basename(args[0])
+        if head in WRAPPERS:
+            values, positional = WRAPPERS[head]
             args.pop(0)
-            while args and args[0].startswith("-"):
-                args.pop(0)
-        if args:
-            cmd, rest = os.path.basename(args[0]), args[1:]
-            operands = [a for a in rest if a and not a.startswith("-")]
-            if cmd == "cd":
-                cwd = guard.resolve(operands[0] if operands else "~", cwd)
-            elif cmd in SHELLS and "-c" in rest[:-1]:
-                found = bash_hit(guard, rest[rest.index("-c") + 1], cwd, depth + 1)
-                if found:
-                    return found
-            elif cmd == "eval":
-                found = bash_hit(guard, " ".join(rest), cwd, depth + 1)
-                if found:
-                    return found
-            elif cmd in ALL_OPERANDS:
-                targets += [(a, cmd in TREE) for a in operands]
-            elif cmd in LAST_OPERAND:
-                if "-t" in rest[:-1]:
-                    targets.append((rest[rest.index("-t") + 1], cmd in TREE))
-                elif operands:
-                    dest = operands[-1]
-                    if len(operands) > 1 and os.path.isdir(guard.resolve(dest, cwd)):
-                        targets += [(os.path.join(dest, os.path.basename(src)), False)
-                                    for src in operands[:-1]]
-                    targets.append((dest, cmd in TREE))
-            elif cmd in IN_PLACE and any(
-                    a == "--in-place" or a.startswith("--in-place=")
-                    or re.match(r"^-[A-Za-z]*i", a) for a in rest):
-                targets += [(a, False) for a in operands]
-            elif cmd == "dd":
-                targets += [(a[3:], False) for a in rest if a.startswith("of=")]
-            elif cmd == "git" and operands and operands[0] in GIT_WRITES:
-                targets += [(a, False) for a in operands[1:]]
-                targets += [(a.split("=", 1)[1], False) for a in rest
-                            if a.startswith("--pathspec-from-file=")]
-            elif cmd == "find" and any(a in ("-delete", "-exec", "-execdir",
-                                             "-ok") for a in rest):
-                roots = []
-                for a in rest:
-                    if a.startswith("-") or a in ("!", "("):
+            while args and args[0].startswith("-") and args[0] != "-":
+                opt = args.pop(0)
+                if opt == "--":
+                    break
+                if opt in values and args:
+                    args.pop(0)
+            for _ in range(positional):
+                if args:
+                    args.pop(0)
+        elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", args[0]):
+            args.pop(0)
+        else:
+            break
+    return args
+
+
+def _options(rest, values):
+    """(operands, {option: value}) for a command whose `values` options take
+    a separate argument; `--` ends the options."""
+    operands, opts, i = [], {}, 0
+    while i < len(rest):
+        a = rest[i]
+        if a == "--":
+            operands += rest[i + 1:]
+            break
+        if a.startswith("--") and "=" in a:
+            k, v = a.split("=", 1)
+            opts[k] = v
+        elif a.startswith("-") and a != "-":
+            if a in values and i + 1 < len(rest):
+                opts[a] = rest[i + 1]
+                i += 1
+            else:
+                opts[a] = True
+        else:
+            operands.append(a)
+        i += 1
+    return operands, opts
+
+
+# ------------------------------------------------------------ inline code
+
+def _call_args(code: str, open_idx: int):
+    args, depth, start, quote, i = [], 0, open_idx + 1, None, open_idx
+    while i < len(code):
+        c = code[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "'\"`":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(code[start:i])
+                break
+        elif c == "," and depth == 1:
+            args.append(code[start:i])
+            start = i + 1
+        i += 1
+    return [a.strip() for a in args if a.strip()]
+
+
+def _receiver(code: str, dot: int) -> str:
+    """The expression before `.name(` ending at index `dot`."""
+    j = dot
+    while j > 0:
+        c = code[j - 1]
+        if c in ")]":
+            depth, k = 0, j - 1
+            while k >= 0:
+                ch = code[k]
+                if ch in "'\"":
+                    k -= 1
+                    while k >= 0 and code[k] != ch:
+                        k -= 1
+                elif ch in ")]":
+                    depth += 1
+                elif ch in "([":
+                    depth -= 1
+                    if depth == 0:
                         break
-                    roots.append(a)
-                targets += [(a, True) for a in roots or ["."]]
-            elif INTERPRETER.match(cmd) and (not operands or any(
-                    a in INLINE_FLAGS for a in rest)):
-                if WRITE_CALL.search(command):
-                    low = _fold(command)
-                    for p in PROTECTED:
-                        if _fold(p.rstrip("/")) in low:
-                            return p.rstrip("/")
-        for path, tree in targets:
-            found = guard.hit(path, cwd, tree)
+                k -= 1
+            j = max(k, 0)
+        elif c.isalnum() or c in "_.$":
+            j -= 1
+        else:
+            break
+    return code[j:dot]
+
+
+def _strip_kw(expr: str) -> str:
+    return re.sub(r"^\w+\s*=(?!=)\s*", "", expr)
+
+
+def code_hit(code: str):
+    """The manifest path an inline script writes, or None."""
+    if not code:
+        return None
+    anywhere = _mentions(code)
+    for m in CALL_RE.finditer(code):
+        name, start = m.group(1), m.start()
+        method = start > 0 and code[start - 1] == "."
+        recv = _receiver(code, start - 1) if method else ""
+        recv_last = re.sub(r"\(.*$", "", recv.split(".")[-1]) if recv else ""
+        recv_target = [recv] if recv and recv_last not in MODULES else []
+        if not (name in ONE or name in LAST or name in MOVE or name in RECEIVER
+                or name in OPENERS or name in ("write", "replace")):
+            continue
+        args = [_strip_kw(a) for a in _call_args(code, m.end() - 1)]
+        if name in RECEIVER:
+            targets = recv_target
+        elif name == "write":
+            targets = args[:1] if recv_last in ("File", "IO") else []
+        elif name == "replace":
+            targets = args if recv_last == "os" else []
+        elif name in ONE:
+            targets = args[:1] + recv_target
+        elif name in LAST:
+            targets = args[-1:] if len(args) >= 2 else []
+        elif name in MOVE:
+            targets = args + recv_target
+        else:  # an opener: a write only with a write mode or flag
+            writes = any(MODE_RE.match(a) or FLAG_RE.search(a) for a in args)
+            targets = args + recv_target if writes else []
+        for t in targets:
+            found = _mentions(t)
             if found:
                 return found
+            if anywhere and not INERT_RE.match(t):
+                return anywhere
+    return None
+
+
+# ------------------------------------------------------------------ bash
+
+def _find_hit(guard, rest, cwd, depth):
+    roots, i = [], 0
+    while i < len(rest) and not (rest[i].startswith("-") or rest[i] in ("!", "(", ")")):
+        roots.append(rest[i])
+        i += 1
+    roots = roots or ["."]
+    tests, actions, opaque, outputs, expr, j = [], [], False, [], rest[i:], 0
+    while j < len(expr):
+        t = expr[j]
+        if t in ("-exec", "-execdir", "-ok", "-okdir"):
+            k, cmd = j + 1, []
+            while k < len(expr) and expr[k] not in (";", "+"):
+                cmd.append(expr[k])
+                k += 1
+            actions.append(cmd)
+            j = k + 1
+            continue
+        if t == "-delete":
+            actions.append(None)
+        elif t in ("-name", "-iname", "-path", "-ipath", "-wholename",
+                   "-iwholename", "-type", "-maxdepth", "-mindepth"):
+            tests.append((t, expr[j + 1] if j + 1 < len(expr) else ""))
+            j += 1
+        elif t in ("-fprint", "-fprint0", "-fprintf", "-fls"):
+            outputs.append(expr[j + 1] if j + 1 < len(expr) else "")
+            j += 1
+        elif t in ("!", "-not", "-o", "-or", ","):
+            opaque = True  # alternatives or negation: assume anything matches
+        j += 1
+    for out in outputs:
+        found = guard.hit(out, cwd)
+        if found:
+            return found
+    if not actions:
+        return None
+    matches = []
+    for root in roots:
+        root_abs = guard.resolve(root, cwd)
+        for cand, is_dir in guard.find_candidates():
+            if cand != root_abs and not cand.startswith(root_abs + os.sep):
+                continue
+            under = os.path.relpath(cand, root_abs)
+            level = 0 if under == "." else under.count(os.sep) + 1
+            shown = root.rstrip("/") if under == "." else root.rstrip("/") + "/" + under.replace(os.sep, "/")
+            if opaque or all(_find_test(t, v, cand, is_dir, level, shown)
+                             for t, v in tests):
+                matches.append((cand, is_dir))
+    for action in actions:
+        for cand, is_dir in matches:
+            if action is None:  # -delete removes files and empty directories
+                rel = os.path.relpath(cand, guard.root).replace(os.sep, "/")
+                if _blocked(rel):
+                    return rel
+                continue
+            words = [w.replace("{}", cand) for w in action]
+            found, _cwd = _segment_hit(guard, [(w, False) for w in words],
+                                       cwd, depth + 1, [])
+            if found:
+                return found
+    return None
+
+
+def _find_test(test, value, cand, is_dir, level, shown):
+    if test == "-name":
+        return fnmatch.fnmatchcase(os.path.basename(cand), value)
+    if test == "-iname":
+        return fnmatch.fnmatchcase(os.path.basename(cand).casefold(), value.casefold())
+    if test in ("-path", "-wholename"):
+        return fnmatch.fnmatchcase(shown, value)
+    if test in ("-ipath", "-iwholename"):
+        return fnmatch.fnmatchcase(shown.casefold(), value.casefold())
+    if test == "-type":
+        kinds = set(value.split(","))
+        return ("d" in kinds) if is_dir else ("f" in kinds)
+    if test in ("-maxdepth", "-mindepth") and value.isdigit():
+        return level <= int(value) if test == "-maxdepth" else level >= int(value)
+    return True
+
+
+def _url_name(url: str) -> str:
+    return os.path.basename(url.split("?", 1)[0].split("#", 1)[0].rstrip("/"))
+
+
+def _segment_hit(guard, seg, cwd, depth, bodies):
+    """(manifest path this simple command writes or None, cwd after it)."""
+    targets, args, stdin_code, i = [], [], None, 0
+    while i < len(seg):
+        tok, op = seg[i]
+        nxt = seg[i + 1] if i + 1 < len(seg) else None
+        if op:
+            if tok.startswith("<<") and not tok.startswith("<<<"):
+                stdin_code = bodies.pop(0) if bodies else None
+                i += 2 if nxt and not nxt[1] else 1
+                continue
+            if tok.startswith("<<<") and nxt and not nxt[1]:
+                stdin_code = nxt[0]
+                i += 2
+                continue
+            if ">" in tok and nxt and not nxt[1]:
+                if not (tok.endswith("&") and (nxt[0].isdigit() or nxt[0] == "-")):
+                    targets.append((nxt[0], False, cwd))
+                i += 2
+                continue
+            if tok.startswith("<") and nxt and not nxt[1]:
+                i += 2  # an input file: a read
+                continue
+            i += 1
+            continue
+        args.append(tok)
+        i += 1
+
+    args = _strip_wrappers(args)
+    if args:
+        cmd, rest = os.path.basename(args[0]), args[1:]
+        operands = [a for a in rest if a and not a.startswith("-")]
+        if cmd == "cd":
+            cwd = guard.resolve(operands[0] if operands else "~", cwd)
+        elif cmd in SHELLS:
+            flag = next((k for k, a in enumerate(rest)
+                         if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", a)), None)
+            code = rest[flag + 1] if flag is not None and flag + 1 < len(rest) else None
+            if code is None and not operands:
+                code = stdin_code
+            if code is not None and depth < 4:
+                found = bash_hit(guard, code, cwd, depth + 1)
+                if found:
+                    return found, cwd
+        elif cmd == "eval" and depth < 4:
+            found = bash_hit(guard, " ".join(rest), cwd, depth + 1)
+            if found:
+                return found, cwd
+        elif cmd in ALL_OPERANDS:
+            targets += [(a, cmd in TREE, cwd) for a in operands]
+        elif cmd in COPIERS:
+            ops, opts = _options(rest, COPIER_VALUES | {"-t", "--target-directory"})
+            tdir = opts.get("-t") or opts.get("--target-directory")
+            if cmd == "mv":
+                srcs = ops if isinstance(tdir, str) else ops[:-1]
+                targets += [(s, True, cwd) for s in srcs]
+            if isinstance(tdir, str):
+                targets += [(os.path.join(tdir, os.path.basename(s.rstrip("/"))), False, cwd)
+                            for s in ops]
+            elif ops:
+                dest, srcs = ops[-1], ops[:-1]
+                if srcs and os.path.isdir(guard.resolve(dest, cwd)):
+                    targets += [(os.path.join(dest, os.path.basename(s.rstrip("/"))), False, cwd)
+                                for s in srcs]
+                    if cmd == "rsync" and any(k.startswith("--delete") for k in opts):
+                        targets.append((dest, True, cwd))
+                else:
+                    targets.append((dest, False, cwd))
+        elif cmd in IN_PLACE and any(
+                a == "--in-place" or a.startswith("--in-place=")
+                or re.match(r"^-[A-Za-z]*i", a) for a in rest):
+            targets += [(a, False, cwd) for a in operands]
+        elif cmd in ("awk", "gawk") and any(
+                (a == "-i" and k + 1 < len(rest) and rest[k + 1] == "inplace")
+                or a in ("-iinplace", "--include=inplace") for k, a in enumerate(rest)):
+            ops, opts = _options(rest, {"-i", "-v", "-F", "-f", "-l", "--include"})
+            files = ops if "-f" in opts else ops[1:]
+            targets += [(a, False, cwd) for a in files]
+        elif cmd == "dd":
+            targets += [(a[3:], False, cwd) for a in rest if a.startswith("of=")]
+        elif cmd == "patch":
+            ops, opts = _options(rest, {"-i", "-o", "-d", "-B", "-r", "-z", "-D",
+                                        "-F", "-V", "-p", "--input", "--output"})
+            out = opts.get("-o") or opts.get("--output")
+            if isinstance(out, str):
+                targets.append((out, False, cwd))
+            elif ops:
+                targets.append((ops[0], False, cwd))
+        elif cmd == "sort":
+            _ops, opts = _options(rest, {"-o", "--output", "-k", "-t", "-S", "-T"})
+            out = opts.get("-o") or opts.get("--output")
+            if isinstance(out, str):
+                targets.append((out, False, cwd))
+        elif cmd in ("curl", "wget"):
+            out_flag = "o" if cmd == "curl" else "O"
+            k = 0
+            while k < len(rest):
+                a = rest[k]
+                if a in ("--output", "--output-document") or re.match(
+                        rf"^-[A-Za-z]*{out_flag}$", a):
+                    if k + 1 < len(rest):
+                        targets.append((rest[k + 1], False, cwd))
+                    k += 1
+                elif a.startswith(("--output=", "--output-document=")):
+                    targets.append((a.split("=", 1)[1], False, cwd))
+                elif cmd == "curl" and a in ("-O", "--remote-name"):
+                    targets += [(_url_name(u), False, cwd) for u in operands if "://" in u]
+                k += 1
+            if cmd == "wget" and not any(t for t in targets):
+                targets += [(_url_name(u), False, cwd) for u in operands if "://" in u]
+        elif cmd == "git":
+            gcwd, k = cwd, 0
+            while k < len(rest) and rest[k].startswith("-"):
+                if rest[k] == "-C" and k + 1 < len(rest):
+                    gcwd = guard.resolve(rest[k + 1], gcwd)
+                    k += 2
+                elif rest[k] in ("-c", "--git-dir", "--work-tree", "--namespace",
+                                 "--config-env") and k + 1 < len(rest):
+                    k += 2
+                else:
+                    k += 1
+            sub, sargs = (rest[k], rest[k + 1:]) if k < len(rest) else ("", [])
+            if sub in ("checkout", "restore"):
+                if "--" in sargs:
+                    cut = sargs.index("--")
+                    before = [a for a in sargs[:cut] if not a.startswith("-")]
+                    paths = sargs[cut + 1:]
+                else:
+                    before, paths = [], [a for a in sargs if not a.startswith("-")]
+                source = None
+                if sub == "checkout":
+                    if before:
+                        source = before[0]
+                    elif len(paths) > 1:
+                        source, paths = paths[0], paths[1:]
+                else:
+                    for n, a in enumerate(sargs):
+                        if a in ("-s", "--source") and n + 1 < len(sargs):
+                            source = sargs[n + 1]
+                        elif a.startswith("--source="):
+                            source = a.split("=", 1)[1]
+                        elif re.match(r"^-s.+", a):
+                            source = a[2:]
+                    if source in paths:
+                        paths.remove(source)
+                # From another commit, a directory carries its harness files.
+                targets += [(p, source is not None, gcwd) for p in paths]
+            elif sub in ("rm", "mv"):
+                targets += [(a, True, gcwd) for a in sargs if not a.startswith("-")]
+        elif cmd == "find":
+            found = _find_hit(guard, rest, cwd, depth)
+            if found:
+                return found, cwd
+        elif INTERPRETER.match(cmd):
+            code = None
+            if cmd == "deno" and rest[:1] == ["eval"]:
+                code = rest[1] if len(rest) > 1 else None
+            else:
+                flag = next((k for k, a in enumerate(rest)
+                             if a in ("--eval", "--print") or CODE_FLAG.match(a)), None)
+                if flag is not None and flag + 1 < len(rest):
+                    code = rest[flag + 1]
+                if code == "-" or (flag is None and (not operands or operands == ["-"])):
+                    code = stdin_code
+            found = code_hit(code)
+            if found:
+                return found, cwd
+    for path, tree, where in targets:
+        found = guard.hit(path, where, tree)
+        if found:
+            return found, cwd
+    return None, cwd
+
+
+def bash_hit(guard: Guard, command: str, cwd: str, depth: int = 0):
+    if depth > 4:
+        return None
+    text, bodies = _split_heredocs(command)
+    for seg in _segments(_tokens(text)):
+        found, cwd = _segment_hit(guard, seg, cwd, depth, bodies)
+        if found:
+            return found
     return None
 
 

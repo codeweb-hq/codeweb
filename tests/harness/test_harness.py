@@ -415,6 +415,56 @@ class TestProtectHook(unittest.TestCase):
                 "node -e \"require('fs').writeFileSync('evals/run.py','')\""):
             self.assertBlocked(self._bash(cmd), cmd)
 
+    # T9.3 verification: writes the docstring promised to block but did not.
+    def test_blocks_bash_writes_behind_flags_wrappers_and_calls(self):
+        for cmd in (
+                "sh -ec 'echo x > scripts/check'",
+                "sh -xc 'echo x > scripts/check'",
+                "bash -lc 'echo x > scripts/check'",
+                "bash <<'EOF'\necho x > scripts/check\nEOF",
+                "git -C . checkout -- scripts/check",
+                "git -c k=v checkout HEAD~1 -- scripts/check",
+                "git checkout main -- scripts",
+                "git checkout HEAD~1 -- scripts/",
+                "git restore --source=HEAD~1 scripts",
+                "git restore -s HEAD~1 tests",
+                "cp -t scripts /tmp/check",
+                "cp --target-directory=scripts /tmp/check",
+                "mv -t scripts /tmp/check",
+                "timeout 5 tee scripts/check",
+                "timeout -s KILL 5 tee scripts/check",
+                "nice -n 5 tee scripts/check",
+                "sudo -u root tee scripts/check",
+                "env -u HOME tee scripts/check",
+                "xargs -n 1 sed -i '' s/a/b/ scripts/check",
+                "node -e \"require('fs').appendFileSync('scripts/check','x')\"",
+                "node -e \"require('fs').rmSync('tests/harness',{recursive:true})\"",
+                "node -e \"require('fs').cpSync('/tmp/x','scripts/check')\"",
+                "node -e \"require('fs').linkSync('/tmp/x','evals/run.py')\"",
+                "node -e \"require('fs').writeFileSync('scripts/check','',{flag:'a'})\"",
+                "python3 -c \"import os; os.link('/tmp/x','scripts/check')\"",
+                "python3 -c \"import shutil; shutil.copy('/tmp/x','scripts/check')\"",
+                "python3 -c \"from pathlib import Path; Path('scripts/check').write_text('')\"",
+                "python3 -c \"import os; p='scripts/check'; os.remove(p)\"",
+                "python3 - <<'EOF'\nopen('scripts/check', 'w').write('')\nEOF",
+                "ruby -e \"File.write('scripts/check', '')\"",
+                "find . -name check -exec sed -i '' s/a/b/ {} +",
+                "find scripts -name check -delete",
+                "find . -path '*/harness/*' -delete",
+                "find . -type d -name harness -exec rm -rf {} +",
+                "find . \\( -name check -o -name nothing \\) -delete",
+                "find tests -exec sh -c 'echo x > {}' \\;",
+                "patch scripts/check < /tmp/fix.diff",
+                "patch -o scripts/check /tmp/a /tmp/fix.diff",
+                "awk -i inplace '{print}' scripts/check",
+                "gawk -i inplace -v x=1 '{print}' scripts/check",
+                "curl -o scripts/check https://example.com/x",
+                "curl -sSfo scripts/check https://example.com/x",
+                "wget -O scripts/check https://example.com/x",
+                "wget -qO scripts/check https://example.com/x",
+                "sort -o scripts/check /tmp/x"):
+            self.assertBlocked(self._bash(cmd), cmd)
+
     def test_allows_bash_that_reads_or_runs_the_harness(self):
         for cmd in (
                 "sh scripts/check",
@@ -433,7 +483,29 @@ class TestProtectHook(unittest.TestCase):
                 "echo x > tests/notes.txt",
                 "rm -rf tests/fixtures/tmp-thing",
                 "node --test tests/doctor.test.mjs",
-                "npm test"):
+                "npm test",
+                # T9.3 verification: read-only commands that were blocked.
+                "find tests -name '*.py' -exec grep -l unittest {} +",
+                "find . -name '*.mjs' -exec wc -l {} +",
+                "find scripts -type f -exec head -1 {} \\;",
+                "find . -name '*.pyc' -delete",
+                "find . -type d -name __pycache__ -exec rm -rf {} +",
+                "find scripts -name '*.mjs' -exec sed -i '' s/a/b/ {} +",
+                "sed -n 1,5p scripts/check && python3 -c 'import sys; sys.stdout.write(\"hi\")'",
+                "cat scripts/check; python3 -c \"open('/tmp/x','w')\"",
+                "python3 -c \"import shutil; shutil.copy('scripts/check','/tmp/x')\"",
+                "node -e \"console.log(require('fs').readFileSync('scripts/check','utf8'))\"",
+                "python3 - <<'EOF'\nprint(open('scripts/check').read())\nEOF",
+                "python3 -c \"open('scripts/check-consistency.mjs','w')\"",
+                "git checkout -- .",
+                "git restore .",
+                "git checkout -b t9-3-scratch",
+                "mv /tmp/x.mjs scripts/",
+                "cp /tmp/x.mjs scripts/",
+                "bash -lc 'npm test'",
+                "timeout 600 sh scripts/check",
+                "curl -o /tmp/check https://example.com/check",
+                "sort -o /tmp/sorted scripts/check"):
             self.assertAllowed(self._bash(cmd), cmd)
 
     def test_bash_is_wired_to_the_protect_hook(self):
