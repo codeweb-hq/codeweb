@@ -15,9 +15,9 @@
 // best-effort (loc is clamped/brace-matched); it can under-select on truncated bodies. --range path
 // maps git paths to the graph root and keeps old-side spans for deletion evidence.
 
-import { incompleteAnalysis, INCOMPLETE_STEP } from './lib/analysis-completeness.mjs';
+import { scopedCompleteness, PRE_EXISTING_STEP } from './lib/analysis-completeness.mjs';
 import { writeFileSync, existsSync } from 'node:fs';
-import { reviewImpact, structuralRegressions } from './lib/graph-ops.mjs';
+import { reviewImpact, structuralRegressions, roleOf } from './lib/graph-ops.mjs';
 import { incrementalOverlap } from './lib/dup-check.mjs'; // F3: duplication-delta in the edit gate
 import { loadSimilarIndex } from './lib/similar-index.mjs'; // finding #26: serve the dup-check pool from the map-time sidecar
 
@@ -74,7 +74,20 @@ try {
 
 const impact = reviewImpact(graph, hunks);
 const beforeGraph = baseline;
-const incomplete = beforeGraph ? incompleteAnalysis(beforeGraph, graph) : incompleteAnalysis(graph);
+// AC-41: the hunks ARE the change. Diagnostics in the changed files, in the changed symbols and
+// their mapped callers/callees, or new versus --before keep the gate inconclusive; the rest are
+// reported as pre-existing limits.
+const hunkFiles = new Set(hunks.flatMap((h) => [h.file, h.beforeFile, h.oldFile]).filter((f) => typeof f === 'string'));
+let { blocking: incomplete, preExisting } = scopedCompleteness(beforeGraph || null, graph, { changedFiles: hunkFiles, changedSymbols: new Set(impact.changedSymbols), roleOf });
+// MCP-11: a gate over a change in which no file is mapped checked nothing — inconclusive, not green.
+const mappedFiles = new Set([...graph.nodes.map((n) => n.file), ...Object.keys(graph.meta?.sources || {}),
+  ...(beforeGraph ? [...beforeGraph.nodes.map((n) => n.file), ...Object.keys(beforeGraph.meta?.sources || {})] : [])]);
+const unmappedChange = gate && hunks.length > 0 && impact.changedSymbols.length === 0 && [...hunkFiles].every((f) => !mappedFiles.has(f))
+  ? [...hunkFiles].sort() : null;
+if (unmappedChange && !incomplete) {
+  incomplete = { status: 'incomplete', cause: 'unmapped-change', diagnosticCount: 0, diagnostics: [], unmappedFiles: unmappedChange,
+    nextSteps: ['No changed file is in the map, so the gate checked nothing. Check the paths (relative to the graph root) or refresh the map.'] };
+}
 let structural = null, hasRegression = false;
 if (before != null) {
   const sr = structuralRegressions(baseline, graph);
@@ -108,7 +121,8 @@ const verdict = {
   },
 };
 const evidence = changeReviewEvidence(graph, baseline, hunks, impact);
-const payload = { ...impact, filesChanged: hunks.map((h) => h.file).sort(), structural, newDuplications, verdict, ...boundedReviewEvidence(evidence) };
+const payload = { ...impact, filesChanged: hunks.map((h) => h.file).sort(), structural, newDuplications, verdict, ...boundedReviewEvidence(evidence),
+  ...(unmappedChange ? { summary: `inconclusive: no changed file is mapped (${unmappedChange.join(', ')})` } : {}) };
 payload.analysis.checkStatus = {
   cycles: incomplete ? 'incomplete' : structural ? 'evaluated' : 'not-evaluated',
   lostCallers: incomplete ? 'incomplete' : structural ? 'evaluated' : 'not-evaluated',
@@ -118,10 +132,12 @@ payload.analysis.checkStatus = {
 if (incomplete) {
   payload.analysis.completeness = incomplete;
   payload.analysis.status = 'incomplete';
-  payload.analysis.reasons.push(INCOMPLETE_STEP);
+  payload.analysis.reasons.push(incomplete.nextSteps[0]);
 }
+if (preExisting) payload.analysis.preExistingLimits = preExisting;
 payload.analysis.nextSteps = [
-  ...(incomplete ? [INCOMPLETE_STEP] : []),
+  ...(incomplete ? incomplete.nextSteps.slice(0, 1) : []),
+  ...(preExisting?.diagnosticCount ? [PRE_EXISTING_STEP] : []),
   ...(!structural ? ['Pass before (CLI: --before) with a pre-edit graph to check cycles and lost callers.'] : []),
   'Duplication uses capped mapped bodies; inspect unavailable source and run relevant tests.',
 ];

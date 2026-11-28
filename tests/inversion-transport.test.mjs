@@ -54,8 +54,13 @@ test('ac_38 informational CLI/MCP preserve useful partial answers with shared in
     // Decision tools continue to report inconclusive scope and withhold cleanup proposals.
     const impact = await call('codeweb_impact', { symbol: 'beta' }); assert.equal(impact.analysis.status, 'incomplete');
     const dead = await call('codeweb_deadcode', {}); assert.equal(dead.safe.length, 0);
+    // AC-41: a gate stays inconclusive when the diagnostic touches the change (a.js's module code
+    // calls the changed beta), and reports it as a pre-existing limit when nothing changed.
     const review = await call('codeweb_review', { changed: 'b.js', gate: true }); assert.equal(review.verdict.status, 'inconclusive');
-    const diff = await call('codeweb_diff', { before: gp, after: gp }); assert.equal(diff.status, 'inconclusive');
+    assert.equal(review.analysis.completeness.diagnostics[0].reason, 'neighbor');
+    const diff = await call('codeweb_diff', { before: gp, after: gp });
+    assert.equal(diff.status, undefined); assert.equal(diff.ok, true);
+    assert.equal(diff.analysis.preExistingLimits.diagnosticCount, 1);
     // A missing match is still a qualified partial answer, not a transport failure.
     const missing = await call('codeweb_explain', { symbol: 'does-not-exist' });
     assert.equal(missing.found, false); assert.equal(missing.analysis.completeness.status, 'incomplete');

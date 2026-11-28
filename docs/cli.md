@@ -52,7 +52,9 @@ A clean structural verdict does not prove runtime correctness. Unknown coverage 
 `doctor --json` returns `ok`, named `pass`, `fail`, or `unknown` checks, and an unverified editor connection. Required failures or unknown freshness return exit 2.
 Successful local diagnostics return exit 0. Use a caller query inside your client to check its connection.
 
-`gate --report-only` retains the regression verdict but returns exit 0 for a completed, validated finding. Usage errors, failed analysis, missing refs, and interruptions still fail.
+`gate --report-only` retains the regression verdict but returns exit 0 for a completed, validated finding, and for an inconclusive result caused only by pre-existing limits under `--on-incomplete fail`. Usage errors, failed analysis, change-scoped incompleteness, missing refs, and interruptions still fail.
+
+`gate --on-incomplete warn|fail` (env `CODEWEB_ON_INCOMPLETE`; the flag wins) controls pre-existing analysis limits outside the change. `warn`, the default, lists them in the digest without blocking. `fail` makes them block with exit 2. `diff` accepts the same flag.
 Blocking is the default. See [the gate guide](ci-gate.md) for Action inputs and output codes.
 
 ### Directories with a reserved name
@@ -236,14 +238,31 @@ New evidence receipts use relation version 2 for reference-aware impact witnesse
 Version 1 records remain readable; reconciliation across analyzer versions is inconclusive
 and preserves the original receipt.
 
-Diff and review comparisons involving a diagnosed incomplete snapshot return
-`ok:false`, `status:"inconclusive"`, diagnostics in `analysis.completeness`, and exit 2.
+Diff, review and the CI gate scope completeness to the change. Each graph indexes every
+diagnostic in `meta.analysis.files` as `[code, line, key]`. The key hashes the code and masked
+evidence, so a line shift keeps its identity.
+
+A diagnostic blocks when it is new in the after snapshot, sits in a changed file (either
+snapshot), or sits in a changed symbol or one of its mapped callers and callees. A blocking result
+returns `ok:false`, `status:"inconclusive"` and exit 2. `analysis.completeness` lists the blocking
+diagnostics with a `reason`: `new`, `changed-file`, `changed-symbol`, `neighbor` or `removed`.
+
 Inspect the locations and callers in source; this result cannot establish a clean gate.
+`review --gate` is also inconclusive when no changed file is mapped.
+
+Diagnostics present in both snapshots outside the change appear in `analysis.preExistingLimits`
+with their count and samples, and do not block. Diagnostics in generated or vendored files are
+counted as `excluded` and never block.
+
+An `ambiguous-call-target` that persists outside the changed symbols is a recall limit, counted as
+`recallLimits`, even in a changed file. One that is new, removed, or inside a changed symbol blocks:
+the change added or removed a call the map cannot see.
+
 MCP preserves structured inconclusive results. Existing complete-baseline regressions
-return exit 1; a comparison with no detected regression or incompleteness returns 0.
+return exit 1; a comparison with no detected regression or change-scoped incompleteness returns 0.
 
 Diagnostics survive caches and refreshes. Both comparison snapshots matter: repairing
-the current source does not validate an incomplete baseline. Recover and inspect the
+a changed file does not validate its incomplete baseline. Recover and inspect the
 pre-edit source before starting a new baseline; never replace it merely to turn a
 failed comparison green. Skipped duplication checks and behavioral limits still apply.
 

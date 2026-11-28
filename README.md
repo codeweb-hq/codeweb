@@ -339,8 +339,11 @@ The loop an agent runs:
    Do not capture another baseline during repair: `baseline:true` replaces the original.
    Ordinary and automatic refreshes preserve it. Start a new baseline for the next task.
 
-Known unsupported same-line JS/TS declarations produce `status: "inconclusive"` and
-`ok:false` instead of a clean gate. Inspect the diagnostic locations and callers in source.
+Known unsupported same-line JS/TS declarations in the files you changed, or in their mapped
+callers and callees, produce `status: "inconclusive"` and `ok:false` instead of a clean gate.
+Inspect the diagnostic locations and callers in source.
+
+Limits elsewhere that predate the edit are listed as pre-existing and do not block.
 The detector covers known layouts; no diagnostic does not prove complete extraction.
 
 Read `analysis.checks`: a skipped check is not a pass. Refresh drops overlap evidence, so

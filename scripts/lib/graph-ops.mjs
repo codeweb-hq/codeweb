@@ -1,4 +1,4 @@
-import { incompleteAnalysis } from './analysis-completeness.mjs';
+import { scopedCompleteness, changeScope } from './analysis-completeness.mjs';
 // codeweb shared graph primitives — pure functions over a graph.json object (see graph-schema.md).
 // Imported by scripts/query.mjs and scripts/diff.mjs so the call/cycle/orphan logic lives ONCE
 // (codeweb dogfooding its own anti-duplication mission). No I/O, no process.exit — callers own
@@ -602,7 +602,9 @@ export function structuralRegressions(before, after) {
 //                            blocks any surviving symbol whose call-callers drop to zero.
 // Duplication belongs to the presenter's own pipeline (diff's confirmed-overlap delta, review's
 // incremental pass): pass the list via newDuplications, or null when this scope can't see it.
-export function gateVerdict(before, after, { exemptExported = false, newDuplications = null, scope = 'edges-only' } = {}) {
+// AC-41: `completeness` takes a precomputed scopedCompleteness().blocking (diff-core shares one
+// classification between payload and verdict); otherwise the change scope is derived from the graphs.
+export function gateVerdict(before, after, { exemptExported = false, newDuplications = null, scope = 'edges-only', onIncomplete = 'warn', completeness } = {}) {
   let newCycles, lostCallers;
   if (exemptExported) {
     const b = normalizeGraph(before), a = normalizeGraph(after);
@@ -627,7 +629,8 @@ export function gateVerdict(before, after, { exemptExported = false, newDuplicat
     newCycles = sr.newCycles;
     lostCallers = sr.lostCallers.map((id) => ({ id, exported: aExports.get(id) || false, exempted: false }));
   }
-  const incomplete = incompleteAnalysis(before, after);
+  const incomplete = completeness !== undefined ? completeness
+    : scopedCompleteness(before, after, { ...changeScope(before, after), onIncomplete, roleOf }).blocking;
   const blocking = lostCallers.filter((l) => !l.exempted);
   return {
     ok: !incomplete && newCycles.length === 0 && blocking.length === 0 && !(newDuplications && newDuplications.length),

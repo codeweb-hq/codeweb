@@ -2,7 +2,8 @@
 // the scan-cache write-back, and the one-line banner. Moved verbatim from runExtract.
 
 import { join } from 'node:path';
-import { extractionAnalysis } from './analysis-completeness.mjs';
+import { extractionAnalysis, analysisSummary } from './analysis-completeness.mjs';
+import { LOC_CAP } from './extract-scan.mjs';
 import { langOf } from './languages.mjs';
 import { ExtractError } from './extract-discover.mjs';
 import { writeScanCache } from './extract-cache.mjs';
@@ -17,6 +18,7 @@ export function assemble(run) {
   const rootFwd = root.replace(/\\/g, '/').replace(/\/+$/, '');
   const targetLabel = opts.target || rootFwd.split('/').slice(-2).join('/') || rootFwd;
   const languages = [...new Set([...files.map(langOf), ...(jsonMappedCount ? ['json'] : [])])].sort(); // 'json' only when the map holds json nodes
+  const locCappedCount = nodes.filter((n) => n.locCapped).length;
   const fragment = {
     meta: {
       root: rootFwd, target: targetLabel, engine: useCtags ? 'ctags' : 'regex',
@@ -33,6 +35,7 @@ export function assemble(run) {
         : {}),
       languages, symbols: nodes.length,
       analysis: extractionAnalysis(analysisParts),
+      ...(locCappedCount ? { locCapped: locCappedCount } : {}),
       sources, // per-file {s: size, m: mtimeMs, h: sha1} staleness stamps (h powers the verify tier — finding 4)
       // files with dynamic-dispatch patterns — the honest asterisk on every "0 callers" answer
       ...(dynamicFiles.length ? { dynamic: { files: dynamicFiles.length, sample: dynamicFiles.slice(0, 3) } } : {}),
@@ -50,7 +53,7 @@ export function assemble(run) {
   if (nodes.length === 0 && !opts.allowEmpty) {
     throw new ExtractError(1, `[extract] 0 symbols found in ${files.length} supported file(s) under ${root} — the files parsed but defined no functions, classes, or methods.\n` +
       '[extract]   is this the right directory? Pass --allow-empty to proceed with an empty map.' +
-      (fragment.meta.analysis.status === 'incomplete' ? `\n[extract] analysis incomplete: ${JSON.stringify(fragment.meta.analysis)}` : ''));
+      (fragment.meta.analysis.status === 'incomplete' ? `\n[extract] analysis incomplete: ${JSON.stringify(analysisSummary(fragment.meta.analysis))}` : ''));
   }
   if (newCache && !ast.loadFailed && run.cacheDirty) writeScanCache(opts.cache, newCache, run);
   return { fragment, banner: bannerOf(run, fragment) };
@@ -71,7 +74,8 @@ function bannerOf(run, fragment) {
     : '';
   const astState = ast.loadedThisRun ? 'loaded' : (!astAvailable || ast.loadFailed) ? 'off' : 'idle';
   const banner = `[extract] ${nodes.length} symbols, ${edges.length} edges (${edges.length - importEdgeCount} call + ${importEdgeCount} import) from ${files.length} files${jsonMappedCount ? ` (+${jsonMappedCount} json)` : ''} (${useCtags ? 'ctags' : 'regex'}${opts.engine !== 'regex' && astProbe.ts ? '+tree-sitter' : ''} engine); dropped ${ambiguousDropped} ambiguous bare-call edges (${shortNameDropped} short-name)${dispatchNote}; scanned ${scanCount}/${files.length} file(s); edged ${edgedCount}/${edgeFiles.length}${opts.cache ? ' (cache on)' : ''}; ast: ${astState}`;
+  const locCapBanner = fragment.meta.locCapped ? `\n[extract] capped ${fragment.meta.locCapped} symbol span(s) at ${LOC_CAP} lines; node.locCapped keeps each true span.` : '';
   const diagnosticBanner = fragment.meta.analysis.status === 'incomplete'
     ? `\n[extract] analysis incomplete: ${fragment.meta.analysis.diagnosticCount} known extraction limitation(s); inspect meta.analysis.diagnostics (file/line/column/evidence).` : '';
-  return banner + diagnosticBanner;
+  return banner + locCapBanner + diagnosticBanner;
 }

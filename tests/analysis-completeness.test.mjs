@@ -86,7 +86,8 @@ test('ac_27: default partial extraction and cold/stamp/hash caches retain diagno
   } finally { cleanup(f.root); }
 });
 
-test('ac_27: default CLI partial maps and both snapshot sides are inconclusive; supported red/green controls remain', async () => {
+// AC-41 narrows AC-27: a NEW diagnostic, or one in a changed file (either snapshot), is inconclusive.
+test('ac_27: a new diagnostic in a changed file, and a baseline diagnostic in a changed file, are inconclusive; supported red/green controls remain', async () => {
   const f = partial(aGreen);
   try {
     const opts = { path: f.src, ctags: false, engine: 'regex' };
@@ -101,8 +102,12 @@ test('ac_27: default CLI partial maps and both snapshot sides are inconclusive; 
     assert.equal(d.payload.status, 'inconclusive');
     assert.equal(d.payload.analysis.checks.cycles, 'incomplete');
     assert.equal(d.payload.analysis.completeness.diagnostics[0].snapshot, 'after');
-    assert.equal(diffGraphs(after, before).code, 2, 'incomplete baseline also blocks');
+    assert.equal(d.payload.analysis.completeness.diagnostics[0].reason, 'new');
+    const reversed = diffGraphs(after, before);
+    assert.equal(reversed.code, 2, 'an incomplete baseline of a changed file also blocks');
+    assert.equal(reversed.payload.analysis.completeness.diagnostics[0].reason, 'changed-file');
     assert.equal(gateVerdict(before, after).ok, false, 'shared simulation/codemod gate cannot claim clean');
+    assert.equal(gateVerdict(after, after).ok, true, 'an unchanged snapshot is a pre-existing limit, not a block');
     const md = gateComment(d.payload, { graph: after, upgrade: false });
     assert.match(md, /gate inconclusive/); assert.match(md, /a\.js:1/); assert.doesNotMatch(md, /✅ no structural regressions/);
     writeFileSync(join(f.src, 'a.js'), aRed);
@@ -112,7 +117,7 @@ test('ac_27: default CLI partial maps and both snapshot sides are inconclusive; 
   } finally { cleanup(f.root); }
 });
 
-test('ac_27: CLI refresh/baseline, query and review carry incomplete analysis through repair', () => {
+test('ac_27: CLI refresh/baseline, query and review carry change-touching incomplete analysis through repair', () => {
   const f = partial(aGreen);
   try {
     const run = (name, args) => runNode(script(name), args, { env: { CODEWEB_ENGINE: 'regex' } });
@@ -149,7 +154,7 @@ test('ac_27: CLI refresh/baseline, query and review carry incomplete analysis th
 
 const call = (id, name, args) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
 const payload = (r) => { assert.ok(!r.result.isError, r.result.content?.[0]?.text); return JSON.parse(r.result.content[0].text); };
-test('ac_27: MCP fast and spawned gate paths preserve structured inconclusive results and baseline bytes', async () => {
+test('ac_27: MCP fast and spawned gate paths preserve structured inconclusive results for a changed file and baseline bytes', async () => {
   const f = partial(aGreen);
   const h = startServer({ cwd: f.root, env: { CODEWEB_WS: f.ws, CODEWEB_ENGINE: 'regex', CODEWEB_NO_AUTOREFRESH: '1', CODEWEB_NO_STATS: '1' } });
   try {

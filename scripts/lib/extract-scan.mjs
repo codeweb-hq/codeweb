@@ -11,6 +11,10 @@ import { createOwnerStack } from './enclosing.mjs'; // finding #21: live open-cl
 import { sha1 } from './hash.mjs';
 import { langOfPath, isJsTs as isJsTsPath } from './languages.mjs';
 
+// ENG-28: node `loc` is capped so body readers stay bounded; a capped node carries `locCapped` (its
+// true span) and meta.locCapped counts them, so the cap is reported instead of silent.
+export const LOC_CAP = 2000;
+
 /**
  * finding 8: one mask per file per language. maskPy previously ran up to 4x per Python file
  * (symbol scan, extents, import binding, edge scan) and maskJs 2x per JS-family file (extents +
@@ -222,7 +226,7 @@ export async function scanFiles(run) {
       // real body extent (brace match / dedent), NOT next-symbol-line — so the last symbol can't
       // run to EOF and absorb the trailing top-level code (the fabricated-edge bug).
       const end = Math.min(bodyEnd(scanLines, start - 1, lang?.indentExtents ?? false) + 1, total);
-      const loc = Math.min(end - start + 1, 2000);
+      const loc = Math.min(end - start + 1, LOC_CAP);
       // Owner-qualified id (`file:Type.method`, matching the tree-sitter tier's scheme). Rust/Go owners
       // come from the scan (impl/receiver); Python + JS/TS methods resolve to the ENCLOSING class range
       // (classes precede their methods in the line-sorted ranges). Same-file same-name methods across
@@ -240,6 +244,7 @@ export async function scanFiles(run) {
       ranges.push(range);
       if (s.kind === 'class') openClasses.push(range);
       const node = { id, label: s.name, kind: s.kind, file: r, line: start, loc, exports: s.exports, domain: '', summary: '', role: fileRole };
+      if (end - start + 1 > LOC_CAP) node.locCapped = end - start + 1; // ENG-28: the cap is reported, never silent
       if (s.kind === 'function' || s.kind === 'method') {
         node.signature = parseSignature(lines[start - 1] || '', s.name, isPy); // F3: contract for callers
         // F4: approximate cyclomatic complexity + max nesting from the SAME body extent (lines [start, end]).
@@ -284,7 +289,7 @@ export async function scanFiles(run) {
       for (const m of tsResult.methods) {
         const start = m.line;
         const end = Math.min(m.endLine, total);
-        const loc = Math.min(end - start + 1, 2000);
+        const loc = Math.min(end - start + 1, LOC_CAP);
         const body = lines.slice(start - 1, end).join('\n');
         let mid = m.id;
         // finding #12: a cross-tier id collision suffixes '@' + 1-based start line (the regex tier's
@@ -296,6 +301,7 @@ export async function scanFiles(run) {
         ranges.push({ id: mid, name: m.label, start, end, kind: 'method' });
         nodes.push({
           id: mid, label: m.label, kind: 'method', file: r, line: start, loc,
+          ...(end - start + 1 > LOC_CAP ? { locCapped: end - start + 1 } : {}),
           exports: false, domain: '', summary: '', role: fileRole,
           signature: parseSignature(lines[start - 1] || '', m.label, false),
           complexity: m.complexity,

@@ -30,7 +30,7 @@ import { findSymbols } from './lib/find-core.mjs';
 import { buildBrief } from './lib/brief-core.mjs';
 import { buildCards } from './lib/explain-core.mjs'; // finding 20: explain's card assembler, in-process
 import { buildContextPack } from './lib/context-core.mjs'; // finding 20: context-pack's assembler, in-process
-import { qualifyInformation } from './lib/analysis-completeness.mjs';
+import { qualifyInformation, analysisSummary } from './lib/analysis-completeness.mjs';
 import { bump, attachActivity, receiptPayload } from './lib/stats.mjs';
 import { sourceReader, editDistance, graphNotFound } from './lib/cli.mjs';
 import { BANDS, BODY_LINE_CAP } from './lib/shingles.mjs';
@@ -373,7 +373,7 @@ function handleMap(id, args, meta) {
     let stats = '', analysis;
     try {
       const g = JSON.parse(readFileSync(graphPath, 'utf8'));
-      analysis = g.meta?.analysis;
+      analysis = analysisSummary(g.meta?.analysis);
       // ACTIVATION A4: same findings vocabulary as every other surface (raw overlap count read
       // as a contradiction next to the triple).
       stats = `${(g.nodes || []).length} symbols, ${(g.edges || []).length} edges, ${(g.domains || []).length} domains — ${bucketsLine(findingBuckets(g.overlaps))}`;
