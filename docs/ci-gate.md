@@ -40,7 +40,6 @@ jobs:
       - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
         with:
           target: src             # subdirectory to analyze (default: .)
-          codeweb-ref: v0.16.1    # pin the engine too — see below
           comment: true           # post the structural review as a sticky PR comment
           history: true           # keep a cross-PR trend line in the comment (Actions cache)
 ```
@@ -48,12 +47,25 @@ jobs:
 `fetch-depth: 0` is **required**: the gate materializes the PR base commit to build the "before"
 graph, so the full history must be present.
 
-**Pin the action to a release tag** (`@v0.14.0`-style, as above), not `@main` — a moving ref can
-change your gate's verdict semantics under you. Pin the engine as well: `codeweb-ref` accepts a
-branch, tag, or commit sha, and it defaults to `main` so the zero-config path keeps working.
+**Pin the action to a release tag** (`@v0.16.1`-style, as above) or a commit sha, not `@main`: a
+moving ref can change your gate's verdict semantics under you.
 
-Pin both to the same tag. The Action ref selects the workflow steps; `codeweb-ref` selects the
-engine those steps clone and run. Left unpinned, either one can move under a green build.
+That one pin covers everything. The runner downloads the codeweb repository at the ref in your
+`uses:` line, and the Action runs the gate from that download. It clones nothing at run time.
+
+Action releases up to v0.16.1 still clone codeweb `main` unless you also set `codeweb-ref` to the same tag.
+On those releases, add that input with the tag you pin.
+
+`codeweb-ref` is a deprecated override. Leave it unset. If you set it to a branch, tag, or commit
+sha, the Action clones codeweb at that ref and runs that code instead, and the job log shows a
+warning, because the Action pin no longer covers the code that runs.
+
+**Node:** the gate needs Node 22 or newer. The Action uses the job's Node when it is 22 or newer,
+and leaves it alone.
+
+If the job has no Node, or an older one, the Action installs Node 22 with `actions/setup-node`
+and logs a notice. Later steps in the same job then also run on Node 22. To avoid that, set up
+Node 22+ before the gate, or run the gate in its own job as the example does.
 
 **Monorepos:** the gate analyzes one `target` per invocation. Gate several packages with a
 matrix — each package gets its own verdict, comment, and (with `history: true`) its own trend:
@@ -68,7 +80,6 @@ matrix — each package gets its own verdict, comment, and (with `history: true`
       - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
         with:
           target: ${{ matrix.target }}
-          codeweb-ref: v0.16.1
 ```
 
 ## The gate as a reviewer (`comment: true`)
@@ -148,7 +159,7 @@ npx -y @ghostlygawd/codeweb gate --base origin/main --target src --report-only
 The structural verdict and Markdown digest keep the regression finding. Only a completed regression changes from exit 1 to exit 0 in report-only mode.
 Missing refs, failed graph builds, usage errors, and interrupted analysis still fail. Blocking remains the default.
 
-For the Action, add `report-only: true` under `with:`. Use an Action ref and matching engine ref that contain this option; earlier releases do not support it.
+For the Action, add `report-only: true` under `with:`. Use an Action ref that contains this option; earlier releases do not support it.
 The Action keeps the original gate exit code in its `verdict-code` output: 0 for clean, 1 for regression, and 2 for setup or analysis error.
 
 ## Check setup before the first query
