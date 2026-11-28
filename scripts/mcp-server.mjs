@@ -19,7 +19,7 @@
 
 import { createInterface } from 'node:readline';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { dirname, join, resolve, basename } from 'node:path';
+import { dirname, join, resolve, basename, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGraph, resolveSymbol, suggestSymbols, findingBuckets, bucketsLine } from './lib/graph-ops.mjs';
 import { readHistory } from './lib/history.mjs'; // RETENTION R1/R8: the brief's progression tail
@@ -635,8 +635,10 @@ function handleToolCall(id, params) {
   args = withoutNullOptionals(tool, args);
   // T6.2 (lead ruling): with no roots, no CLAUDE_PROJECT_DIR and no usable cwd (Codex 0.172), the
   // first codeweb_map with an explicit absolute target adopts it as the session's project, so the
-  // confinement below then treats it as a declared root.
-  if (tool.map && args.target != null && !currentProject().dir) {
+  // confinement below then treats it as a declared root. A target the operator already allows
+  // (CODEWEB_ALLOW_PATHS) needs no adoption.
+  if (tool.map && args.target != null && !currentProject().dir
+    && (typeof args.target !== 'string' || !isAbsolute(args.target) || confineToRoots(args.target, serverAllowedRoots()).problem)) {
     const adopt = adoptionProblem(args.target);
     if (adopt.problem) return errResult(id, adopt.problem);
     adoptedRoot = adopt.root;
