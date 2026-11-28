@@ -59,7 +59,7 @@ const USAGE = `usage: run.mjs [<SRC>] [--target <label>] [--out-dir <dir>] [--op
 
 Package commands:
   codeweb setup --client <client>  print a project setup recipe
-  codeweb doctor                  check local setup and graph state
+  codeweb doctor [<target>]       check local setup and graph state (same as --doctor)
   codeweb review <graph>           review a change; add --help for options
   codeweb gate --base <ref>        check structural changes against a git ref
   codeweb -- review               map a directory named review (or use ./review)`;

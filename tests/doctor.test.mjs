@@ -52,7 +52,10 @@ test('ac_24: directory discovery and explicit workspace override are visible', (
   try {
     const ws = join(root, '.codeweb'); mkdirSync(ws);
     const nested = join(root, 'src'); mkdirSync(nested);
-    writeFileSync(join(ws, 'graph.json'), JSON.stringify({ meta: { root }, nodes: [{ id: 'a' }], edges: [] }));
+    // T7.3: one verdict for every doctor spelling, so the discovered graph carries source stamps.
+    writeFileSync(join(nested, 'a.js'), 'function a() {}');
+    const st = statSync(join(nested, 'a.js'));
+    writeFileSync(join(ws, 'graph.json'), JSON.stringify({ meta: { root, sources: { 'src/a.js': { s: st.size, m: Math.round(st.mtimeMs) } } }, nodes: [{ id: 'a' }], edges: [] }));
     let r = runNode(script('doctor.mjs'), [nested, '--json'], { env: { CODEWEB_WS: '' } });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(JSON.parse(r.stdout).graph.path, join(ws, 'graph.json'));
