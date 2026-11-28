@@ -12,6 +12,16 @@ export const diagnosticKey = (code, evidence) => sha1(`${code}\0${evidence ?? ''
 export const indexEntry = (code, line, evidence) => [code, line, diagnosticKey(code, evidence)];
 // Answers carry the bounded summary; the uncapped per-file index stays in the graph file.
 export const analysisSummary = (a) => { if (!a) return a; const { files, ...summary } = a; return summary; };
+// T2.5 (CLI-04): the stable completeness summary every map result carries (`run.mjs --json`,
+// the stdout banner, doctor). recallLimitCount counts the uncapped per-file index when present.
+export function mapAnalysisSummary(a) {
+  if (!a || typeof a.status !== 'string') return { status: 'unknown', diagnosticCount: null, recallLimitCount: null };
+  const entries = a.files && typeof a.files === 'object' ? Object.values(a.files).flat() : (a.diagnostics || []).map((d) => [d?.code]);
+  return { status: a.status, diagnosticCount: a.diagnosticCount ?? 0, recallLimitCount: entries.filter((e) => RECALL_LIMIT_CODES.has(e?.[0])).length };
+}
+// One wording for the map's "incomplete" notice (AC-41: gates block only on limits a change touches).
+export const NOT_BLOCKING_NOTE = 'pre-existing limits do not block gates';
+export const incompleteNotice = (n) => `analysis incomplete (${n} limit${n === 1 ? '' : 's'} — see graph.meta.analysis.diagnostics; ${NOT_BLOCKING_NOTE})`;
 export const INCOMPLETE_STEP = 'Analysis incomplete: declarations or usage targets may be missing or ambiguous. Inspect the diagnostic locations and their consumers in source; do not accept this graph as a clean gate.';
 
 export function sameLineDeclarations(masked, file) {

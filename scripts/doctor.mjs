@@ -9,8 +9,23 @@ import { nearestWorkspace, checkStaleness, parseArgs, die, emitJson, emitText, s
 import { probeAst } from './lib/ts-engine.mjs';
 import { trustGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: a root outside the workspace reads as unavailable
 import { spawnCtags } from './lib/external-tools.mjs';
+import { SCANNER_VERSION } from './extract-symbols.mjs'; // CLI-26: compared with the graph's recorded scanner
+import { mapAnalysisSummary, NOT_BLOCKING_NOTE } from './lib/analysis-completeness.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+// CLI-26: the version of the codeweb package that owns a PATH executable (nearest package.json
+// with this package's name, at most three directories up), or null when it is not one of ours.
+function packageVersionOf(executable, name) {
+  let dir = dirname(executable);
+  for (let i = 0; i < 3; i++, dir = dirname(dir)) {
+    try {
+      const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+      if (p?.name === name) return typeof p.version === 'string' ? p.version : null;
+    } catch { /* keep walking */ }
+  }
+  return null;
+}
 
 export function diagnoseSetup({ cwd = process.cwd(), graphPath = null } = {}) {
   cwd = resolve(cwd);
@@ -23,12 +38,17 @@ export function diagnoseSetup({ cwd = process.cwd(), graphPath = null } = {}) {
     const found = paths.find((p) => { try { return statSync(p).isFile(); } catch { return false; } });
     pathExecutables[name] = found ? realpathSync(found) : null;
   }
+  const pathVersions = Object.fromEntries(Object.entries(pathExecutables).map(([name, p]) => [name, p ? packageVersionOf(p, packageInfo.name) : null]));
   const installation = {
     root: ROOT, version: packageInfo.version,
     kind: existsSync(join(ROOT, '.git')) ? 'checkout' : 'packaged',
     entrypoint: resolve(process.argv[1] || fileURLToPath(import.meta.url)),
-    nodeExecutable: process.execPath, nodeVersion: process.version, pathExecutables,
+    nodeExecutable: process.execPath, nodeVersion: process.version, pathExecutables, pathVersions,
   };
+  for (const [name, v] of Object.entries(pathVersions)) {
+    if (v && v !== packageInfo.version) issues.push({ code: 'version-skew', level: 'warning', executable: name, pathVersion: v, runningVersion: packageInfo.version,
+      next: `PATH ${name} is v${v} (${pathExecutables[name]}) but this doctor runs v${packageInfo.version}; agents and hooks that call ${name} get v${v}. Install one version or call this one by path.` });
+  }
   const targetExists = existsSync(cwd) && statSync(cwd).isDirectory();
   if (!targetExists) issues.push({ code: 'target-missing', level: 'error', next: 'Pass an existing source directory as the target.' });
   const override = process.env.CODEWEB_WS ? resolve(process.env.CODEWEB_WS, 'graph.json') : null;
@@ -46,6 +66,22 @@ export function diagnoseSetup({ cwd = process.cwd(), graphPath = null } = {}) {
       graph.symbols = g.nodes.length;
       graph.engine = g.meta?.engine || 'unknown';
       graph.baseline = existsSync(join(dirname(path), 'graph.baseline.json')) ? join(dirname(path), 'graph.baseline.json') : null;
+      // CLI-26: a map built by another codeweb or scanner can disagree with what this version extracts.
+      graph.codewebVersion = g.meta?.codewebVersion ?? null;
+      graph.scannerVersion = g.meta?.scannerVersion ?? null;
+      const remap = [process.execPath, join(ROOT, 'scripts/run.mjs'), graph.root || cwd];
+      if (graph.codewebVersion == null) {
+        issues.push({ code: 'graph-version-skew', level: 'warning', next: `The graph has no recorded codeweb version (built before versions were stamped); remap with v${packageInfo.version}.`, command: remap });
+      } else if (graph.codewebVersion !== packageInfo.version || graph.scannerVersion !== SCANNER_VERSION) {
+        issues.push({ code: 'graph-version-skew', level: 'warning', next: `The graph was built by v${graph.codewebVersion} (scanner ${graph.scannerVersion ?? 'unknown'}); this is v${packageInfo.version} (scanner ${SCANNER_VERSION}). Remap so answers match this version.`, command: remap });
+      }
+      // CLI-26: incomplete analysis is the most common gate surprise; name it with its count.
+      graph.analysis = mapAnalysisSummary(g.meta?.analysis);
+      if (graph.analysis.status === 'incomplete') {
+        const n = graph.analysis.diagnosticCount;
+        issues.push({ code: 'graph-incomplete', level: 'warning', diagnosticCount: n, recallLimitCount: graph.analysis.recallLimitCount,
+          next: `${n} known extraction limit${n === 1 ? '' : 's'}; see graph.meta.analysis.diagnostics. Gates block only on limits a change touches; ${NOT_BLOCKING_NOTE}.` });
+      }
       const sourceAvailable = !!graph.root && existsSync(graph.root) && statSync(graph.root).isDirectory();
       if (!sourceAvailable) issues.push({ code: 'source-unavailable', level: 'error', next: 'Restore graph.meta.root or remap the repository at its current source root.' });
       const stamped = Object.keys(g.meta?.sources || {}).length > 0;
@@ -148,9 +184,16 @@ if (opts.client) {
   catch { result = { status: 'fail', message: 'Cannot read the supplied configuration file.' }; }
   add('configuration', result.status, result.message);
 }
+// CLI-26: version skew and incomplete analysis, from the same diagnosis --doctor prints.
+const setup = diagnoseSetup({ graphPath: opts.graph });
+const skew = setup.issues.filter((i) => i.code === 'version-skew' || i.code === 'graph-version-skew');
+add('version', skew.length ? 'warn' : 'pass', skew.length ? skew.map((i) => i.next).join(' ') : `PATH executables and the graph match v${setup.installation.version}.`, false);
+const incompleteIssue = setup.issues.find((i) => i.code === 'graph-incomplete');
+if (incompleteIssue) add('analysis', 'warn', incompleteIssue.next, false);
+else if (setup.graph.analysis) add('analysis', 'pass', 'The map records no known extraction limits.', false);
 add('editor', 'unknown', 'Editor connection is unverified. A local server check does not establish an editor connection. Run a caller query in your client.', false);
 const ok = checks.every(check => !check.required || check.status === 'pass');
-const report = { ...diagnoseSetup({ graphPath: opts.graph }), ok, checks, editorConnection: 'unverified' };
+const report = { ...setup, ok, checks, editorConnection: 'unverified' };
 if (opts.json) emitJson(report, ok ? 0 : 2);
 else emitText(checks.map(check => `${check.status.toUpperCase()} ${check.name}: ${check.message}`).join('\n'), ok ? 0 : 2);
 

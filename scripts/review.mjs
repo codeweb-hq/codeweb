@@ -173,7 +173,8 @@ if (newDuplications.length) {
   console.log(`  NEW DUPLICATION (body-confirmed) — ${newDuplications.length}:`);
   for (const d of newDuplications) console.log(`    x ${d.id} duplicates ${d.dupOf} (${(d.sim * 100).toFixed(0)}%)`);
 }
-for (const step of payload.analysis.nextSteps) console.log(`  analysis: ${step}`);
+// CLI-28: a step already printed as a reason above is not repeated.
+for (const step of payload.analysis.nextSteps) if (!payload.analysis.reasons.includes(step)) console.log(`  analysis: ${step}`);
 if (payload.evidence) {
   const { renderEvidence } = await import('./lib/evidence-service.mjs');
   console.log(renderEvidence(payload.evidence));

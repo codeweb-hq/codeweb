@@ -180,7 +180,7 @@ test('FR7: the result block rides stdout (2>/dev/null-surviving); stage progress
   } finally { cleanup(dir); }
 });
 
-test('FR8: --json emits exactly one parseable line on stdout with the five keys — no text block', () => {
+test('FR8: --json emits exactly one parseable line on stdout with the six keys — no text block', () => {
   const dir = tmpDir('codeweb-firstrun-');
   try {
     writeTree(dir, DUP_FIXTURE);
@@ -190,7 +190,7 @@ test('FR8: --json emits exactly one parseable line on stdout with the five keys 
     const lines = r.stdout.split('\n').filter((l) => l.trim());
     assert.equal(lines.length, 1, `exactly one stdout line (got ${lines.length}: ${r.stdout})`);
     const j = JSON.parse(lines[0]);
-    assert.deepEqual(Object.keys(j).sort(), ['actionable', 'reused', 'symbols', 'version', 'ws'], 'the five keys, nothing else');
+    assert.deepEqual(Object.keys(j).sort(), ['actionable', 'analysis', 'reused', 'symbols', 'version', 'ws'], 'the six keys, nothing else (T2.5 added analysis)');
     assert.equal(j.ws, ws, 'ws is the workspace path');
     assert.ok(typeof j.symbols === 'number' && j.symbols > 0, 'symbols from the banner');
     assert.ok(typeof j.actionable === 'number', 'actionable from the banner');

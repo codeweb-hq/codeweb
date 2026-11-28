@@ -161,6 +161,10 @@ export function emitText(text, code = 0) {
  *  check (MCP-01) returns it verbatim so both transports say the same thing. */
 export const graphNotFound = (abs) => `graph not found: ${abs} — build it first (run /codeweb, or: node scripts/run.mjs <target> --out-dir <target>/.codeweb)`;
 
+// CLI-28: the incomplete-analysis notice prints once per process (review/diff load two or three
+// graphs). run.mjs sets CODEWEB_QUIET_ANALYSIS=1 for its stages and prints the notice once itself;
+// a tool whose own output already states it passes analysisNotice:false.
+let analysisNoticed = false;
 /**
  * Resolve the graph path from an explicit arg, the CODEWEB_WS workspace, or — #5 — the nearest
  * `.codeweb/graph.json` above the cwd (the same walk-up the hooks and MCP server already use, via
@@ -170,7 +174,7 @@ export const graphNotFound = (abs) => `graph not found: ${abs} — build it firs
  * writes the graph back to disk and never reads source passes false, so a refused root is not
  * persisted as null.
  */
-export function loadGraph(pathArg, { usage = null, trustRoot = true } = {}) {
+export function loadGraph(pathArg, { usage = null, trustRoot = true, analysisNotice = true } = {}) {
   let graphPath = pathArg || (process.env.CODEWEB_WS ? `${process.env.CODEWEB_WS}/graph.json` : null);
   if (!graphPath) {
     const near = nearestWorkspace(process.cwd());
@@ -193,7 +197,10 @@ export function loadGraph(pathArg, { usage = null, trustRoot = true } = {}) {
   let graph;
   try { graph = normalizeGraph(JSON.parse(readFileSync(abs, 'utf8'))); }
   catch (e) { die(`${e.code === 'INVALID_GRAPH' ? 'invalid graph' : 'invalid JSON'} in ${abs}: ${e.message}`, 2); }
-  if (graph.meta?.analysis?.status === 'incomplete') console.error('[codeweb] analysis incomplete — inspect graph.meta.analysis.diagnostics; calls near those locations may be missing; gates block only when a diagnostic touches the change.');
+  if (graph.meta?.analysis?.status === 'incomplete' && analysisNotice && !analysisNoticed && process.env.CODEWEB_QUIET_ANALYSIS !== '1') {
+    analysisNoticed = true;
+    console.error('[codeweb] analysis incomplete — inspect graph.meta.analysis.diagnostics; calls near those locations may be missing; gates block only when a diagnostic touches the change.');
+  }
   // MCP-06/SEC-01: meta.root is untrusted data. A refused root is nulled in memory, so every
   // reader downstream answers "source unavailable" instead of reading where the file pointed.
   const rootProblem = trustRoot ? trustGraphRoot(graph, abs) : null;

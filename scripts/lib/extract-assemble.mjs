@@ -33,6 +33,8 @@ export function assemble(run) {
       ...(opts.engine !== 'regex' && astGrammarsUsed.size && !ast.loadFailed
         ? { astEngine: { runtime: ast.probe.runtime, grammars: Object.fromEntries([...astGrammarsUsed].sort().map((k) => [k, grammarStamp(k)])) } }
         : {}),
+      // CLI-26: which codeweb and scanner built this map, so doctor can name version skew.
+      codewebVersion: run.codewebVersion, scannerVersion: run.scannerVersion,
       languages, symbols: nodes.length,
       analysis: extractionAnalysis(analysisParts),
       ...(locCappedCount ? { locCapped: locCappedCount } : {}),
@@ -75,7 +77,8 @@ function bannerOf(run, fragment) {
   const astState = ast.loadedThisRun ? 'loaded' : (!astAvailable || ast.loadFailed) ? 'off' : 'idle';
   const banner = `[extract] ${nodes.length} symbols, ${edges.length} edges (${edges.length - importEdgeCount} call + ${importEdgeCount} import) from ${files.length} files${jsonMappedCount ? ` (+${jsonMappedCount} json)` : ''} (${useCtags ? 'ctags' : 'regex'}${opts.engine !== 'regex' && astProbe.ts ? '+tree-sitter' : ''} engine); dropped ${ambiguousDropped} ambiguous bare-call edges (${shortNameDropped} short-name)${dispatchNote}; scanned ${scanCount}/${files.length} file(s); edged ${edgedCount}/${edgeFiles.length}${opts.cache ? ' (cache on)' : ''}; ast: ${astState}`;
   const locCapBanner = fragment.meta.locCapped ? `\n[extract] capped ${fragment.meta.locCapped} symbol span(s) at ${LOC_CAP} lines; node.locCapped keeps each true span.` : '';
-  const diagnosticBanner = fragment.meta.analysis.status === 'incomplete'
+  // CLI-28: under run.mjs (CODEWEB_QUIET_ANALYSIS=1) the run reports completeness once, in its result.
+  const diagnosticBanner = fragment.meta.analysis.status === 'incomplete' && process.env.CODEWEB_QUIET_ANALYSIS !== '1'
     ? `\n[extract] analysis incomplete: ${fragment.meta.analysis.diagnosticCount} known extraction limitation(s); inspect meta.analysis.diagnostics (file/line/column/evidence).` : '';
   return banner + locCapBanner + diagnosticBanner;
 }
