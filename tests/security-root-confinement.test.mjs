@@ -344,7 +344,7 @@ test('SEC-01: a relative meta.root ("../outside") is refused — MCP context, CL
 
 test('SEC-01: a relative meta.root is refused by the pre-edit card', async () => {
   const name = 'rel-root-hook';
-  const root = relative(process.cwd(), OUTSIDE).replace(/\\/g, '/'); // the hook resolves against ITS cwd
+  const root = relative(process.cwd(), OUTSIDE).replace(/\\/g, '/'); // cwd-ok: the hook resolves against ITS cwd
   const { dir } = plantedRepo(name, { root, targetFile: 'src/app.js', callerFile: 'caller.js' });
   const { preview } = await import('../hooks/pre-edit-impact.mjs');
   const msg = await preview(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'src/app.js') } }));

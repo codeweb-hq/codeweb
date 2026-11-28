@@ -6,7 +6,9 @@ import { mkdtempSync, writeFileSync, existsSync, rmSync, symlinkSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-const pkg = resolve(process.env.CODEWEB_TEST_PACKAGE || '.');
+import { fileURLToPath } from 'node:url';
+// The checkout this file lives in, not the cwd (QA-21); CODEWEB_TEST_PACKAGE points at an install.
+const pkg = resolve(process.env.CODEWEB_TEST_PACKAGE || fileURLToPath(new URL('..', import.meta.url)));
 const scratch = process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir();
 const source = 'export function greet() {\n  return "hello";\n}\n';
 function fixture(fn) {

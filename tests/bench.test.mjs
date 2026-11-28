@@ -8,11 +8,11 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT } from './helpers.mjs';
 
 const HAS_RG = spawnSync('rg', ['--version'], { stdio: 'ignore' }).error == null;
 let TS_PATH = process.env.TS_MODULE || null;
-if (!TS_PATH) { try { TS_PATH = createRequire(join(process.cwd(), 'noop.js')).resolve('typescript'); } catch {} }
+if (!TS_PATH) { try { TS_PATH = createRequire(join(PLUGIN_ROOT, 'noop.js')).resolve('typescript'); } catch {} }
 
 // a hub symbol with three callers — passes the bench sampling filter (exported product
 // function, label >= 4 chars, fan-in >= 3)

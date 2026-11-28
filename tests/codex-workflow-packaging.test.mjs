@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {TOOL_SPECS,QUERY_TOOL_SPECS} from '../scripts/lib/tool-specs.mjs';
 
 test('ac_40 packaged coding skill resolves live MCP operations and ships with the analysis runtime',()=>{
@@ -12,7 +13,7 @@ test('ac_40 packaged coding skill resolves live MCP operations and ships with th
   const pkg=JSON.parse(readFileSync(new URL('../package.json',import.meta.url)));
   assert.ok(skill.includes(`  version: ${pkg.version}`),'skill metadata must match the packaged runtime');
   const cmd=process.platform==='win32'?'npm.cmd':'npm';
-  const packed=spawnSync(cmd,['pack','--dry-run','--json'],{encoding:'utf8',shell:process.platform==='win32',maxBuffer:4<<20});
+  const packed=spawnSync(cmd,['pack','--dry-run','--json'],{cwd:fileURLToPath(new URL('..',import.meta.url)),encoding:'utf8',shell:process.platform==='win32',maxBuffer:4<<20});
   assert.equal(packed.status,0,packed.stderr);
   const files=new Set(JSON.parse(packed.stdout)[0].files.map(f=>f.path));
   // PLG-09: Codex reads the portable Agent Plugins layout (root plugin.json + mcp.json + skills/);

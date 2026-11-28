@@ -24,7 +24,7 @@ test('every ctags spawn starts with --options=NONE and runs outside the target',
       '#!/usr/bin/env node',
       "const fs = require('fs');",
       'const args = process.argv.slice(2);',
-      "fs.appendFileSync(process.env.CTAGS_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\\n');",
+      "fs.appendFileSync(process.env.CTAGS_LOG, JSON.stringify({ args, cwd: process.cwd() }) + '\\n');", // cwd-ok: stub script text; it records the cwd ctags ran in
       "if (args.includes('--version')) { console.log('Universal Ctags 6.0.0 (shim)'); process.exit(0); }",
       "if (args.includes('-L')) for (const p of fs.readFileSync(0, 'utf8').split('\\n')) if (p.trim())",
       "  process.stdout.write(JSON.stringify({ _type: 'tag', name: 'ct_sym', line: 1, kind: 'function', path: p.trim() }) + '\\n');",
@@ -67,7 +67,7 @@ test('doctor probes ctags with --options=NONE outside the target', { skip: SHIM_
     writeFileSync(log, '');
     writeFileSync(join(bin, 'ctags'), [
       '#!/usr/bin/env node',
-      "require('fs').appendFileSync(process.env.CTAGS_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n');",
+      "require('fs').appendFileSync(process.env.CTAGS_LOG, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + '\\n');", // cwd-ok: stub script text; it records the cwd ctags ran in
       "console.log('Universal Ctags 6.0.0 (shim)');",
       '',
     ].join('\n'));

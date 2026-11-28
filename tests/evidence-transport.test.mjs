@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, dirname, basename, normalize } from 'node:path';
 import { stampGraph } from './helpers.mjs';
 
-const script = (f) => resolve('scripts', f);
+import { PLUGIN_ROOT } from './helpers.mjs';
+
+const script = (f) => join(PLUGIN_ROOT, 'scripts', f);
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'cw-evidence-transport-'));
   t.after(() => rmSync(root, { recursive:true, force:true }));

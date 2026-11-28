@@ -16,7 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, fixtureGitIdentity, MCP_ALLOW_TMP } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, fixtureGitIdentity, MCP_ALLOW_TMP, PLUGIN_ROOT } from './helpers.mjs';
 
 const hasGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
 
@@ -181,8 +181,10 @@ function mcpCalls(graph, mode, calls) {
     jsonrpc: '2.0', id: i + 1, method: 'tools/call',
     params: { name, arguments: Object.fromEntries(Object.entries({ graph, ...args }).map(([k, v]) => [k, k === 'graph' ? v : N(v)])) },
   }))];
+  // cwd = the checkout, as runNode does: codeweb_fitness {} falls back to codeweb.rules.json in cwd,
+  // and the repo's own rules file is the one this test has always exercised (QA-21).
   const r = spawnSync(process.execPath, [script('mcp-server.mjs')], {
-    encoding: 'utf8', input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n', maxBuffer: 1 << 28,
+    cwd: PLUGIN_ROOT, encoding: 'utf8', input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n', maxBuffer: 1 << 28,
     env: { ...process.env, ...MCP_ALLOW_TMP },
   });
   const byId = new Map(r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((m) => [m.id, m]));

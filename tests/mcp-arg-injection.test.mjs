@@ -151,8 +151,8 @@ test('MCP-01: every child argv the server builds puts positionals after `--`, wi
       const sep = argv.indexOf('--');
       assert.ok(sep >= 0, `${t.name}: argv has an end-of-options marker: ${JSON.stringify(argv)}`);
       const pos = argv.slice(sep + 1);
-      if (t.dirFromGraph) assert.equal(argv[argv.indexOf('--dir') + 1], join(process.cwd(), graph, '..'), `${t.name}: --dir is absolute`);
-      else assert.equal(pos[0], join(process.cwd(), graph), `${t.name}: graph is the first positional, absolute`);
+      if (t.dirFromGraph) assert.equal(argv[argv.indexOf('--dir') + 1], join(process.cwd(), graph, '..'), `${t.name}: --dir is absolute`); // cwd-ok: in-process, childArgv resolves against this process's cwd
+      else assert.equal(pos[0], join(process.cwd(), graph), `${t.name}: graph is the first positional, absolute`); // cwd-ok: same
       if ('symbol' in args || 'query' in args) {
         if (['codeweb_explain', 'codeweb_context', 'codeweb_find'].includes(t.name)) assert.deepEqual(pos.slice(1), [V], `${t.name}: symbol/query is a positional after --`);
         else assert.equal(argv[argv.indexOf(V) - 1].startsWith('--'), true, `${t.name}: symbol is a flag VALUE, never a bare token`);
@@ -169,7 +169,7 @@ test('MCP-01: every child argv the server builds puts positionals after `--`, wi
   }
   // evidence modes go through the same builder
   const ctx = childArgv(TOOLS.find((t) => t.name === 'codeweb_context'), { symbol: V, captureEvidence: true, task: 't1' }, '--write', { evidence: ['--capture-evidence', '--task', 't1'] });
-  assert.deepEqual(ctx.slice(ctx.indexOf('--') + 1), [join(process.cwd(), '--write'), V]);
+  assert.deepEqual(ctx.slice(ctx.indexOf('--') + 1), [join(process.cwd(), '--write'), V]); // cwd-ok: same
 });
 
 test('SEC-04 defense in depth: codemod refuses --write when CODEWEB_MCP=1', () => {

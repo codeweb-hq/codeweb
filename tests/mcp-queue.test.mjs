@@ -31,7 +31,7 @@ test('queueKeyFor: diff keys to the dir of args.after — COLLIDES with refresh 
 });
 
 test('queueKeyFor: a relative after resolves against cwd', () => {
-  assert.equal(queueKeyFor(tool('codeweb_diff'), { before: 'b.json', after: 'sub/after.json' }, null), dirname(resolve('sub/after.json')));
+  assert.equal(queueKeyFor(tool('codeweb_diff'), { before: 'b.json', after: 'sub/after.json' }, null), dirname(resolve('sub/after.json'))); // cwd-ok: in-process, the key resolves against this process's cwd
 });
 
 test('queueKeyFor: map keys to resolve(out) (default out = <target>/.codeweb)', () => {
