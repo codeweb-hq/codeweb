@@ -16,7 +16,7 @@ permissions:
   pull-requests: write
 
 jobs:
-  gate:
+  self-gate:
     runs-on: ubuntu-latest
     steps:
       - name: Does this PR change scripts/?

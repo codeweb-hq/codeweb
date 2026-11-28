@@ -21,8 +21,10 @@ The ruleset applies to the default branch (`~DEFAULT_BRANCH`). It has four rules
   - `check`, the `scripts/check` gate in `check.yml`;
   - `ci-required` in `ci.yml`, which fails unless every other `ci.yml` job succeeded (the test
     matrix, `test-no-ast`, `bench`, `corpus-smoke` and `consistency`);
-  - `gate`, the structural self-gate in `codeweb-gate.yml`. It runs on every PR and passes at
+  - `self-gate`, the structural self-gate in `codeweb-gate.yml`. It runs on every PR and passes at
     once when the PR changes nothing under `scripts/`.
+    It is not named `gate` because `release.yml` has a `gate` job reported by the same app, and
+    a release run on a PR's head commit would land a second check under that name.
 
   Each check is pinned to the GitHub Actions app (`integration_id` 15368), so a commit status
   posted by any other app or token under the same name does not satisfy it. Matrix legs are not

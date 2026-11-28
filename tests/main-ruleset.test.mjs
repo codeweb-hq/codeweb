@@ -1,6 +1,6 @@
 // T0.7 (OPS-08, QA-08): protect main. The ruleset itself lives in .github/rulesets/main.json and
 // is applied by repo-settings.yml (or imported by hand), so what these tests pin is the code side:
-// - the ruleset requires PRs and the checks `check`, `ci-required` and `gate`;
+// - the ruleset requires PRs and the checks `check`, `ci-required` and `self-gate`;
 // - each required check names a job that reports on EVERY pull request (a path-filtered workflow
 //   never reports, and a required check that never reports blocks every PR forever);
 // - `ci-required` aggregates every other ci.yml job, so a new job cannot escape the requirement and
@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, cpSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLUGIN_ROOT } from './helpers.mjs';
@@ -172,7 +172,7 @@ test('ruleset: active on the default branch, requires PRs, blocks force-push and
 
 test('ruleset: required checks are check, ci-required and gate, each pinned to GitHub Actions', () => {
   const p = rule('required_status_checks').parameters;
-  assert.deepEqual(p.required_status_checks.map((c) => c.context).sort(), ['check', 'ci-required', 'gate']);
+  assert.deepEqual(p.required_status_checks.map((c) => c.context).sort(), ['check', 'ci-required', 'self-gate']);
   for (const c of p.required_status_checks) {
     assert.equal(c.integration_id, GITHUB_ACTIONS_APP, `${c.context} must come from GitHub Actions, not any status poster`);
     assert.doesNotMatch(c.context, /[()]/, 'never a matrix leg name');
@@ -206,7 +206,7 @@ test('ruleset: the only bypass is the GitHub Actions integration, documented wit
 // Every required check must name a job that reports on every PR. A workflow skipped by a
 // `paths:` filter leaves its check pending forever; a job skipped by `if:` reports success.
 test('ruleset: each required check is a job that reports on every pull request', () => {
-  const owners = { check: 'check.yml', 'ci-required': 'ci.yml', gate: 'codeweb-gate.yml' };
+  const owners = { check: 'check.yml', 'ci-required': 'ci.yml', 'self-gate': 'codeweb-gate.yml' };
   for (const { context } of rule('required_status_checks').parameters.required_status_checks) {
     const text = wf(owners[context]);
     assert.ok(jobs(text).has(context), `${owners[context]} has a job named ${context}`);
@@ -218,7 +218,7 @@ test('ruleset: each required check is a job that reports on every pull request',
 
 test('codeweb-gate.yml: PRs that do not touch scripts/ pass gate quickly; the rest run it in full', () => {
   const gate = wf('codeweb-gate.yml');
-  const job = jobs(gate).get('gate');
+  const job = jobs(gate).get('self-gate');
   const steps = job.split(/\n {6}- /).slice(1);
   const scopeAt = steps.findIndex((s) => /^name: Does this PR change scripts\//.test(s));
   assert.equal(scopeAt, 0, 'the scope step runs first, before checkout');
@@ -315,4 +315,16 @@ test('repo-settings ruleset step: creates the ruleset when absent, updates it by
     assert.match(ambiguous.stdout, /::error::.*ids 5 6/);
     assert.equal(ambiguous.calls.length, 1, 'nothing is written');
   } finally { ws.done(); }
+});
+
+// A required check is matched by name and app. release.yml reports a `gate` job through the same
+// app on a tag push or dispatch, so no required check may share a job id with another workflow.
+test('ruleset: no required check shares its job id with a job in another workflow', () => {
+  const owners = { check: 'check.yml', 'ci-required': 'ci.yml', 'self-gate': 'codeweb-gate.yml' };
+  const dir = join(PLUGIN_ROOT, '.github', 'workflows');
+  for (const { context } of rule('required_status_checks').parameters.required_status_checks) {
+    for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n) && n !== owners[context])) {
+      assert.ok(!jobs(wf(f)).has(context), `${f} also has a job named ${context}`);
+    }
+  }
 });

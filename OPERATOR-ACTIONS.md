@@ -250,14 +250,14 @@ What it enforces on the default branch:
 
 - every change arrives through a pull request (no approving review is required while the
   project has one maintainer; `.github/CODEOWNERS` still requests the owner's review);
-- the checks `check`, `ci-required` and `gate` must pass (`ci-required` fails unless every
+- the checks `check`, `ci-required` and `self-gate` must pass (`ci-required` fails unless every
   `ci.yml` job succeeded);
 - no force-push and no deletion;
 - one bypass, the GitHub Actions app, so the release `site` job and the weekly ledger can still
   push. Read the bypass section of `.github/rulesets/README.md` before you apply it.
 
 **Before you start:** merge the T0.7 change first. The required checks `ci-required` and the
-always-on `gate` exist only after it lands, and a required check that never reports blocks every
+always-on `self-gate` exist only after it lands, and a required check that never reports blocks every
 PR.
 
 ### Option A. Import it by hand (no token)

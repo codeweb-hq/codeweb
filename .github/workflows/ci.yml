@@ -17,7 +17,7 @@ jobs:
           - os: windows-latest
             node: '24'
         include:
-          # windows ceiling = the shared census 4 + 26 named win32 skips + 1 headroom. The 26:
+          # windows ceiling = the shared census 5 + 26 named win32 skips + 1 headroom. The 26:
           #   3  tests/ctags-batch.test.mjs           ctags shim is a shebang script
           #   2  tests/ctags-isolation.test.mjs       ctags shim is a shebang script
           #   2  tests/report-open.test.mjs           open/xdg-open stub is a shebang script
@@ -31,7 +31,7 @@ jobs:
           # only when its CAN_SYMLINK probe fails (no symlink rights). GitHub's runners allow
           # symlinks, so they run and are not counted here; if the probe fails they trip this ceiling.
           - os: windows-latest
-            skip_ceiling: 31
+            skip_ceiling: 32
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -50,16 +50,17 @@ jobs:
         shell: bash
         run: node -e "await import('web-tree-sitter')"
       # `node --test "tests/**/*.test.mjs"` needs Node 22 to expand the glob (Node 20 did not).
-      # Skip ceiling 5 = the named runner census, 4, + 1 headroom. The census (one line per
+      # Skip ceiling 6 = the named runner census, 5, + 1 headroom. The census (one line per
       # expected skip; the golden suite left it in QA-09 when it moved to the synthetic target
       # tests/fixtures/golden-ecc-scripts):
       #   1x bench compiler-graded — typescript not resolvable here (the bench job runs it)
       #   1x fallback-equivalence  — inverse skip: the engine IS installed in this job
       #   2x report-scale L1/L2    — playwright not resolvable ("CI stays zero-dep" is that
       #                              guard's own design; the browser harness is dev-side, WS-G)
+      #   1x records archive index — checkout is shallow, so the archived commits are absent
       # The ubuntu legs share this census exactly (git present on all runners so the git-guarded
       # tests run; the engine installs on all legs). The windows leg adds exactly 26 named win32 skips — listed
-      # at the matrix include above — hence its per-leg ceiling 31. The tier-wide
+      # at the matrix include above — hence its per-leg ceiling 32. The tier-wide
       # failure mode adds ~38 skips and trips either ceiling hard.
       # The awk matches BOTH summary formats: node 22 emits TAP ("# skipped N"), node 24's runner
       # emits the spec-style summary ("ℹ skipped N") — with only the TAP pattern the node-24 leg
@@ -75,7 +76,7 @@ jobs:
             --test-reporter=./tests/_census-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/census.json" \
             "tests/**/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/test.log"
           S=$(awk '/^(#|ℹ) skipped/{n=$3} END{print n+0}' "$RUNNER_TEMP/test.log")
-          CEIL="${{ matrix.skip_ceiling || 5 }}"
+          CEIL="${{ matrix.skip_ceiling || 6 }}"
           [ "$S" -le "$CEIL" ] || { echo "::error::$S skips (ceiling $CEIL)"; exit 1; }
       # QA-09: SPEC.md floors judgment-shaped output on named test files. A cited file whose tests
       # all skip is a floor that never ran (the golden suite skipped on every leg for months while
