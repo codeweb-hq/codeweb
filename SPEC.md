@@ -66,7 +66,7 @@ controlling product specification.
 - **AC-1** — the full product suite passes from a bare, dependency-free checkout | check: `npm test` | status: built
 - **AC-2** — every public claim surface agrees with package.json and the charter identity line | check: `node scripts/check-consistency.mjs` | status: built
 - **AC-3** — the product installs and runs with zero required dependencies | check: `node -e "const p=JSON.parse(require('fs').readFileSync('package.json','utf8'));process.exit(p.dependencies&&Object.keys(p.dependencies).length?1:0)"` | status: built
-- **AC-4** — the gate can go red: prove-red plants a failing canary and the gate catches it | check: `sh scripts/check --prove-red` | status: built
+- **AC-4** — the gate can go red: from a green baseline, prove-red plants one canary per stage and each turns the gate red at its own stage | check: `sh scripts/check --prove-red` | status: built
 - **AC-5** — the npm tarball ships the product only: no repo-only trees, no harness files | check: `node --test tests/package-shape.test.mjs` | status: built
 - **AC-6** — every shipped bin answers --help with exit 0 | check: `sh -c 'for b in bin/*.mjs; do node "$b" --help >/dev/null || exit 1; done'` | status: built
 - **AC-7** — all golden eval cases pass | check: `python3 evals/run.py` | status: built
