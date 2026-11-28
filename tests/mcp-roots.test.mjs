@@ -18,7 +18,7 @@ import { PLUGIN_ROOT, script, tmpDir, cleanup, writeTree } from './helpers.mjs';
 import { projectDefault, rootPaths, installDirProblem } from '../scripts/lib/mcp-project.mjs';
 
 const SERVER = script('mcp-server.mjs');
-const HERMETIC = { CLAUDE_PROJECT_DIR: '', CODEX_PROJECT_DIR: '', CODEWEB_ALLOW_PATHS: '', CODEWEB_WS: '' };
+const HERMETIC = { CLAUDE_PROJECT_DIR: '', CODEWEB_ALLOW_PATHS: '', CODEWEB_WS: '' };
 
 // A long-lived client: `roots` is the list it answers roots/list with (mutable between calls).
 function fakeClient({ roots = null, env = {}, cwd = PLUGIN_ROOT } = {}) {
@@ -147,12 +147,12 @@ test('rootPaths decodes file:// URIs (percent-encoding included) and skips other
   assert.ok(pathToFileURL(spaced).href.includes('%20'), 'the URI under test is really encoded');
 });
 
-test('projectDefault: roots > CLAUDE_PROJECT_DIR > CODEX_PROJECT_DIR > cwd outside the install dir', () => {
+test('projectDefault: roots > CLAUDE_PROJECT_DIR > cwd outside the install dir; no Codex variable', () => {
   const install = '/opt/codeweb';
   const env = { CLAUDE_PROJECT_DIR: '/claude', CODEX_PROJECT_DIR: '/codex' };
   assert.equal(projectDefault({ roots: ['/r1', '/r2'], env, cwd: '/cwd', installDir: install }).dir, '/r1');
   assert.equal(projectDefault({ roots: [], env, cwd: '/cwd', installDir: install }).dir, '/claude');
-  assert.equal(projectDefault({ roots: [], env: { CODEX_PROJECT_DIR: '/codex' }, cwd: '/cwd', installDir: install }).dir, '/codex');
+  assert.equal(projectDefault({ roots: [], env: { CODEX_PROJECT_DIR: '/codex' }, cwd: '/cwd', installDir: install }).dir, '/cwd', 'Codex 0.172 sets no project variable; codeweb reads none');
   assert.equal(projectDefault({ roots: [], env: {}, cwd: '/cwd', installDir: install }).dir, '/cwd');
   assert.equal(projectDefault({ roots: [], env: {}, cwd: '/opt/codeweb/sub', installDir: install }).dir, null);
 });

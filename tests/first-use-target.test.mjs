@@ -17,7 +17,7 @@ function invoke(bin, args, dir, input, env = {}) {
   const r = spawnSync(process.execPath, [join(pkg, 'bin', bin), ...args], {
     cwd: dir, input, encoding: 'utf8', timeout: 30000,
     // T6.2: an ambient CLAUDE_PROJECT_DIR (Claude Code hooks) would override the fixture cwd as the MCP project.
-    env: { ...process.env, CLAUDE_PROJECT_DIR: '', CODEX_PROJECT_DIR: '', CODEWEB_NO_STATS: '1', CODEWEB_NO_PROMO: '1', CODEWEB_MCP_TRACE: '1', ...env },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: '', CODEWEB_NO_STATS: '1', CODEWEB_NO_PROMO: '1', CODEWEB_MCP_TRACE: '1', ...env },
   });
   assert.ifError(r.error); return r;
 }

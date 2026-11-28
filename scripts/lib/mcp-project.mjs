@@ -3,8 +3,8 @@
 // The server's own working directory is a poor guess: a Codex plugin starts it in the plugin
 // cache, so a cwd-based `codeweb_map {}` mapped codeweb itself. In order, the project is:
 //   1. the client's first file:// MCP root (roots/list, refreshed on roots/list_changed);
-//   2. CLAUDE_PROJECT_DIR (Claude Code sets it), then CODEX_PROJECT_DIR (Codex 0.172 sets no
-//      project variable; this is an operator override);
+//   2. CLAUDE_PROJECT_DIR (Claude Code sets it; Codex 0.172 sets no project variable and declares
+//      no roots, so a Codex plugin server has neither);
 //   3. the server cwd, but only when it is outside the server's install directory.
 // With none of these the project is unknown and callers must say so, never fall back to cwd.
 
@@ -37,12 +37,12 @@ export function insideInstall(p, installDir = INSTALL_DIR) {
 }
 
 /**
- * The project default: { dir, source } where source is 'roots' | 'CLAUDE_PROJECT_DIR' |
- * 'CODEX_PROJECT_DIR' | 'cwd', or { dir: null } when the project is unknown.
+ * The project default: { dir, source } where source is 'roots' | 'CLAUDE_PROJECT_DIR' | 'cwd',
+ * or { dir: null } when the project is unknown.
  */
 export function projectDefault({ roots = [], env = process.env, cwd = process.cwd(), installDir = INSTALL_DIR } = {}) {
   if (roots && roots.length) return { dir: roots[0], source: 'roots' };
-  for (const name of ['CLAUDE_PROJECT_DIR', 'CODEX_PROJECT_DIR']) if (env[name]) return { dir: env[name], source: name };
+  if (env.CLAUDE_PROJECT_DIR) return { dir: env.CLAUDE_PROJECT_DIR, source: 'CLAUDE_PROJECT_DIR' };
   if (cwd && !insideInstall(cwd, installDir)) return { dir: cwd, source: 'cwd' };
   return { dir: null, source: null };
 }
@@ -64,5 +64,5 @@ export function installDirProblem(path, { declared = [], installDir = INSTALL_DI
  * Codex declares no roots, sets no project variable, and starts plugin servers in the plugin root.
  */
 export function unknownProjectProblem({ cwd = process.cwd(), installDir = INSTALL_DIR } = {}) {
-  return `codeweb cannot tell which project this session is in: the client declared no MCP roots, CLAUDE_PROJECT_DIR and CODEX_PROJECT_DIR are unset, and the server is running from its own install directory (${insideInstall(cwd, installDir) ? cwd : installDir}). Pass target as the absolute path of your project (codeweb_map), or graph as <project>/.codeweb/graph.json; list that directory in CODEWEB_ALLOW_PATHS in the server's environment. Or register the standalone server, which starts in your project: npx -y @ghostlygawd/codeweb setup --client codex.`;
+  return `codeweb cannot tell which project this session is in: the client declared no MCP roots, CLAUDE_PROJECT_DIR is unset, and the server is running from its own install directory (${insideInstall(cwd, installDir) ? cwd : installDir}). Pass target as the absolute path of your project (codeweb_map), or graph as <project>/.codeweb/graph.json; list that directory in CODEWEB_ALLOW_PATHS in the server's environment. Or register the standalone server, which starts in your project: npx -y @ghostlygawd/codeweb setup --client codex.`;
 }

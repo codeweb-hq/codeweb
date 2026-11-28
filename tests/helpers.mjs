@@ -10,11 +10,9 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
-// T6.2: the MCP server takes its project from CLAUDE_PROJECT_DIR / CODEX_PROJECT_DIR before its
-// cwd. The gate also runs inside Claude Code hooks, where CLAUDE_PROJECT_DIR is the checkout, and
+// T6.2: the MCP server takes its project from CLAUDE_PROJECT_DIR before its cwd. The gate also runs inside Claude Code hooks, where CLAUDE_PROJECT_DIR is the checkout, and
 // every child would inherit it. Tests that need a project variable pass it explicitly.
 delete process.env.CLAUDE_PROJECT_DIR;
-delete process.env.CODEX_PROJECT_DIR;
 
 export const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = resolve(TESTS_DIR, '..');

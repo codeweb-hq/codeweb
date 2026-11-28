@@ -59,8 +59,8 @@ const DEFAULT_PROTOCOL = '2025-06-18';
 const SPAWN_TIMEOUT_MS = 120_000; // a wedged child must not wedge the whole session
 
 // ---- the project and the allowed roots (T6.2/PLG-02, MCP-09/SEC-11, MCP-06/SEC-01) --------------
-// The project (lib/mcp-project.mjs) is the client's first MCP root, else CLAUDE_PROJECT_DIR or
-// CODEX_PROJECT_DIR, else the server cwd when it is outside codeweb's install directory. A
+// The project (lib/mcp-project.mjs) is the client's first MCP root, else CLAUDE_PROJECT_DIR,
+// else the server cwd when it is outside codeweb's install directory. A
 // no-argument codeweb_map maps it, graph discovery walks up from it, and relative path arguments
 // resolve against it. Every path argument must resolve inside an allowed root: the client's
 // declared roots when it sent any, else the project default, plus CODEWEB_ALLOW_PATHS. A default
@@ -69,9 +69,9 @@ const SPAWN_TIMEOUT_MS = 120_000; // a wedged child must not wedge the whole ses
 // is configuration, not an argument, so its graph keeps the CLI rule.
 let clientRoots = null; // local paths from the client's latest roots/list answer
 const currentProject = () => projectDefault({ roots: clientRoots || [] });
-// What the client itself declared (never the cwd guess): roots, else the project variables.
+// What the client itself declared (never the cwd guess): roots, else CLAUDE_PROJECT_DIR.
 const declaredDirs = () => (clientRoots && clientRoots.length ? clientRoots
-  : [process.env.CLAUDE_PROJECT_DIR, process.env.CODEX_PROJECT_DIR].filter(Boolean));
+  : [process.env.CLAUDE_PROJECT_DIR].filter(Boolean));
 const serverAllowedRoots = () => allowedRoots({ clientRoots, cwd: currentProject().dir });
 const operatorGraph = (abs) => !!process.env.CODEWEB_WS && resolve(process.env.CODEWEB_WS, 'graph.json') === abs;
 useAllowedRoots((abs) => (operatorGraph(abs) ? null : serverAllowedRoots()));

@@ -23,7 +23,7 @@ function cli(f,args,cwd) {
 }
 function mcp(f,name,args) {
   const p = spawnSync(process.execPath,[script('mcp-server.mjs')],{encoding:'utf8',cwd:f.root,maxBuffer:8<<20,
-    env:{...process.env,CLAUDE_PROJECT_DIR:'',CODEX_PROJECT_DIR:'',CODEWEB_MCP_TRACE:'1'}, input:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{graph:f.graph,...args}}})+'\n'});
+    env:{...process.env,CLAUDE_PROJECT_DIR:'',CODEWEB_MCP_TRACE:'1'}, input:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{graph:f.graph,...args}}})+'\n'});
   assert.ifError(p.error);
   const res=JSON.parse(p.stdout.trim()).result;
   return {res,data:JSON.parse(res.content[0].text),stderr:p.stderr};
