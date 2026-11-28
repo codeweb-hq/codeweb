@@ -13,23 +13,27 @@
  *       while package.json still says <version>. A dispatch with no tag yet releases that commit,
  *       not bot commits on top of it, which CI never runs on. If HEAD is at another version,
  *       print HEAD (the release job's package.json guard then fails the run).
- *   node scripts/release-steps.mjs stamp-site <version> [--root <dir>]
+ *   node scripts/release-steps.mjs stamp-site <version> [--root <dir>] [--npm-latest <version>]
  *       Move site/data/published-version.json to <version> if it is a newer stable version
- *       (UX-02). The release job runs this only after `npm view` confirms npm serves it.
+ *       (UX-02), and the plugin's npm pin in .claude-plugin/marketplace.json with it (PLG-10).
+ *       Only when npm's dist-tags.latest is <version> (T5.5): stamp-site reads it with
+ *       `npm view <pkg> dist-tags.latest` unless --npm-latest supplies it (tests). The release job
+ *       runs this only after `npm view` confirms npm serves the version.
  */
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { die, parseArgs } from './lib/cli.mjs';
 import {
-  npmDistTag, ciVerdict, RELEASE_CI_WORKFLOWS, nextSiteStamp, readPublishedVersion, writePublishedVersion,
+  npmDistTag, ciVerdict, RELEASE_CI_WORKFLOWS, nextSiteStamp, readPublishedVersion, writePublishedVersion, writePluginPin,
 } from './release-utils.mjs';
 
 const USAGE = [
   'usage: release-steps.mjs dist-tag <version>',
   '       release-steps.mjs ci-green --repo <owner/name> --sha <commit> [--timeout <s>] [--interval <s>] [--grace <s>]',
   '       release-steps.mjs bump-commit <version> [--root <dir>]',
-  '       release-steps.mjs stamp-site <version> [--root <dir>]',
+  '       release-steps.mjs stamp-site <version> [--root <dir>] [--npm-latest <version>]',
 ].join('\n');
 
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -41,6 +45,7 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
     interval: { type: 'number', default: 30, min: 1 },
     grace: { type: 'number', default: 300, min: 0 },
     root: { type: 'string', default: join(dirname(fileURLToPath(import.meta.url)), '..') },
+    'npm-latest': { type: 'string', default: null },
   },
 });
 
@@ -55,10 +60,26 @@ if (cmd === 'dist-tag') {
 } else if (cmd === 'stamp-site') {
   const version = semver(arg);
   const current = readPublishedVersion(opts.root);
-  const next = nextSiteStamp(current, version);
+  let latest = opts['npm-latest'];
+  if (latest == null) {
+    const pkg = JSON.parse(readFileSync(join(opts.root, 'package.json'), 'utf8')).name;
+    try {
+      latest = execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['view', pkg, 'dist-tags.latest'],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32' }).trim();
+    } catch (e) { die(`could not read npm dist-tags.latest for ${pkg}; leaving the stamp alone\n${e.stderr || e.message}`, 1); }
+  }
+  // A latest OLDER than the version just verified on npm means the registry has not caught up yet:
+  // fail so the site job can be re-run, instead of passing green with the stamp left behind.
+  if (nextSiteStamp(latest, version) === version) {
+    die(`npm latest is ${latest}, older than ${version}: the registry has not caught up; re-run the site job`, 1);
+  }
+  const next = nextSiteStamp(current, version, latest);
   if (next) {
     writePublishedVersion(opts.root, next);
-    console.log(`site stamp: ${current} -> ${next}`);
+    writePluginPin(opts.root, next);
+    console.log(`site stamp and plugin pin: ${current} -> ${next}`);
+  } else if (latest !== version) {
+    console.log(`site stamp unchanged at ${current} (npm latest is ${latest}, not ${version})`);
   } else {
     console.log(`site stamp unchanged at ${current} (published ${version} is a prerelease or not newer)`);
   }

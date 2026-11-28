@@ -181,10 +181,14 @@ function renderPipeline() {
 }
 
 // changelog: filled in by the changelog system (CHANGELOG.md). Empty until then.
+// Releases 0.10.0 and earlier live in docs/changelog-archive.md (T5.5 / OPS-30: the shipped
+// CHANGELOG stays short); the page renders the archive's versions after the current file's.
 function renderChangelogBody() {
   const md = join(ROOT, 'CHANGELOG.md');
   if (!existsSync(md)) return '<p class="muted">Changelog coming with the next tagged release.</p>';
-  return changelogToHtml(read(md));
+  const archive = join(ROOT, 'docs', 'changelog-archive.md');
+  const older = existsSync(archive) ? read(archive).replace(/^[\s\S]*?(?=^## )/m, '') : ''; // drop the archive's own preamble
+  return changelogToHtml(read(md) + (older ? '\n' + older : ''));
 }
 
 // minimal, deterministic Keep-a-Changelog -> HTML (no markdown dependency).

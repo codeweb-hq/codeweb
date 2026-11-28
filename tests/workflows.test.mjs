@@ -184,6 +184,14 @@ test('release.yml: the site stamp is written after npm verifies, then Pages rebu
   assert.match(site, /git reset --hard FETCH_HEAD/);
   const loopAt = site.search(/for attempt in/);
   assert.ok(loopAt !== -1 && loopAt < stampAt && loopAt < buildAt, 'stamp and build run inside the retry loop');
+  // PLG-10 (T5.5): stamp-site also moves the plugin's npm pin; the same commit must carry it.
+  assert.match(site, /git add [^\n]*\.claude-plugin\/marketplace\.json/, 'the site commit carries the plugin pin');
+  // T5.5: only a version the publish job tagged npm `latest` may move the stamp and the pin. An
+  // older-line patch (latest-X.Y) must not, even when a failed site job left the stamp behind.
+  const publishJob = release.slice(release.search(/^ {2}publish:\s*$/m), siteAt);
+  assert.match(publishJob, /outputs:\s*\n\s*npm_tag:\s*\$\{\{\s*steps\.latest\.outputs\.npm_tag\s*\}\}/, 'publish exposes its npm dist-tag');
+  assert.match(site, /if:[^\n]*needs\.publish\.outputs\.npm_tag == 'latest'/, 'the site job runs only for a version tagged latest');
+  assert.doesNotMatch(site, /stamp-site[^\n]*--npm-latest/, 'in CI stamp-site asks npm for dist-tags.latest itself');
 });
 
 test('ci.yml: the site version stamp must exist on npm before the site build', () => {

@@ -199,3 +199,72 @@ test('P4: package exclusions reject generated Python bytecode even when caches e
     assert.ok(!files.some((f) => f.includes('/__pycache__/') || f.endsWith('.pyc')), files.join('\n'));
   } finally { cleanup(dir); }
 });
+
+// T5.5 (CLI-23, SEC-22, PRD-24, OPS-30): the tarball carries what a user runs and nothing a
+// maintainer runs. Release, bench, screenshot and consistency tooling stay in the repo, grammars
+// ship compressed, and the shipped CHANGELOG holds recent releases only (older history lives in
+// docs/changelog-archive.md, which does not ship).
+const MAINTAINER_ONLY = [
+  'scripts/release.mjs', 'scripts/release-utils.mjs', 'scripts/release-steps.mjs', 'scripts/version-sync.mjs',
+  'scripts/check-consistency.mjs', 'scripts/render-acquisition.mjs', 'scripts/stamp-screens.mjs',
+  'scripts/screenshot.mjs', 'scripts/bench.mjs', 'scripts/bench-ts-engine.mjs', 'scripts/lib/bench-core.mjs',
+  'scripts/lib/claims-check.mjs', 'CLAUDE.md',
+];
+const UNPACKED_BUDGET = 6 * 1024 * 1024; // PRD-24: under 6 MB, down from 19.3 MB at 0.16.1
+const CHANGELOG_BUDGET = 64 * 1024;      // OPS-30: the shipped notes stay readable
+
+function packedFiles() {
+  const WIN = process.platform === 'win32';
+  const r = spawnSync(WIN ? 'npm.cmd' : 'npm', ['pack', '--dry-run', '--json'], { cwd: PLUGIN_ROOT, encoding: 'utf8', maxBuffer: 1 << 26, shell: WIN });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout)[0];
+}
+
+test('P5: maintainer-only tooling stays out of the tarball and the unpacked size fits the budget', () => {
+  const pack = packedFiles();
+  const files = pack.files.map((f) => f.path);
+  const leaked = MAINTAINER_ONLY.filter((f) => files.includes(f));
+  assert.deepEqual(leaked, [], 'maintainer-only files must not ship');
+  assert.ok(!files.some((f) => f.endsWith('.wasm')), 'grammars ship brotli-compressed (.wasm.br), not raw');
+  assert.ok(pack.unpackedSize < UNPACKED_BUDGET, `unpacked size ${pack.unpackedSize} must stay under ${UNPACKED_BUDGET}`);
+  const changelog = pack.files.find((f) => f.path === 'CHANGELOG.md');
+  assert.ok(changelog, 'the package still carries release notes');
+  assert.ok(changelog.size < CHANGELOG_BUDGET, `shipped CHANGELOG.md is ${changelog.size} bytes; move older releases to docs/changelog-archive.md`);
+});
+
+test('P6: every relative import in a shipped module resolves to a shipped file', () => {
+  // The proof that the exclusions dropped nothing a user path needs: walk each shipped .mjs and
+  // check every static or dynamic relative specifier lands inside the tarball.
+  const files = new Set(packedFiles().files.map((f) => f.path));
+  const missing = [];
+  // Node ESM needs the extension, so a real module specifier ends in .mjs/.js; extension-less
+  // relative strings are the extractor's own examples of user code, not imports.
+  const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+\.m?js)\1/g;
+  for (const f of files) {
+    if (!f.endsWith('.mjs')) continue;
+    const src = readFileSync(join(PLUGIN_ROOT, f), 'utf8');
+    for (const m of src.matchAll(IMPORT_RE)) {
+      const target = join(f, '..', m[2]).replace(/\\/g, '/');
+      if (!files.has(target)) missing.push(`${f} -> ${m[2]}`);
+    }
+  }
+  assert.deepEqual(missing, [], 'a shipped module imports a file the tarball does not carry');
+});
+
+test('P7: every file the plugin manifests reference ships in the tarball (PLG-10: the plugin is the npm package)', () => {
+  const files = new Set(packedFiles().files.map((f) => f.path));
+  const refs = new Set(['.claude-plugin/plugin.json', '.codex-plugin/plugin.json']);
+  const claude = JSON.parse(readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const codex = JSON.parse(readFileSync(join(PLUGIN_ROOT, '.codex-plugin', 'plugin.json'), 'utf8'));
+  const hooks = readFileSync(join(PLUGIN_ROOT, claude.hooks), 'utf8');
+  refs.add(claude.hooks.replace(/^\.\//, ''));
+  for (const m of hooks.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\\\s]+)/g)) refs.add(m[1]);
+  for (const s of Object.values(claude.mcpServers || {})) for (const a of s.args || []) { const m = a.match(/\$\{CLAUDE_PLUGIN_ROOT\}\/(.+)/); if (m) refs.add(m[1]); }
+  const codexMcp = codex.mcpServers.replace(/^\.\//, '');
+  refs.add(codexMcp);
+  for (const s of Object.values(JSON.parse(readFileSync(join(PLUGIN_ROOT, codexMcp), 'utf8')).mcpServers)) for (const a of s.args || []) refs.add(a.replace(/^\.\//, ''));
+  const skillsDir = codex.skills.replace(/^\.\//, '');
+  for (const dir of ['skills/', 'agents/', 'commands/', skillsDir]) assert.ok([...files].some((f) => f.startsWith(dir)), `tarball carries ${dir}`);
+  const missing = [...refs].filter((r) => !files.has(r));
+  assert.deepEqual(missing, [], 'a plugin manifest references a file the npm package does not carry');
+});

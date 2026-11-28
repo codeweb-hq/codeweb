@@ -6,9 +6,10 @@ import { extractionAnalysis } from './analysis-completeness.mjs';
 import { langOf } from './languages.mjs';
 import { ExtractError } from './extract-discover.mjs';
 import { writeScanCache } from './extract-cache.mjs';
+import { grammarStamp } from './ts-engine.mjs';
 
 export function assemble(run) {
-  const { opts, root, files, nodes, edges, sources, dynamicFiles, analysisParts, useCtags, ast, newCache, jsonMappedCount } = run;
+  const { opts, root, files, nodes, edges, sources, dynamicFiles, analysisParts, useCtags, ast, newCache, jsonMappedCount, astGrammarsUsed } = run;
   const { statSync } = run.fs;
   // meta — the single source of truth for the target. `root` (absolute, forward-slashed) + each
   // node's relative `file` path reconstruct any source file, so downstream stages (overlap/confirm
@@ -24,6 +25,12 @@ export function assemble(run) {
       // Stamped from the PROBE (identical string to the loaded engine's — pinned by test L4) so a
       // warm run that never initializes the engine emits the same meta as a cold one (Spec A).
       ...(opts.engine !== 'regex' && ast.probe.ts && !ast.loadFailed ? { complexityEngine: ast.probe.tsVersion } : {}),
+      // ENG-29: every grammar the map relied on, with its source, ABI and digest prefix, plus the
+      // runtime. Like complexityEngine it derives from the probe and the file set, never from what
+      // loaded this run, so warm and cold runs stamp identically.
+      ...(opts.engine !== 'regex' && astGrammarsUsed.size && !ast.loadFailed
+        ? { astEngine: { runtime: ast.probe.runtime, grammars: Object.fromEntries([...astGrammarsUsed].sort().map((k) => [k, grammarStamp(k)])) } }
+        : {}),
       languages, symbols: nodes.length,
       analysis: extractionAnalysis(analysisParts),
       sources, // per-file {s: size, m: mtimeMs, h: sha1} staleness stamps (h powers the verify tier — finding 4)

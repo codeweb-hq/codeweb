@@ -66,6 +66,7 @@ export async function scanFiles(run) {
   // absence of callers is weaker evidence" instead of sounding equally sure everywhere.
   const dynamicFiles = [];
   const analysisParts = [];
+  const astGrammarsUsed = new Set(); // ENG-29: every grammar this map relies on, stamped into meta.astEngine
   for (const f of files) {
     const r = rel(f);
     // null only for a single-file target, whose rel path is '' (no language-specific treatment)
@@ -76,6 +77,7 @@ export async function scanFiles(run) {
     // Does the AST tier owe this file products (methods/dispatch/complexity)? Drives cache-hit
     // validity — a hit without them must re-scan — and the lazy engine load below (Spec A).
     const needsAst = opts.engine !== 'regex' && ((isJsTs && ast.probe.ts) || (langKey && ast.probe[langKey]));
+    if (needsAst) astGrammarsUsed.add(isJsTs && ast.probe.ts ? 'typescript' : langKey);
 
     // ---- finding 10: stamp tier — one stat, zero reads for an unchanged file ----
     const oldHit = stampTier ? oldCache.files[r] : null;
@@ -334,5 +336,5 @@ export async function scanFiles(run) {
       entry.ranges = ranges;
     }
   }
-  return { nodes, fileSyms, dispatchByFile, typedLangsSeen, typedIntentsByFile, sources, dynamicFiles, analysisParts, scanCount };
+  return { nodes, fileSyms, dispatchByFile, typedLangsSeen, typedIntentsByFile, sources, dynamicFiles, analysisParts, scanCount, astGrammarsUsed };
 }

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { runNode, tmpDir, cleanup, writeTree, script, PLUGIN_ROOT } from './helpers.mjs';
 
 const EXTRACT = script('extract-symbols.mjs');
-const GRAMMAR = join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm');
+const GRAMMAR = join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm.br');
 const hasEngine = existsSync(GRAMMAR) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
 
 const TS_FIXTURE = {

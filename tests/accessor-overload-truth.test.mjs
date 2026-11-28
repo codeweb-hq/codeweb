@@ -35,7 +35,7 @@ import { join } from 'node:path';
 import { scanSymbols } from '../scripts/lib/lang-rules.mjs';
 import { runNode, tmpDir, cleanup, writeTree, readJSON, script, hasEdge, PLUGIN_ROOT } from './helpers.mjs';
 
-const hasEngine = existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm'))
+const hasEngine = existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm.br'))
   && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
 const noMask = () => { throw new Error('masked() must not be called for non-masked languages'); };
 

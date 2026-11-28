@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { runNode, tmpDir, cleanup, writeTree, script, readJSON, PLUGIN_ROOT } from './helpers.mjs';
 
 const EXTRACT = script('extract-symbols.mjs');
-const hasEngine = (lang) => existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', `tree-sitter-${lang}.wasm`)) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
+const hasEngine = (lang) => existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', `tree-sitter-${lang}.wasm.br`)) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
 
 const FIXTURES = {
   ruby: {

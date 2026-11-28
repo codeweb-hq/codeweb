@@ -167,9 +167,11 @@ export function syncTargets(version, count) {
     },
     {
       // DOCS/COMPREHENSION: marketplace.json said 1.0.0 while every other surface said the real
-      // version — the one manifest the sync never touched.
+      // version — the one manifest the sync never touched. T5.5: set metadata.version by key, not
+      // the first "version" in the file, because plugins[].source.version is the npm pin that only
+      // release-steps stamp-site moves.
       file: '.claude-plugin/marketplace.json',
-      subs: [[/("version":\s*")[^"]+(")/, `$1${version}$2`]],
+      subs: [[/^[\s\S]+$/, (text) => setMarketplaceVersion(text, version)]],
     },
     {
       // SEO F2: the MCP-registry manifest tracks the package version (top-level + the npm
@@ -355,6 +357,19 @@ export function checkConsistency(root) {
     if (!verRe.test(cl)) problems.push(`CHANGELOG.md has no section for v${version}`);
   } else {
     problems.push('CHANGELOG.md is missing');
+  }
+
+  // PLG-10 (T5.5): the plugin's npm pin is the version npm serves, the same value as the site
+  // stamp. Both move together in release-steps stamp-site; any other edit is drift.
+  const mkPath = join(root, PLUGIN_MARKETPLACE_FILE);
+  const stampPath = join(root, PUBLISHED_VERSION_FILE);
+  if (existsSync(mkPath) && existsSync(stampPath)) {
+    const published = readPublishedVersion(root);
+    for (const p of JSON.parse(readText(mkPath)).plugins || []) {
+      if (p.source && p.source.source === 'npm' && p.source.version !== published) {
+        problems.push(`marketplace.json pins ${p.name} to npm ${p.source.version}; site/data/published-version.json says npm serves ${published}`);
+      }
+    }
   }
 
   // The MCP handshake surface: serverInfo.version must agree with package.json. The shipped server
@@ -592,9 +607,13 @@ const cmpStable = (a, b) => {
 
 /** UX-02: the site stamp after `published` reached npm, or null to leave it alone. Only a stable
  *  version newer than the current stamp moves it: a prerelease, a re-release of the same
- *  version, or a patch to an older line never rolls the site back or onto an RC. */
-export function nextSiteStamp(current, published) {
+ *  version, or a patch to an older line never rolls the site back or onto an RC.
+ *  T5.5: when `npmLatest` (npm's dist-tags.latest) is given, `published` must be it. A failed
+ *  site job can leave the stamp behind latest; a later older-line patch is newer than that stale
+ *  stamp but is not what npm serves, so it must not move the stamp or the plugin pin. */
+export function nextSiteStamp(current, published, npmLatest) {
   if (!STABLE.test(published)) return null;
+  if (npmLatest !== undefined && npmLatest !== published) return null;
   if (STABLE.test(current || '') && cmpStable(published, current) <= 0) return null;
   return published;
 }
@@ -609,4 +628,26 @@ export function readPublishedVersion(root) {
 
 export function writePublishedVersion(root, version) {
   writeText(join(root, PUBLISHED_VERSION_FILE), JSON.stringify({ version }, null, 2) + '\n');
+}
+
+/** PLG-10 (T5.5): the Claude Code / Codex plugin installs from the npm package, pinned to the
+ *  version npm serves. stamp-site moves this pin together with the site stamp, so the plugin can
+ *  never point at a version a failed publish left off npm. Only `source.version` changes. */
+export const PLUGIN_MARKETPLACE_FILE = join('.claude-plugin', 'marketplace.json');
+
+/** Set marketplace.json's metadata.version, leaving everything else (the plugin npm pin included)
+ *  as it was. The file is two-space JSON, the format writePluginPin also writes. */
+export function setMarketplaceVersion(text, version) {
+  let m;
+  try { m = JSON.parse(text); } catch { return text; } // unparseable: leave it for checkConsistency to report
+  if (!m.metadata || typeof m.metadata !== 'object') return text;
+  m.metadata.version = version;
+  return JSON.stringify(m, null, 2) + '\n';
+}
+
+export function writePluginPin(root, version) {
+  const file = join(root, PLUGIN_MARKETPLACE_FILE);
+  const m = JSON.parse(readText(file));
+  for (const p of m.plugins || []) if (p.source && p.source.source === 'npm') p.source.version = version;
+  writeText(file, JSON.stringify(m, null, 2) + '\n');
 }

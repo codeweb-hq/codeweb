@@ -11,7 +11,11 @@
   "plugins": [
     {
       "name": "codeweb",
-      "source": "./",
+      "source": {
+        "source": "npm",
+        "package": "@ghostlygawd/codeweb",
+        "version": "0.16.0"
+      },
       "description": "See what your AI edits affect. Structural checks for AI code changes. Local call/import graphs and 28 MCP tools for impact, callers, and duplication. No LLM in the checks."
     }
   ]

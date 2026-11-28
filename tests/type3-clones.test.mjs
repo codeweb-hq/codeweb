@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runNode, tmpDir, cleanup, writeTree, script, readJSON, PLUGIN_ROOT } from './helpers.mjs';
 
-const hasEngine = existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm')) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
+const hasEngine = existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm.br')) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
 
 // 8 statements, reordered between the two, with renamed identifiers — classic Type-3.
 const A = [
