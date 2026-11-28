@@ -367,6 +367,6 @@ codeweb/
 ```
 
 
-Known unsupported declarations, unresolved local JSX and ambiguous call targets make gate comparisons inconclusive,
+Known unsupported declarations, unresolved local JSX, and ambiguous or unresolved calls make gate comparisons inconclusive,
 with `ok:false`, diagnostic locations, and CLI exit 2. See [incomplete extraction](cli.md#known-incomplete-extraction).
 An unflagged graph does not prove full extraction coverage.

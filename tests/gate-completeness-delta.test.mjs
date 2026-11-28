@@ -421,3 +421,18 @@ test('ac_41: an edit inside a function that constructs a web global is not incon
     assert.equal(code, 0, JSON.stringify(payload.analysis));
   } finally { cleanup(dir); }
 });
+
+// T3.1 verifier: recall limits now count unresolved names as well as ambiguous ones; the copy says so.
+test('ac_41: the recall-limit note names dropped calls, not only ambiguous targets', async () => {
+  const { dir, before, after } = await pair(DUPES, { 'd.js': 'export function other() {\n  return 5;\n}\n' });
+  try {
+    const { payload } = diffGraphs(before, after);
+    const md = gateComment(payload, { graph: after });
+    assert.match(md, /1 call\(s\) dropped from the map: no unique target with import or package evidence \(recall limit\)/);
+    assert.doesNotMatch(md, /ambiguous call target\(s\)/);
+    const b = join(dir, 'before.json'), a = join(dir, 'after.json');
+    writeFileSync(b, JSON.stringify(before)); writeFileSync(a, JSON.stringify(after));
+    const r = runNode(script('diff.mjs'), [b, a]);
+    assert.match(r.stdout, /recall limit: 1 call\(s\) dropped from the map: no unique target with import or package evidence/, r.stdout + r.stderr);
+  } finally { cleanup(dir); }
+});

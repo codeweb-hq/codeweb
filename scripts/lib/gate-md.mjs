@@ -130,7 +130,7 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
     L.push('**Pre-existing analysis limits (not blocking)**');
     const facts = [];
     if (pre.diagnosticCount) facts.push(`${pre.diagnosticCount} known extraction limit(s) in ${pre.files} file(s) outside this change`);
-    if (pre.recallLimits) facts.push(`${pre.recallLimits} ambiguous call target(s) dropped from the map (recall limit)`);
+    if (pre.recallLimits) facts.push(`${pre.recallLimits} call(s) dropped from the map: no unique target with import or package evidence (recall limit)`);
     if (pre.excluded) facts.push(`${pre.excluded} in generated or vendored files`);
     L.push(`${facts.join(' · ')}.`);
     for (const d of distinct(pre.diagnostics || [])) L.push(diagnosticLine(d));
