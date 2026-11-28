@@ -43,6 +43,18 @@ x
 """
 
 
+def _built_spec(check):
+    """GOOD_SPEC with AC-1 built and checked by `check`."""
+    return GOOD_SPEC.replace("check: `true` | status: next",
+                             f"check: `{check}` | status: built")
+
+
+def _pin_module(method_src):
+    """A test module whose TestCase holds one method (source indented 4)."""
+    return ("import subprocess\nimport unittest\n\n\n"
+            "class TestPins(unittest.TestCase):\n    " + method_src)
+
+
 def _load_spec_lint():
     spec = importlib.util.spec_from_file_location(
         "spec_lint", ROOT / "scripts" / "spec_lint.py")
@@ -130,8 +142,90 @@ class TestSpecLint(unittest.TestCase):
 
     def test_built_with_pinning_test_passes(self):
         built = GOOD_SPEC.replace("status: next", "status: built")
-        extra = {"tests/test_x.py": "def test_ac_1_works(): pass\n"}
+        extra = {"tests/test_x.py": _pin_module(
+            "def test_ac_1_works(self):\n"
+            "        subprocess.run('true', shell=True, check=True)\n")}
         self.assertEqual(self._lint(built, extra), 0)
+
+    # QA-14: a pin has to run the AC's own check, or name its exact test
+    # files. Any `ac_<n>` substring used to be enough, even in a comment.
+    def test_ac_token_in_a_comment_is_not_a_pin(self):
+        built = GOOD_SPEC.replace("status: next", "status: built")
+        extra = {"tests/test_x.py": "# ac_1 is covered somewhere, trust me\n"}
+        self.assertEqual(self._lint(built, extra), 1)
+
+    def test_pin_that_does_not_run_the_check_fails(self):
+        built = GOOD_SPEC.replace("status: next", "status: built")
+        extra = {"tests/test_x.py": _pin_module(
+            "def test_ac_1_works(self):\n"
+            "        self.assertTrue(True)\n")}
+        self.assertEqual(self._lint(built, extra), 1)
+
+    def test_pin_outside_a_testcase_class_fails(self):
+        built = GOOD_SPEC.replace("status: next", "status: built")
+        extra = {"tests/test_x.py":
+                 "import subprocess\n\n\ndef test_ac_1_works():\n"
+                 "    subprocess.run('true', shell=True, check=True)\n"}
+        self.assertEqual(self._lint(built, extra), 1)
+
+    def test_pin_running_the_check_as_argv_passes(self):
+        spec = _built_spec("node scripts/check-consistency.mjs")
+        extra = {"scripts/check-consistency.mjs": "",
+                 "tests/test_x.py": _pin_module(
+                     "def test_ac_1_works(self):\n"
+                     "        subprocess.run(['node', "
+                     "'scripts/check-consistency.mjs'], check=True)\n")}
+        self.assertEqual(self._lint(spec, extra), 0)
+
+    def test_pin_naming_every_check_test_file_passes(self):
+        spec = _built_spec("node --test tests/a.test.mjs tests/b.test.mjs")
+        extra = {"tests/a.test.mjs": "", "tests/b.test.mjs": "",
+                 "tests/test_x.py": _pin_module(
+                     "def test_ac_1_works(self):\n"
+                     "        self.assertRunByGate('tests/a.test.mjs', "
+                     "'tests/b.test.mjs')\n")}
+        self.assertEqual(self._lint(spec, extra), 0)
+
+    def test_pin_naming_only_some_check_test_files_fails(self):
+        spec = _built_spec("node --test tests/a.test.mjs tests/b.test.mjs")
+        extra = {"tests/a.test.mjs": "", "tests/b.test.mjs": "",
+                 "tests/test_x.py": _pin_module(
+                     "def test_ac_1_works(self):\n"
+                     "        self.assertRunByGate('tests/a.test.mjs')\n")}
+        self.assertEqual(self._lint(spec, extra), 1)
+
+    def test_check_naming_a_missing_test_file_fails(self):
+        spec = _built_spec("node --test tests/gone.test.mjs")
+        extra = {"tests/test_x.py": _pin_module(
+            "def test_ac_1_works(self):\n"
+            "        subprocess.run('node --test tests/gone.test.mjs', "
+            "shell=True, check=True)\n")}
+        self.assertEqual(self._lint(spec, extra), 1)
+
+    def test_check_name_pattern_missing_from_its_file_fails(self):
+        spec = _built_spec(
+            "node --test --test-name-pattern=ac_1 tests/a.test.mjs")
+        extra = {"tests/a.test.mjs": "test('something else', () => {});\n",
+                 "tests/test_x.py": _pin_module(
+                     "def test_ac_1_works(self):\n"
+                     "        self.assertRunByGate('tests/a.test.mjs')\n")}
+        self.assertEqual(self._lint(spec, extra), 1)
+
+    def test_check_name_pattern_present_in_its_file_passes(self):
+        spec = _built_spec(
+            "node --test --test-name-pattern=ac_1 tests/a.test.mjs")
+        extra = {"tests/a.test.mjs": "test('ac_1 works', () => {});\n",
+                 "tests/test_x.py": _pin_module(
+                     "def test_ac_1_works(self):\n"
+                     "        self.assertRunByGate('tests/a.test.mjs')\n")}
+        self.assertEqual(self._lint(spec, extra), 0)
+
+    def test_pin_for_ac_10_does_not_satisfy_ac_1(self):
+        built = GOOD_SPEC.replace("status: next", "status: built")
+        extra = {"tests/test_x.py": _pin_module(
+            "def test_ac_10_works(self):\n"
+            "        subprocess.run('true', shell=True, check=True)\n")}
+        self.assertEqual(self._lint(built, extra), 1)
 
     def test_dependency_without_adr_fails(self):
         extra = {"requirements.txt": "requests==2.32.0\n",
