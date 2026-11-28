@@ -39,7 +39,7 @@ import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-spec
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
 import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite, symlinkedWorkspaceProblem } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
-import { projectDefault, rootPaths, installDirProblem, unknownProjectProblem } from './lib/mcp-project.mjs'; // T6.2/PLG-02: the session's project
+import { projectDefault, rootPaths, installDirProblem, unknownProjectProblem, adoptionProblem, adoptedConflictProblem } from './lib/mcp-project.mjs'; // T6.2/PLG-02: the session's project
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -68,7 +68,8 @@ const SPAWN_TIMEOUT_MS = 120_000; // a wedged child must not wedge the whole ses
 // meta.root of a graph that sits outside a .codeweb directory. The operator's CODEWEB_WS workspace
 // is configuration, not an argument, so its graph keeps the CLI rule.
 let clientRoots = null; // local paths from the client's latest roots/list answer
-const currentProject = () => projectDefault({ roots: clientRoots || [] });
+let adoptedRoot = null; // realpath of the first explicit map target, when nothing else names a project
+const currentProject = () => projectDefault({ roots: clientRoots || [], adopted: adoptedRoot });
 // What the client itself declared (never the cwd guess): roots, else CLAUDE_PROJECT_DIR.
 const declaredDirs = () => (clientRoots && clientRoots.length ? clientRoots
   : [process.env.CLAUDE_PROJECT_DIR].filter(Boolean));
@@ -94,7 +95,7 @@ function confinePathArgs(tool, args) {
     if (out[k] == null) continue;
     if (k === 'before' && tool.name === 'codeweb_diff' && (out[k] === 'prev' || out[k] === 'baseline')) continue;
     const c = confineToRoots(out[k], roots, { cwd, name: k, broadCwd });
-    if (c.problem) return { problem: c.problem };
+    if (c.problem) return { problem: currentProject().source === 'adopted' ? adoptedConflictProblem(k, resolve(cwd, out[k]), adoptedRoot) : c.problem };
     out[k] = c.path;
   }
   return { args: out };
@@ -632,6 +633,14 @@ function handleToolCall(id, params) {
   const problem = validateToolArgs(tool, args);
   if (problem) return errResult(id, problem);
   args = withoutNullOptionals(tool, args);
+  // T6.2 (lead ruling): with no roots, no CLAUDE_PROJECT_DIR and no usable cwd (Codex 0.172), the
+  // first codeweb_map with an explicit absolute target adopts it as the session's project, so the
+  // confinement below then treats it as a declared root.
+  if (tool.map && args.target != null && !currentProject().dir) {
+    const adopt = adoptionProblem(args.target);
+    if (adopt.problem) return errResult(id, adopt.problem);
+    adoptedRoot = adopt.root;
+  }
   // MCP-09/SEC-11: every path argument resolves inside an allowed root before anything reads,
   // writes or spawns with it; the normalized absolute path replaces the caller's string.
   const confined = confinePathArgs(tool, args);

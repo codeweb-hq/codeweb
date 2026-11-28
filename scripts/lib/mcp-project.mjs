@@ -5,10 +5,16 @@
 //   1. the client's first file:// MCP root (roots/list, refreshed on roots/list_changed);
 //   2. CLAUDE_PROJECT_DIR (Claude Code sets it; Codex 0.172 sets no project variable and declares
 //      no roots, so a Codex plugin server has neither);
-//   3. the server cwd, but only when it is outside the server's install directory.
+//   3. the server cwd, but only when it is outside the server's install directory;
+//   4. the directory the session adopted: with none of the above (Codex 0.172 today), the first
+//      codeweb_map with an explicit absolute target adopts it when it is a real project
+//      directory (adoptionProblem). It is confined to exactly like a declared root, and a
+//      different target later is refused rather than widening the session.
 // With none of these the project is unknown and callers must say so, never fall back to cwd.
 
-import { dirname, join } from 'node:path';
+import { readdirSync, statSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isInside, realpathOrNull } from './trust.mjs';
 
@@ -37,14 +43,47 @@ export function insideInstall(p, installDir = INSTALL_DIR) {
 }
 
 /**
- * The project default: { dir, source } where source is 'roots' | 'CLAUDE_PROJECT_DIR' | 'cwd',
- * or { dir: null } when the project is unknown.
+ * The project default: { dir, source } where source is 'roots' | 'CLAUDE_PROJECT_DIR' | 'cwd' |
+ * 'adopted', or { dir: null } when the project is unknown.
  */
-export function projectDefault({ roots = [], env = process.env, cwd = process.cwd(), installDir = INSTALL_DIR } = {}) {
+export function projectDefault({ roots = [], env = process.env, cwd = process.cwd(), installDir = INSTALL_DIR, adopted = null } = {}) {
   if (roots && roots.length) return { dir: roots[0], source: 'roots' };
   if (env.CLAUDE_PROJECT_DIR) return { dir: env.CLAUDE_PROJECT_DIR, source: 'CLAUDE_PROJECT_DIR' };
   if (cwd && !insideInstall(cwd, installDir)) return { dir: cwd, source: 'cwd' };
+  if (adopted) return { dir: adopted, source: 'adopted' };
   return { dir: null, source: null };
+}
+
+// What makes a directory a project worth adopting: a checkout (.git directory, or the .git file
+// of a worktree or submodule) or a recognized manifest.
+const PROJECT_MARKERS = ['.git', 'package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'pom.xml', 'Gemfile', 'composer.json'];
+const isProjectDir = (dir) => PROJECT_MARKERS.some((m) => existsSync(join(dir, m)))
+  || (() => { try { return readdirSync(dir).some((f) => f.endsWith('.csproj')); } catch { return false; } })();
+
+/**
+ * Whether an explicit codeweb_map target may become the session's project when nothing else
+ * names one. Returns { root } (its realpath) or { problem }: it must be an absolute path to an
+ * existing project directory that is not the filesystem root, not the home directory, and not
+ * inside codeweb's install directory.
+ */
+export function adoptionProblem(target, { installDir = INSTALL_DIR, home = homedir() } = {}) {
+  if (typeof target !== 'string' || !isAbsolute(target)) return { problem: unknownProjectProblem({ installDir }) };
+  const real = realpathOrNull(target);
+  let isDir = false;
+  try { isDir = !!real && statSync(real).isDirectory(); } catch { /* absent */ }
+  if (!isDir) return { problem: `target ${target} is not an existing directory. Pass target: <absolute project path> to codeweb_map.` };
+  const why = 'codeweb adopts a target as this session\'s project only when it is one project directory';
+  if (dirname(real) === real) return { problem: `target ${target} is the filesystem root; ${why}. Pass target: <absolute project path> to codeweb_map.` };
+  if (home && realpathOrNull(home) === real) return { problem: `target ${target} is your home directory; ${why}. Pass target: <absolute project path> to codeweb_map.` };
+  const self = installDirProblem(real, { installDir });
+  if (self) return { problem: self };
+  if (!isProjectDir(real)) return { problem: `target ${target} has no .git or project manifest (package.json, pyproject.toml, go.mod, Cargo.toml, pom.xml, *.csproj, Gemfile, composer.json); ${why}. Pass the project's root directory as target.` };
+  return { root: real };
+}
+
+/** The refusal when a session that adopted `root` is asked to reach outside it. */
+export function adoptedConflictProblem(name, path, root) {
+  return `${name} ${path} is outside this session's project (${root}, adopted from the first codeweb_map target). codeweb will not switch or widen the session: restart the MCP server (a new session) to work on another project, or have your client declare MCP roots, or list the directory in CODEWEB_ALLOW_PATHS.`;
 }
 
 /**
@@ -60,9 +99,9 @@ export function installDirProblem(path, { declared = [], installDir = INSTALL_DI
 }
 
 /**
- * The refusal for a no-argument call when the project is unknown. Codex 0.172 plugins hit this:
+ * The refusal for a call that needs a project when none is known. Codex 0.172 plugins hit this:
  * Codex declares no roots, sets no project variable, and starts plugin servers in the plugin root.
  */
 export function unknownProjectProblem({ cwd = process.cwd(), installDir = INSTALL_DIR } = {}) {
-  return `codeweb cannot tell which project this session is in: the client declared no MCP roots, CLAUDE_PROJECT_DIR is unset, and the server is running from its own install directory (${insideInstall(cwd, installDir) ? cwd : installDir}). Pass target as the absolute path of your project (codeweb_map), or graph as <project>/.codeweb/graph.json; list that directory in CODEWEB_ALLOW_PATHS in the server's environment. Or register the standalone server, which starts in your project: npx -y @ghostlygawd/codeweb setup --client codex.`;
+  return `codeweb cannot tell which project this session is in: the client declared no MCP roots, CLAUDE_PROJECT_DIR is unset, and the server is running from its own install directory (${insideInstall(cwd, installDir) ? cwd : installDir}). pass target: <absolute project path> to codeweb_map. The first such call makes that directory this session's project (it must hold .git or a project manifest such as package.json); later calls can then omit target and graph.`;
 }

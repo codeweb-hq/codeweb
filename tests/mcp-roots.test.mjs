@@ -11,11 +11,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PLUGIN_ROOT, script, tmpDir, cleanup, writeTree } from './helpers.mjs';
-import { projectDefault, rootPaths, installDirProblem } from '../scripts/lib/mcp-project.mjs';
+import { projectDefault, rootPaths, installDirProblem, adoptionProblem } from '../scripts/lib/mcp-project.mjs';
 
 const SERVER = script('mcp-server.mjs');
 const HERMETIC = { CLAUDE_PROJECT_DIR: '', CODEWEB_ALLOW_PATHS: '', CODEWEB_WS: '' };
@@ -84,7 +85,7 @@ test('no roots, no project env, cwd = install dir: codeweb_map {} refuses with g
     const map = await c.call(2, 'codeweb_map', {});
     assert.equal(map.result?.isError, true, textOf(map));
     assert.match(textOf(map), /install directory/);
-    assert.match(textOf(map), /target/, 'the error names the argument that fixes it');
+    assert.match(textOf(map), /pass target: <absolute project path> to codeweb_map/, 'the error names the call that fixes it');
     assert.equal(c.state.rootsRequests, 0, 'no roots/list without the client capability');
   } finally { c.close(); }
 });
@@ -163,4 +164,85 @@ test('installDirProblem: refuses the install dir unless the client declared a pr
   assert.match(installDirProblem(install, { declared: [join(install, '..')], installDir: install }), /install directory/, 'a root that merely contains the install does not count');
   assert.equal(installDirProblem(install, { declared: [install], installDir: install }), null, 'a codeweb developer whose root is the checkout may map it');
   assert.equal(installDirProblem(tmpDir('cw-roots-out-'), { declared: [], installDir: install }), null);
+});
+
+// ---- Codex 0.172 (no roots, no project variable, cwd = plugin root): the first explicit map
+// target becomes the session's project (lead ruling on PLG-02). ------------------------------------
+
+function gitProject(prefix) {
+  const dir = project(prefix);
+  mkdirSync(join(dir, '.git')); // what a checkout has; a worktree has a .git file, also accepted
+  return dir;
+}
+
+test('no roots: codeweb_map {target: <git repo>} maps it and adopts it as the project; no-target calls use it', async () => {
+  const proj = gitProject('cw-adopt-');
+  const c = fakeClient();
+  try {
+    await c.init();
+    const map = await c.call(2, 'codeweb_map', { target: proj });
+    assert.notEqual(map.result?.isError, true, textOf(map));
+    assert.ok(existsSync(join(proj, '.codeweb', 'graph.json')));
+    const callers = await c.call(3, 'codeweb_callers', { symbol: 'b' });
+    assert.notEqual(callers.result?.isError, true, `graph discovery uses the adopted project: ${textOf(callers)}`);
+    const again = await c.call(4, 'codeweb_map', {});
+    assert.notEqual(again.result?.isError, true, `a no-target map maps the adopted project: ${textOf(again)}`);
+    const sub = await c.call(5, 'codeweb_map', { target: join(proj, 'src'), out: join(proj, 'build', 'cw') });
+    assert.notEqual(sub.result?.isError, true, `a directory inside the adopted project is in bounds: ${textOf(sub)}`);
+  } finally { c.close(); cleanup(proj); }
+});
+
+test('adopted project: a later path argument outside it is refused', async () => {
+  const proj = gitProject('cw-adopt-confine-');
+  const other = gitProject('cw-adopt-other-');
+  const c = fakeClient();
+  try {
+    await c.init();
+    assert.notEqual((await c.call(2, 'codeweb_map', { target: proj })).result?.isError, true);
+    const outside = await c.call(3, 'codeweb_callers', { symbol: 'b', graph: join(other, '.codeweb', 'graph.json') });
+    assert.equal(outside.result?.isError, true, textOf(outside));
+    assert.match(textOf(outside), /outside/, textOf(outside));
+  } finally { c.close(); cleanup(proj); cleanup(other); }
+});
+
+test('adopted project: a second, different map target is refused with guidance, not widened', async () => {
+  const proj = gitProject('cw-adopt-first-');
+  const other = gitProject('cw-adopt-second-');
+  const c = fakeClient();
+  try {
+    await c.init();
+    assert.notEqual((await c.call(2, 'codeweb_map', { target: proj })).result?.isError, true);
+    const second = await c.call(3, 'codeweb_map', { target: other });
+    assert.equal(second.result?.isError, true, textOf(second));
+    assert.match(textOf(second), /restart/i, textOf(second));
+    assert.ok(!existsSync(join(other, '.codeweb')), 'the second project was not mapped');
+  } finally { c.close(); cleanup(proj); cleanup(other); }
+});
+
+test('no roots: "/", the home directory, the install dir, a non-project dir and a relative target are not adopted', async () => {
+  const bare = project('cw-adopt-bare-'); // source files but no .git and no manifest
+  const c = fakeClient({ env: { CODEWEB_ALLOW_PATHS: '' } });
+  try {
+    await c.init();
+    const cases = [['/', /filesystem root/], [homedir(), /home directory/], [PLUGIN_ROOT, /install directory/], [bare, /no \.git or project manifest/], ['src', /pass target: <absolute project path> to codeweb_map/]];
+    let id = 10;
+    for (const [target, why] of cases) {
+      const r = await c.call(id++, 'codeweb_map', { target });
+      assert.equal(r.result?.isError, true, `${target}: ${textOf(r)}`);
+      assert.match(textOf(r), why, `${target}: ${textOf(r)}`);
+    }
+    assert.ok(!existsSync(join(bare, '.codeweb')), 'nothing was written');
+    // None of the refusals adopted anything: a no-target map still asks for a target.
+    assert.match(textOf(await c.call(id, 'codeweb_map', {})), /pass target: <absolute project path> to codeweb_map/);
+  } finally { c.close(); cleanup(bare); }
+});
+
+test('adoptionProblem accepts a project manifest in place of .git, including *.csproj', () => {
+  for (const manifest of ['package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml', 'pom.xml', 'Gemfile', 'composer.json', 'App.csproj']) {
+    const dir = tmpDir('cw-adopt-manifest-');
+    writeFileSync(join(dir, manifest), '');
+    assert.equal(adoptionProblem(dir).problem, undefined, manifest);
+    assert.equal(adoptionProblem(dir).root, realpathSync(dir), manifest);
+    cleanup(dir);
+  }
 });
