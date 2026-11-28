@@ -32,7 +32,7 @@ import { buildCards } from './lib/explain-core.mjs'; // finding 20: explain's ca
 import { buildContextPack } from './lib/context-core.mjs'; // finding 20: context-pack's assembler, in-process
 import { qualifyInformation } from './lib/analysis-completeness.mjs';
 import { bump, attachActivity, receiptPayload } from './lib/stats.mjs';
-import { sourceReader, editDistance, graphNotFound } from './lib/cli.mjs';
+import { sourceReader, editDistance, graphNotFound, sameFile } from './lib/cli.mjs';
 import { BANDS, BODY_LINE_CAP } from './lib/shingles.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './lib/evidence-args.mjs';
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
@@ -887,7 +887,9 @@ function routeMessage(msg) {
 // import the pure helpers (queueKeyFor) without a server attaching to their own stdin. The
 // published bin is a Node-version-guard shim that dynamic-imports this file (argv[1] = the shim),
 // so it announces itself via CODEWEB_BIN instead.
-const isMain = (!!process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url)))
+// PLG-01: sameFile follows symlinks, so a plugin under an aliased path (macOS /tmp, a symlinked
+// ~/.claude) still starts.
+const isMain = (!!process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url)))
   || process.env.CODEWEB_BIN === '1';
 if (isMain) {
   const rl = createInterface({ input: process.stdin });

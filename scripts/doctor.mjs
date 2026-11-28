@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { nearestWorkspace, checkStaleness, parseArgs, die, emitJson, emitText } from './lib/cli.mjs';
+import { nearestWorkspace, checkStaleness, parseArgs, die, emitJson, emitText, sameFile } from './lib/cli.mjs'; // CLI-10: symlink-safe entry guard
 import { probeAst } from './lib/ts-engine.mjs';
 import { trustGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: a root outside the workspace reads as unavailable
 
@@ -154,4 +154,4 @@ if (opts.json) emitJson(report, ok ? 0 : 2);
 else emitText(checks.map(check => `${check.status.toUpperCase()} ${check.name}: ${check.message}`).join('\n'), ok ? 0 : 2);
 
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) runDoctorCommand();
+if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))) runDoctorCommand();

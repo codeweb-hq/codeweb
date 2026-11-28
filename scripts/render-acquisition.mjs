@@ -12,6 +12,7 @@
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { sameFile } from './lib/cli.mjs'; // symlink-safe entry guard (CLI-10)
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -525,6 +526,6 @@ async function cli(argv) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))) {
   process.exitCode = await cli(process.argv.slice(2));
 }
