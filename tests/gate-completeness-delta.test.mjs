@@ -342,3 +342,52 @@ test('ac_41: the 2,000-line loc cap is reported on the node and in meta (ENG-28)
     assert.match(banner, /capped 1 symbol span/);
   } finally { cleanup(dir); }
 });
+
+// T2.6 (T2.3 verifier): the change neighborhood is callers and callees. An import binds a name and
+// runs nothing, and a module-level caller is only the file's top-level code, so neither pulls the
+// rest of that file's diagnostics into the change.
+const H_LIMIT = 'export class Headers {\n  build(src) {\n    let obj = Object.create(null),\n      n = 0;\n    for (const k of Object.keys(src)) { obj[k] = src[k]; n++; }\n    return n ? obj : null;\n  }\n}\n';
+const TRIM = 'export function trim(v) {\n  return String(v).trim();\n}\n';
+const TRIM_EDIT = "export function trim(v) {\n  return String(v ?? '').trim();\n}\n";
+
+test('ac_41: a new import of a symbol does not pull that symbol\'s diagnostics into the change', async () => {
+  const { dir, before, after } = await pair({ 'h.js': H_LIMIT, 'u.js': TRIM }, { 'u.js': "import { Headers } from './h.js';\n" + TRIM });
+  try {
+    assert.ok(before.meta.analysis.files['h.js'], 'fixture must carry a diagnostic inside Headers.build');
+    const { payload, code } = diffGraphs(before, after);
+    assert.equal(code, 0, JSON.stringify(payload.analysis));
+    assert.equal(payload.analysis.preExistingLimits.diagnostics[0].file, 'h.js');
+  } finally { cleanup(dir); }
+});
+
+test('ac_41: a module-level caller covers only top-level code, not the file\'s other symbols', async () => {
+  const main = "import { trim } from './u.js';\n" + H_LIMIT.replace('export class', 'class') + "trim(' x ');\n";
+  const inside = await pair({ 'u.js': TRIM, 'm.js': main }, { 'u.js': TRIM_EDIT });
+  try {
+    const { payload, code } = diffGraphs(inside.before, inside.after);
+    assert.equal(code, 0, JSON.stringify(payload.analysis));
+  } finally { cleanup(inside.dir); }
+  // control: the same diagnostic in the caller's top-level code still blocks
+  const top = await pair({ 'u.js': TRIM, 'm.js': "import { trim } from './u.js';\nlet a = trim(' x '),\n  b = 2;\n" }, { 'u.js': TRIM_EDIT });
+  try {
+    assert.ok(top.before.meta.analysis.files['m.js'], 'control must carry a top-level diagnostic');
+    const { payload, code } = diffGraphs(top.before, top.after);
+    assert.equal(code, 2, JSON.stringify(payload.analysis));
+    assert.equal(payload.analysis.completeness.diagnostics[0].reason, 'neighbor');
+  } finally { cleanup(top.dir); }
+});
+
+test('ac_41: a pre-existing diagnostic in a renamed file stays pre-existing', async () => {
+  const user = (p) => `import { Headers } from '${p}';\nexport function make() {\n  return new Headers().build({ a: 1 });\n}\n`;
+  const dir = tmpDir('cw-delta-');
+  try {
+    writeTree(dir, { 'h.js': H_LIMIT, 'u.js': user('./h.js') });
+    const before = await extract(dir);
+    spawnSync('mv', [join(dir, 'h.js'), join(dir, 'headers.js')]);
+    writeTree(dir, { 'u.js': user('./headers.js') });
+    const after = await extract(dir);
+    const { payload, code } = diffGraphs(before, after);
+    assert.equal(code, 0, JSON.stringify(payload.analysis));
+    assert.equal(payload.analysis.preExistingLimits.diagnostics[0].file, 'headers.js');
+  } finally { cleanup(dir); }
+});

@@ -140,11 +140,11 @@ function diagnosticEntries(graph, snapshot) {
   return { entries, unindexed: Math.max(0, (a.diagnosticCount ?? samples.length) - entries.length) };
 }
 
-const outKey = (graph) => {
+const outKey = (graph, mapId = (id) => id) => {
   const out = new Map();
   for (const e of graph?.edges || []) {
     if (!out.has(e.from)) out.set(e.from, []);
-    out.get(e.from).push(`${e.kind}>${e.to}`);
+    out.get(e.from).push(`${e.kind}>${mapId(e.to)}`);
   }
   for (const [id, list] of out) out.set(id, list.sort().join('\n'));
   return out;
@@ -155,38 +155,62 @@ const outKey = (graph) => {
  * files whose content hash differs or that exist on one side only, plus symbols that were added,
  * removed, or changed kind/span/signature/complexity/exports or their own outgoing edges. A line
  * shift alone does not mark a symbol changed. Files of changed symbols count as changed files.
+ * T2.6: `renamed` ([{from,to}] symbol ids) and `fileMap` (before file -> after file) pair moved
+ * symbols and files with their new names, so a move with unchanged content changes nothing.
  */
-export function changeScope(before, after) {
+export function changeScope(before, after, { renamed = [], fileMap = new Map() } = {}) {
   const changedFiles = new Set(), changedSymbols = new Set();
   const sb = before?.meta?.sources, sa = after?.meta?.sources;
+  const toAfterFile = (f) => fileMap.get(f) || f;
   if (sb && sa) {
-    for (const f of new Set([...Object.keys(sb), ...Object.keys(sa)])) {
-      if (!sb[f] || !sa[f] || sb[f].h == null || sb[f].h !== sa[f].h) changedFiles.add(f);
+    const fromAfterFile = new Map([...fileMap].map(([b, a]) => [a, b]));
+    for (const f of Object.keys(sa)) {
+      const bf = fromAfterFile.get(f) || f;
+      if (!sb[bf] || sb[bf].h == null || sb[bf].h !== sa[f].h) { changedFiles.add(f); if (sb[bf]) changedFiles.add(bf); }
     }
+    for (const f of Object.keys(sb)) if (!sa[toAfterFile(f)]) changedFiles.add(f);
   }
-  const fp = (n) => JSON.stringify([n.kind, n.file, n.loc, n.locCapped ?? null, n.signature ?? null, n.complexity ?? null, !!n.exports]);
+  const renameTo = new Map(renamed.map((r) => [r.from, r.to]));
+  const toAfterId = (id) => renameTo.get(id) || id;
+  const fp = (n, file = n.file) => JSON.stringify([n.kind, file, n.loc, n.locCapped ?? null, n.signature ?? null, n.complexity ?? null, !!n.exports]);
   const bN = new Map((before?.nodes || []).map((n) => [n.id, n])), aN = new Map((after?.nodes || []).map((n) => [n.id, n]));
-  const bOut = outKey(before), aOut = outKey(after);
-  for (const id of new Set([...bN.keys(), ...aN.keys()])) {
-    const b = bN.get(id), a = aN.get(id);
-    if (!b || !a || fp(b) !== fp(a) || (bOut.get(id) || '') !== (aOut.get(id) || '')) changedSymbols.add(id);
+  const bOut = outKey(before, toAfterId), aOut = outKey(after);
+  const paired = new Set();
+  for (const [id, b] of bN) {
+    const aid = toAfterId(id), a = aN.get(aid);
+    paired.add(aid);
+    if (!a || fp(b, toAfterFile(b.file)) !== fp(a) || (bOut.get(id) || '') !== (aOut.get(aid) || '')) { changedSymbols.add(id); if (a) changedSymbols.add(aid); }
   }
+  for (const id of aN.keys()) if (!paired.has(id)) changedSymbols.add(id);
   for (const id of changedSymbols) changedFiles.add((aN.get(id) || bN.get(id)).file);
   return { changedFiles, changedSymbols };
 }
 
 // Spans of the changed symbols and their mapped callers/callees, per file, in one snapshot.
-// A <module> neighbor stands for the file's top-level code, so it covers the whole file.
+// A <module> node stands for the file's top-level code only: the lines outside every other
+// symbol in that file (T2.6), not the whole file.
+const spanOf = (n) => [n.line, n.line + (n.locCapped || n.loc || 1) - 1];
 function scopeSpans(graph, scopeIds) {
   const spans = new Map();
+  let symbolSpans = null; // file -> spans of every non-module symbol, built on first <module> hit
   for (const n of graph?.nodes || []) {
     if (!scopeIds.has(n.id)) continue;
-    const span = n.kind === 'module' ? [1, Infinity] : [n.line, n.line + (n.locCapped || n.loc || 1) - 1];
     if (!spans.has(n.file)) spans.set(n.file, []);
-    spans.get(n.file).push(span);
+    if (n.kind !== 'module') { spans.get(n.file).push(spanOf(n)); continue; }
+    if (!symbolSpans) {
+      symbolSpans = new Map();
+      for (const m of graph.nodes) {
+        if (m.kind === 'module') continue;
+        if (!symbolSpans.has(m.file)) symbolSpans.set(m.file, []);
+        symbolSpans.get(m.file).push(spanOf(m));
+      }
+    }
+    const inner = symbolSpans.get(n.file) || [];
+    spans.get(n.file).push({ topLevel: (line) => !inner.some(([s, e]) => line >= s && line <= e) });
   }
   return spans;
 }
+const inSpans = (list, line) => list.some((sp) => (Array.isArray(sp) ? line >= sp[0] && line <= sp[1] : sp.topLevel(line)));
 
 // Roles come from the nodes the extractor stamped (overrides included); `roleOf` is the path
 // heuristic for a file with no nodes, injected by the caller so this module stays a leaf.
@@ -219,7 +243,7 @@ function pickSamples(items, cap) {
  * `cause`: 'change' when a change-scoped diagnostic blocks, 'pre-existing' when only
  * onIncomplete:'fail' made pre-existing limits block.
  */
-export function scopedCompleteness(before, after, { changedFiles = new Set(), changedSymbols = new Set(), onIncomplete = 'warn', roleOf = () => 'product' } = {}) {
+export function scopedCompleteness(before, after, { changedFiles = new Set(), changedSymbols = new Set(), onIncomplete = 'warn', roleOf = () => 'product', fileMap = new Map() } = {}) {
   const snapAfter = before ? 'after' : 'current';
   const B = before ? diagnosticEntries(before, 'before') : { entries: [], unindexed: 0 };
   const A = diagnosticEntries(after, snapAfter);
@@ -228,6 +252,9 @@ export function scopedCompleteness(before, after, { changedFiles = new Set(), ch
   const scopeIds = new Set(changedIds);
   for (const g of [before, after]) {
     for (const e of g?.edges || []) {
+      // T2.6: an import binds a name; it does not run the imported symbol. The importer's own
+      // file is already changed, so an import edge adds no neighbor.
+      if (e.kind === 'import') continue;
       if (changedIds.has(e.from)) scopeIds.add(e.to);
       if (changedIds.has(e.to)) scopeIds.add(e.from);
     }
@@ -236,13 +263,17 @@ export function scopedCompleteness(before, after, { changedFiles = new Set(), ch
   spans.current = spans.after;
   const own = { before: scopeSpans(before, changedIds), after: scopeSpans(after, changedIds) };
   own.current = own.after;
-  const within = (table, d) => !!d && (table[d.snapshot].get(d.file) || []).some(([s, e]) => d.line >= s && d.line <= e);
+  const within = (table, d) => !!d && inSpans(table[d.snapshot].get(d.file) || [], d.line);
   const roleA = roleIndex(after, roleOf), roleB = before ? roleIndex(before, roleOf) : roleA;
 
   // Pair before/after entries per (file, key): exact lines first, then in line order.
+  // T2.6: a before-side diagnostic in a renamed file pairs under the file's new name.
   const group = (entries) => {
     const m = new Map();
-    for (const d of entries) { const k = `${d.file}\0${d.key}`; if (!m.has(k)) m.set(k, []); m.get(k).push(d); }
+    for (const d of entries) {
+      const file = d.snapshot === 'before' ? fileMap.get(d.file) || d.file : d.file;
+      const k = `${file}\0${d.key}`; if (!m.has(k)) m.set(k, []); m.get(k).push(d);
+    }
     return m;
   };
   const gB = group(B.entries), gA = group(A.entries);
