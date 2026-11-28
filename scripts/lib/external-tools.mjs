@@ -8,8 +8,9 @@
 //                               empty private directory, so no hook can be found
 //      log.showSignature        makes `log` run gpg.program on any commit with a gpgsig header
 //      submodule.recurse        would carry checkouts into submodules, whose config we never read
-//      filter.<name>.*          clean (`status`, `diff`) and smudge/process (`worktree add`);
-//                               driver names are discovered per repo, see filterOverrides()
+//      filter.<name>.*          clean (`status`, `diff`) and smudge/process (checkout);
+//                               driver names are discovered per repo, see filterNames(), and
+//                               worktrees are checked out through addWorktree()
 //    The overrides travel in GIT_CONFIG_COUNT / GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n (git 2.31+),
 //    which keep key and value apart. `-c key=value` splits at the first `=`, and a driver name is
 //    repo text: `-c filter.a=b.clean=` sets key `filter.a`, leaving driver `a=b` live.
@@ -100,7 +101,6 @@ function filterNames(dir, env) {
   return names;
 }
 
-const noticed = new Set();
 function safeGit(args, options = {}) {
   const dir = gitDir(args, options);
   const env = options.env || process.env;
@@ -109,13 +109,6 @@ function safeGit(args, options = {}) {
     [`filter.${n}.clean`, ''], [`filter.${n}.smudge`, ''], [`filter.${n}.process`, ''], [`filter.${n}.required`, 'false'],
   ])];
   const t = configTransport(gitVersion(), pairs, env);
-  // A checkout with drivers off differs from the user's own: say so once per repo. Count only;
-  // driver names are repo text and never printed.
-  if (names.length && args.includes('worktree') && args.includes('add') && !noticed.has(dir)) {
-    noticed.add(dir);
-    const lfs = names.includes('lfs') ? ', including git-lfs; LFS-tracked files map as pointer files' : '';
-    console.error(`[codeweb] git filter drivers disabled for this checkout (${names.length}${lfs})`);
-  }
   return { args: [...t.args, ...args], options: { ...options, env: t.env } };
 }
 
@@ -132,6 +125,30 @@ export function spawnGit(args, options) {
 export function execGit(args, options) {
   const s = safeGit(args, options);
   return execFileSync('git', s.args, s.options);
+}
+
+const noticed = new Set();
+/**
+ * Materialize `ref` as a detached worktree at `wt`. Returns the failing spawnSync result, or the
+ * checkout's. Config can differ per worktree (`includeIf "gitdir:**\/worktrees/**"`), and a plain
+ * `worktree add` checks out under the NEW worktree's gitdir, where filterNames() never looked. So
+ * add with --no-checkout, then check out from inside the worktree: discovery then reads the
+ * worktree's own config and empties every driver it can see.
+ */
+export function addWorktree(repo, wt, ref, options = {}) {
+  const add = spawnGit(['-C', repo, 'worktree', 'add', '--no-checkout', '--detach', '--force', wt, ref], { encoding: 'utf8', ...options });
+  if (add.status !== 0) return add;
+  const head = spawnGit(['-C', wt, 'rev-parse', 'HEAD'], { encoding: 'utf8', ...options });
+  if (head.status !== 0) return head;
+  // A checkout with drivers off differs from the user's own: say so once per repo. Count only;
+  // driver names are repo text and never printed.
+  const names = filterNames(resolve(wt), options.env || process.env);
+  if (names.length && !noticed.has(resolve(repo))) {
+    noticed.add(resolve(repo));
+    const lfs = names.includes('lfs') ? ', including git-lfs; LFS-tracked files map as pointer files' : '';
+    console.error(`[codeweb] git filter drivers disabled for this checkout (${names.length}${lfs})`);
+  }
+  return spawnGit(['-C', wt, 'checkout', '-q', '--force', '--detach', head.stdout.trim()], { encoding: 'utf8', ...options });
 }
 
 /** execFileSync('ctags', ...) with option files off and an empty cwd. Throws like execFileSync. */

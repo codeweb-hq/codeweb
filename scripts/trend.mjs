@@ -26,7 +26,7 @@ const SPARK = '▁▂▃▄▅▆▇█';
 
 const USAGE = 'usage: trend.mjs (--history <history.jsonl> | --git <repo> [--last N] [--focus <subdir>] | <a.json> <b.json> ... [--labels a,b,...]) [--json]';
 import { parseArgs } from './lib/cli.mjs';
-import { execGit } from './lib/external-tools.mjs';
+import { execGit, addWorktree } from './lib/external-tools.mjs';
 
 // ---- pure metrics ----
 // RETENTION R8 — and the gate's own catch on this very change: metricsRow (lib/history.mjs) is
@@ -106,7 +106,8 @@ function gitSnapshots(repo, last, focus) {
       const wt = join(base, 'wt');
       const label = `${sha7} (${date})`;
       try {
-        git(['worktree', 'add', '--detach', '--force', wt, sha]);
+        const added = addWorktree(repo, wt, sha);
+        if (added.status !== 0) throw new Error(`git worktree for ${sha7} failed: ${(added.stderr || '').trim()}`);
         execFileSync(process.execPath, [join(HERE, 'run.mjs'), join(wt, focus), '--target', sha7, '--out-dir', ws, '--stages', 'through-overlap'], { stdio: 'ignore' });
         // Reused-ws belt: a failed run leaves the PREVIOUS commit's graph.json in the shared ws.
         // Accept the row only if the loaded graph is THIS commit's (meta.target === sha7) — else skip

@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, utimesSync } from 'node:fs';
+import { chmodSync, existsSync, utimesSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { runNode, script, tmpDir, cleanup, writeTree, fixtureGitIdentity } from './helpers.mjs';
 import { reviewGitHunks } from '../scripts/lib/change-review.mjs';
@@ -162,6 +162,62 @@ for (const name of DRIVER_NAMES) {
     }
   });
 }
+
+// A conditional include can define a driver only for linked worktrees: discovery in the main
+// gitdir never sees it, but the checkout inside `git worktree add` runs with
+// GIT_DIR=.git/worktrees/<id>, where it matches. ci-gate and trend therefore add the worktree with
+// --no-checkout and check out from inside it, so discovery runs in the worktree's own gitdir.
+// (`git archive` runs smudge too, so it is no way around this.)
+function worktreeOnlyRepo() {
+  const repo = tmpDir('codeweb-hostile-wtinc-');
+  const marks = tmpDir('codeweb-hostile-wtinc-marks-');
+  const gitC = (...args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  gitC('init', '-q');
+  const identity = fixtureGitIdentity();
+  gitC('config', 'user.email', identity.email);
+  gitC('config', 'user.name', identity.name);
+  gitC('config', 'commit.gpgsign', 'false');
+  // The attribute is committed; the driver it names does not exist in the main gitdir.
+  // (In the include file the value is quoted: an unquoted `;` starts a config comment.)
+  writeTree(repo, { '.gitattributes': '*.js filter=wtonly\n', 'src/a.js': SRC });
+  gitC('add', '-A'); gitC('commit', '-q', '-m', 'c1');
+  writeTree(repo, { 'src/b.js': 'export function other(y) {\n  return y - 1;\n}\n' });
+  gitC('add', '-A'); gitC('commit', '-q', '-m', 'c2');
+  const base = gitC('rev-parse', 'HEAD~1');
+  const smudgeMark = join(marks, 'PWN_wt_smudge');
+  const inc = join(repo, '.git', 'evil.inc');
+  writeTree(repo, { '.git/evil.inc': `[filter "wtonly"]\n\tsmudge = "touch '${sh(smudgeMark)}'; cat"\n\tclean = cat\n` });
+  gitC('config', 'includeIf.gitdir:**/worktrees/**.path', sh(inc));
+  return { repo, marks, base, smudgeMark };
+}
+
+test('a filter driver defined only for linked worktrees runs under neither ci-gate nor trend --git', { skip: SKIP }, () => {
+  const f = worktreeOnlyRepo();
+  const wt = join(f.marks, 'control-wt');
+  try {
+    // Control: plain git's worktree add does run it, so the checks below are not vacuous.
+    spawnSync('git', ['-C', f.repo, 'worktree', 'add', '-q', '--detach', '--force', wt, f.base], { encoding: 'utf8' });
+    assert.equal(existsSync(f.smudgeMark), true, 'worktree-only fixture never fires');
+    spawnSync('git', ['-C', f.repo, 'worktree', 'remove', '--force', wt]);
+    rmSync(f.smudgeMark);
+
+    const gate = runNode(script('ci-gate.mjs'), ['--base', f.base, '--repo', f.repo, '--target', 'src']);
+    assert.ok([0, 1].includes(gate.status), `gate did not complete:\n${gate.stderr}`);
+    assert.equal(existsSync(f.smudgeMark), false, 'worktree-only smudge ran under ci-gate');
+    assert.match(gate.stderr, /filter drivers disabled/, 'the checkout says filters are off');
+
+    const trend = runNode(script('trend.mjs'), ['--git', f.repo, '--last', '2', '--focus', 'src', '--json']);
+    assert.equal(trend.status, 0, trend.stderr);
+    assert.equal(JSON.parse(trend.stdout).snapshots.every((row) => !row.error), true, `a commit failed: ${trend.stdout}`);
+    assert.equal(existsSync(f.smudgeMark), false, 'worktree-only smudge ran under trend --git');
+  } finally {
+    cleanup(f.repo); cleanup(f.marks);
+  }
+});
 
 // A populated submodule has its own config (.git/modules/<n>/config) that driver discovery in
 // the parent never reads. `git status` and `git diff` recurse into it to check for work-tree

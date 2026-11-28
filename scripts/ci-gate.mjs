@@ -22,7 +22,7 @@ import { join, dirname, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { gateComment } from './lib/gate-md.mjs';
-import { spawnGit } from './lib/external-tools.mjs';
+import { spawnGit, addWorktree } from './lib/external-tools.mjs';
 import { die, parseArgs } from './lib/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -74,7 +74,7 @@ try {
   // AFTER = the current working tree (what the PR proposes to merge)
   const afterGraph = buildGraph(join(repo, opts.target), 'after', afterWs);
   // BEFORE = the base ref, materialized read-only in an ephemeral worktree
-  const r = spawnGit(['-C', repo, 'worktree', 'add', '--detach', '--force', wt, opts.base], { encoding: 'utf8' });
+  const r = addWorktree(repo, wt, opts.base);
   if (r.status !== 0) {
     // throw (NOT process.exit) so the finally block still removes the worktree + temp dir — a bare
     // process.exit() runs synchronously and skips finally, leaking the scratch dir on every failure.
