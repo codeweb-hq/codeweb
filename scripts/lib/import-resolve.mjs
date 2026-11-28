@@ -59,6 +59,16 @@ export function defaultExportOf(r, text, names) {
   return null;
 }
 
+// T3.1 (ENG-31): an unresolvable import is evidence only for a file it names.
+/** What an import specifier or dotted module names: its last segment (`@/lib/sum` -> sum, `../ui/index.js` -> ui, `a.b.c` -> c). */
+export function specHint(spec, sep = '/') {
+  const parts = String(spec).split('?')[0].split(sep).filter((p) => p && p !== '.' && p !== '..');
+  let last = parts.pop();
+  if (last == null) return null;
+  if (sep === '/') last = last.replace(/\.(?:[cm]?[jt]sx?|json)$/, '');
+  if (last === 'index' && parts.length) last = parts.pop();
+  return last || null;
+}
 export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, maskedOnce, nodeIdSet, nodes }) {
   // Spec Q4: a Python from-import is module-level code — the SITE (<module>) owns its import edge;
   // the node is created on demand by ensureModuleNode when the edges are appended.
@@ -340,6 +350,13 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
   function bindFileImports({ fAbs, r, isPy, isCpp, text, aId, defaultExportByFile, kindById }) {
     const amap = new Map(), nsmap = new Map(), classmap = new Map(), external = new Set(), namespace = new Set(), edges = [];
     const deps = new Set(), bindCand = new Set();
+    // T3.1 (ENG-31): the file's evidence for the cross-file bare-name fallback (edge-derive).
+    // open: name -> what an unresolvable specifier names (`@/lib/sum` -> sum), so a definition in a
+    // file of that name stays reachable; broken: names an import binds from a resolved file that
+    // does not define them (never a fallback); stars/starHints: star-import targets (resolved file,
+    // or what an unresolvable module names).
+    const open = new Map(), broken = new Set(), stars = new Set(), starHints = new Set();
+    const internalSpec = (spec) => spec.startsWith('.') || spec.startsWith('/') || /^[@~]\//.test(spec);
     // Record-and-return: every resolved target joins `deps` (finding #17's bindDeps). The name is
     // free to be anything — the extractor's fallback no longer targets closure-locals (the `dep`
     // cycle incident, closed by the WS-D-review guard in extract-symbols.mjs); `addDep` stays
@@ -349,8 +366,12 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
     const addNamed = (namesStr, spec) => {
       const target = addDep(resolveImport(fAbs, spec));
       if (!target) {
-        if (!spec.startsWith('.') && !spec.startsWith('/') && !/^[@~]\//.test(spec)) for (const part of namesStr.split(',')) {
-          const segments = part.trim().split(/\s+as\s+/); if (segments.at(-1)) external.add(segments.at(-1).trim());
+        const internal = internalSpec(spec), hint = internal ? specHint(spec) : null;
+        for (const part of namesStr.split(',')) {
+          const segments = part.trim().split(/\s+as\s+/), local = segments.at(-1)?.trim();
+          if (!local) continue;
+          if (!internal) external.add(local);
+          else if (hint) open.set(local, hint);
         }
         return;
       }
@@ -367,6 +388,7 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
         // Direct symbol in the target, else follow a renamed re-export chain (`export {orig as …} from`).
         const resolved = nodeIdSet.has(symId) ? symId : resolveReExport(target, orig, undefined, addDep);
         if (resolved) { amap.set(local, resolved); if (aId && aId !== resolved) edges.push([aId, resolved]); }
+        else if (local) broken.add(local);
       }
     };
     // Python `from [.]*MOD import a, b as c`: each name is EITHER a submodule of MOD (-> module object,
@@ -374,10 +396,12 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
     // coarse "imports this module" edge lands on the target's <module> node.
     const addPyFrom = (level, dotted, namesStr) => {
       const pkgFile = addDep(resolvePyModule(fAbs, level, dotted));
+      const hint = dotted ? specHint(dotted, '.') : null;
       for (const part of namesStr.replace(/[()]/g, '').split(',')) {
         const seg = part.trim().split(/\s+as\s+/);
         const orig = (seg[0] || '').trim(), local = (seg[seg.length - 1] || '').trim();
-        if (!orig || orig === '*') continue;
+        if (orig === '*') { if (pkgFile) stars.add(pkgFile); else if (hint) starHints.add(hint); continue; }
+        if (!orig) continue;
         bindCand.add(orig);
         const sub = addDep(resolvePyModule(fAbs, level, dotted ? dotted + '.' + orig : orig));
         if (sub && sub !== pkgFile) { nsmap.set(local, sub); if (aId) edges.push([aId, sub + ':<module>']); continue; }
@@ -388,8 +412,8 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
             amap.set(local, resolvedSym); // Spec Q3: an explicit import binds bare calls, boundary or not
             const origin = pyImportOrigin(r); // Spec Q4: the SITE (module scope) owns the import edge
             if (origin && origin !== resolvedSym) edges.push([origin, resolvedSym]);
-          }
-        }
+          } else if (local) broken.add(local);
+        } else if (local && hint) open.set(local, hint);
       }
     };
     // Python `import a.b [as c], d`: bind a usable local name -> module object for member access. A
@@ -414,7 +438,11 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
     // per-symbol edges, so attributing the coarse edge to one symbol only pollutes its dependents.
     const addModuleBinding = (local, spec, isDefault) => {
       const t = addDep(resolveImport(fAbs, spec));
-      if (!t) { if (local && !spec.startsWith('.') && !spec.startsWith('/') && !/^[@~]\//.test(spec)) external.add(local); return; }
+      if (!t) {
+        if (local && !internalSpec(spec)) external.add(local);
+        else if (local && specHint(spec)) open.set(local, specHint(spec));
+        return;
+      }
       if (local) nsmap.set(local, t);
       // A default import binds the target's default export: attribute to its single owning symbol when
       // there is one (class/fn AxiosError), else the module object (object-default barrel -> <module>).
@@ -452,7 +480,9 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
       while ((m = esDefault.exec(text))) addModuleBinding(m[1], m[2], true);
       while ((m = esSide.exec(text))) addSide(m[1]);
     }
-    return { amap, nsmap, classmap, external, namespace, edges, deps, bindCand };
+    const evidence = (open.size || broken.size || stars.size || starHints.size)
+      ? { open: [...open], broken: [...broken], stars: [...stars], starHints: [...starHints] } : null;
+    return { amap, nsmap, classmap, external, namespace, edges, deps, bindCand, evidence };
   }
 
   return {

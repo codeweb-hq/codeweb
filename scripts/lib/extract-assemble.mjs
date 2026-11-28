@@ -65,7 +65,7 @@ export function assemble(run) {
 // `ast: loaded` (initialized this run) / `ast: idle` (available, nothing needed a parse — the warm
 // path Spec A exists for) / `ast: off` (regex opt-out, unavailable, or load failure).
 function bannerOf(run, fragment) {
-  const { opts, files, nodes, edges, useCtags, ast, typedLangsSeen, importEdgeCount, jsonMappedCount, ambiguousDropped, shortNameDropped,
+  const { opts, files, nodes, edges, useCtags, ast, typedLangsSeen, importEdgeCount, jsonMappedCount, ambiguousDropped, shortNameDropped, unresolvedDropped,
     dispatchEdgeCount, dispatchDropped, typedWired, typedDropped, scanCount, edgedCount, edgeFiles } = run;
   const astProbe = ast.probe;
   const astAvailable = opts.engine !== 'regex' && Object.entries(astProbe).some(([k, v]) => k !== 'tsVersion' && v === true);
@@ -75,7 +75,7 @@ function bannerOf(run, fragment) {
       (typedLangs.length ? `; typed-dispatch (${typedLangs.join('+')}) ${typedWired} wired${typedDropped ? `, ${typedDropped} dropped (ambiguous/absent)` : ''}` : '')
     : '';
   const astState = ast.loadedThisRun ? 'loaded' : (!astAvailable || ast.loadFailed) ? 'off' : 'idle';
-  const banner = `[extract] ${nodes.length} symbols, ${edges.length} edges (${edges.length - importEdgeCount} call + ${importEdgeCount} import) from ${files.length} files${jsonMappedCount ? ` (+${jsonMappedCount} json)` : ''} (${useCtags ? 'ctags' : 'regex'}${opts.engine !== 'regex' && astProbe.ts ? '+tree-sitter' : ''} engine); dropped ${ambiguousDropped} ambiguous bare-call edges (${shortNameDropped} short-name)${dispatchNote}; scanned ${scanCount}/${files.length} file(s); edged ${edgedCount}/${edgeFiles.length}${opts.cache ? ' (cache on)' : ''}; ast: ${astState}`;
+  const banner = `[extract] ${nodes.length} symbols, ${edges.length} edges (${edges.length - importEdgeCount} call + ${importEdgeCount} import) from ${files.length} files${jsonMappedCount ? ` (+${jsonMappedCount} json)` : ''} (${useCtags ? 'ctags' : 'regex'}${opts.engine !== 'regex' && astProbe.ts ? '+tree-sitter' : ''} engine); dropped ${ambiguousDropped} ambiguous bare-call edges (${shortNameDropped} short-name)${unresolvedDropped ? `, ${unresolvedDropped} unresolved (no import or package evidence)` : ''}${dispatchNote}; scanned ${scanCount}/${files.length} file(s); edged ${edgedCount}/${edgeFiles.length}${opts.cache ? ' (cache on)' : ''}; ast: ${astState}`;
   const locCapBanner = fragment.meta.locCapped ? `\n[extract] capped ${fragment.meta.locCapped} symbol span(s) at ${LOC_CAP} lines; node.locCapped keeps each true span.` : '';
   // CLI-28: under run.mjs (CODEWEB_QUIET_ANALYSIS=1) the run reports completeness once, in its result.
   const diagnosticBanner = fragment.meta.analysis.status === 'incomplete' && process.env.CODEWEB_QUIET_ANALYSIS !== '1'

@@ -1,0 +1,192 @@
+// T3.1 (ENG-31, ENG-03): a bare name resolves to another file's definition only with evidence in
+// the calling file — an import or require binding it, a wildcard/star import from the defining
+// file, or the language's own package visibility (Go: same directory; Java/C#/Kotlin: same
+// directory or an import). Without evidence the call stays unwired and the file gets an
+// `unresolved-identifier` diagnostic, so a gate sees "deleted but still referenced". Resolution
+// stays inside the caller's language family, never reaches another owner's method from a bare
+// call, skips per-language builtins, and `.d.ts` files have no outgoing calls.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { runNode, script, tmpDir, cleanup, writeTree, hasEdge, fixtureGitIdentity } from './helpers.mjs';
+import { runExtract } from '../scripts/extract-symbols.mjs';
+
+async function extract(files) {
+  const dir = tmpDir('codeweb-evidence-');
+  try {
+    writeTree(dir, files);
+    const { fragment } = await runExtract({ path: dir, target: 'evidence', ctags: false });
+    return fragment;
+  } finally { cleanup(dir); }
+}
+const idFile = (id) => id.slice(0, id.lastIndexOf(':'));
+const ext = (f) => f.slice(f.lastIndexOf('.') + 1);
+const codes = (frag) => Object.values(frag.meta.analysis.files || {}).flat().map((e) => e[0]).sort();
+
+const DEL = {
+  'package.json': '{"name":"del","type":"module"}\n',
+  'a.js': 'export function sumList(xs) { return xs.reduce((s, x) => s + x, 0); }\n',
+  'b.js': 'export function runB(xs) { return sumList(xs); }\n',
+  'c.js': "import { sumList } from './d';\nexport function runC(xs) { return sumList(xs); }\n",
+  'd.js': 'export function other(xs) { return xs; }\n',
+  'e.js': "import { sumList } from 'some-pkg';\nexport function runE(xs) { return sumList(xs); }\n",
+};
+
+test('del/: an undeclared, unimported name does not resolve to another module (ENG-31)', async () => {
+  const frag = await extract(DEL);
+  assert.ok(!hasEdge(frag.edges, 'b.js:runB', 'a.js:sumList'), 'runB never imported sumList');
+  assert.ok(!hasEdge(frag.edges, 'c.js:runC', 'a.js:sumList'), "runC imported sumList from ./d, which does not export it");
+  assert.ok(!hasEdge(frag.edges, 'e.js:runE', 'a.js:sumList'), 'an external import stays unwired');
+  assert.equal(frag.meta.analysis.status, 'incomplete');
+  assert.deepEqual(codes(frag), ['unresolved-identifier', 'unresolved-import']);
+  const byFile = Object.fromEntries(Object.entries(frag.meta.analysis.files).map(([f, l]) => [f, l.map((e) => e[0])]));
+  assert.deepEqual(byFile, { 'b.js': ['unresolved-identifier'], 'c.js': ['unresolved-import'] });
+});
+
+test('an import binding is still evidence: named, renamed, require, and an unresolvable alias that names the file', async () => {
+  const frag = await extract({
+    'package.json': '{"name":"ok"}\n',
+    'lib/sum.js': 'export function sumList(xs) { return xs.length; }\nexport function other() { return 1; }\n',
+    'named.js': "import { sumList } from './lib/sum.js';\nexport function a(xs) { return sumList(xs); }\n",
+    'renamed.js': "import { sumList as total } from './lib/sum.js';\nexport function b(xs) { return total(xs); }\n",
+    'req.js': "const { sumList } = require('./lib/sum.js');\nfunction c(xs) { return sumList(xs); }\nmodule.exports = { c };\n",
+    // a tsconfig `paths` alias the engine cannot resolve: the specifier names the defining file
+    'alias.ts': "import { sumList } from '@/lib/sum';\nexport function d(xs: number[]) { return sumList(xs); }\n",
+    // the alias names a different file: not evidence for lib/sum.js
+    'wrong.ts': "import { sumList } from '@/util/math';\nexport function e(xs: number[]) { return sumList(xs); }\n",
+  });
+  assert.ok(hasEdge(frag.edges, 'named.js:a', 'lib/sum.js:sumList', 'call'));
+  assert.ok(hasEdge(frag.edges, 'renamed.js:b', 'lib/sum.js:sumList', 'call'));
+  assert.ok(hasEdge(frag.edges, 'req.js:c', 'lib/sum.js:sumList', 'call'));
+  assert.ok(hasEdge(frag.edges, 'alias.ts:d', 'lib/sum.js:sumList', 'call'), 'the alias specifier names lib/sum');
+  assert.ok(!hasEdge(frag.edges, 'wrong.ts:e', 'lib/sum.js:sumList'), '@/util/math does not name lib/sum.js');
+});
+
+test('bm/: a bare call never reaches another file\'s owner-qualified method (ENG-03)', async () => {
+  const frag = await extract({
+    'a.js': 'export class Store {\n  frobnicate(x) { return x + 1; }\n}\n',
+    'c.js': 'export function viaGlobal(x) { return frobnicate(x); }\n',
+    'q.py': 'class Q:\n    def drain_all(self):\n        return 1\n',
+    'w.py': 'def worker():\n    return drain_all()\n',
+  });
+  const methodEdges = frag.edges.filter((e) => idFile(e.from) !== idFile(e.to) && /\./.test(e.to.slice(e.to.lastIndexOf(':') + 1)));
+  assert.deepEqual(methodEdges, []);
+});
+
+test('ml/: resolution stays in the caller\'s language family and .d.ts files make no calls (ENG-03)', async () => {
+  const frag = await extract({
+    'C.java': 'public class C {\n  public int compute(\n      int a, int b) {\n    return helper(a);\n  }\n}\n',
+    'h.c': 'int compute(int a) { return a; }\n',
+    'b.rs': 'pub fn helper(x: i32) -> i32 { x }\n',
+    'a.go': 'package main\n\nfunc setOrAdd(m []int) int { return cap(m) + len(m) + output() }\n',
+    'lib.d.ts': 'declare function cap(x: number): number;\ninterface Timing { reset(): void; }\n',
+    'caps.ts': 'export function cap(x: number) { return x; }\nexport function len(x: string) { return x.length; }\n',
+    't.go': 'package main\n\ntype timingCollector struct{}\n\nfunc (t *timingCollector) reset() {}\n',
+    'tools/release.mjs': 'export function output() { return 1; }\n',
+  });
+  const cross = frag.edges.filter((e) => ['call', 'ref', 'test'].includes(e.kind) && ext(idFile(e.from)) !== ext(idFile(e.to))
+    && !(['ts', 'mjs'].includes(ext(idFile(e.from))) && ['ts', 'mjs'].includes(ext(idFile(e.to)))));
+  assert.deepEqual(cross, [], 'no Java->C, Java->Rust, Go->TS or .d.ts->Go edges');
+  assert.deepEqual(frag.edges.filter((e) => idFile(e.from) === 'lib.d.ts' && e.kind !== 'import'), [], '.d.ts has no outgoing call edges');
+});
+
+test('Go: same-package (same directory) calls resolve; another package\'s function does not, and builtins never diagnose', async () => {
+  const frag = await extract({
+    'go.mod': 'module example.com/m\n',
+    'pkg/a.go': 'package pkg\n\nfunc Run() int { return helper(1) + len("x") }\n',
+    'pkg/b.go': 'package pkg\n\nfunc helper(x int) int { return x }\n',
+    'other/c.go': 'package other\n\nfunc Use() int { return helper(2) }\n',
+    'util/len.go': 'package util\n\nfunc len(s string) int { return 0 }\n',
+    'internal/tests/util/util.go': 'package util\n\nfunc ToAny(x int) int { return x }\n',
+    'gen/a_test.go': 'package gen_test\n\nimport (\n\t"testing"\n\t. "example.com/m/internal/tests/util"\n)\n\nfunc TestA(t *testing.T) { ToAny(1) }\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'gen/a_test.go:TestA', 'internal/tests/util/util.go:ToAny'), 'a dot-import puts the package in scope');
+  assert.ok(hasEdge(frag.edges, 'pkg/a.go:Run', 'pkg/b.go:helper', 'call'), 'same directory = same package');
+  assert.ok(!hasEdge(frag.edges, 'other/c.go:Use', 'pkg/b.go:helper'), 'another package needs a qualified call');
+  assert.ok(!hasEdge(frag.edges, 'pkg/a.go:Run', 'util/len.go:len'), 'the len builtin is not util.len');
+  const files = Object.keys(frag.meta.analysis.files || {});
+  assert.ok(!files.includes('pkg/a.go'), 'a builtin call is not an unresolved identifier');
+  assert.ok(files.includes('other/c.go'), 'an unexplained cross-package name is diagnosed');
+});
+
+test('Java: same-package and imported classes resolve; an unimported class in another package does not', async () => {
+  const frag = await extract({
+    'src/com/acme/a/Main.java': 'package com.acme.a;\n\nimport com.acme.b.Imported;\n\npublic class Main {\n  public void run() {\n    new Sibling();\n    new Imported();\n    new Stray();\n  }\n}\n',
+    'src/com/acme/a/Sibling.java': 'package com.acme.a;\n\npublic class Sibling {\n}\n',
+    'src/com/acme/b/Imported.java': 'package com.acme.b;\n\npublic class Imported {\n}\n',
+    'src/com/acme/c/Stray.java': 'package com.acme.c;\n\npublic class Stray {\n}\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'src/com/acme/a/Main.java:Main.run', 'src/com/acme/a/Sibling.java:Sibling'), 'same package');
+  assert.ok(hasEdge(frag.edges, 'src/com/acme/a/Main.java:Main.run', 'src/com/acme/b/Imported.java:Imported'), 'single-type import');
+  assert.ok(!hasEdge(frag.edges, 'src/com/acme/a/Main.java:Main.run', 'src/com/acme/c/Stray.java:Stray'), 'no import, other package');
+});
+
+test('Python: a star import or an import naming the module is evidence; a bare name with neither is not', async () => {
+  const frag = await extract({
+    'pkg/__init__.py': '',
+    'pkg/helpers.py': 'def tidy(x):\n    return x\n\ndef polish(x):\n    return x\n',
+    'pkg/star.py': 'from .helpers import *\n\ndef use_star(x):\n    return tidy(x)\n',
+    'pkg/bare.py': 'def use_bare(x):\n    return polish(x)\n',
+    'pkg/builtin.py': 'def use_builtin(x):\n    return len(x)\n',
+    'pkg/len_impl.py': 'def len(x):\n    return 0\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'pkg/star.py:use_star', 'pkg/helpers.py:tidy', 'call'), 'star import from the defining file');
+  assert.ok(!hasEdge(frag.edges, 'pkg/bare.py:use_bare', 'pkg/helpers.py:polish'), 'no import');
+  assert.ok(!hasEdge(frag.edges, 'pkg/builtin.py:use_builtin', 'pkg/len_impl.py:len'), 'len is the builtin');
+  assert.deepEqual(Object.keys(frag.meta.analysis.files || {}).filter((f) => f !== 'pkg/__init__.py'), ['pkg/bare.py']);
+});
+
+test('Rust: `use` and a module or type path are evidence; a std path is not', async () => {
+  const frag = await extract({
+    'Cargo.toml': '[package]\nname = "r"\n',
+    'src/util.rs': 'pub fn helper(x: i32) -> i32 { x }\n\npub struct Sunk;\n\nimpl Sunk {\n    pub fn from_sink(x: i32) -> i32 { x }\n    pub fn stderr() -> i32 { 2 }\n}\n',
+    'src/a.rs': 'use crate::util::helper;\n\npub fn via_use() -> i32 { helper(1) }\n',
+    'src/b.rs': 'pub fn via_path() -> i32 { util::helper(1) + Sunk::from_sink(2) }\n',
+    'src/c.rs': 'pub fn via_std() -> i32 { std::io::stderr(); helper(3) }\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'src/a.rs:via_use', 'src/util.rs:helper', 'call'), 'use crate::util::helper');
+  assert.ok(hasEdge(frag.edges, 'src/b.rs:via_path', 'src/util.rs:helper', 'call'), 'util::helper() names the module');
+  assert.ok(hasEdge(frag.edges, 'src/b.rs:via_path', 'src/util.rs:Sunk.from_sink', 'call'), 'Sunk::from_sink() names the owner');
+  assert.ok(!hasEdge(frag.edges, 'src/c.rs:via_std', 'src/util.rs:Sunk.stderr'), 'std::io::stderr is not Sunk::stderr');
+  assert.ok(!hasEdge(frag.edges, 'src/c.rs:via_std', 'src/util.rs:helper'), 'helper is not in scope in c.rs');
+});
+
+const hasGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
+
+test('delg/: ci-gate fails when a definition is deleted but still referenced (ENG-31)', { skip: hasGit ? false : 'git not available' }, () => {
+  const repo = tmpDir('codeweb-delg-');
+  const git = (...args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  };
+  try {
+    git('init', '-q');
+    const id = fixtureGitIdentity();
+    git('config', 'user.email', id.email); git('config', 'user.name', id.name); git('config', 'commit.gpgsign', 'false');
+    writeTree(repo, {
+      'package.json': '{"name":"delg","type":"module"}\n',
+      'a.js': 'export function sumList(xs) { return xs.reduce((s, x) => s + x, 0); }\nexport function runA(xs) { return sumList(xs); }\n',
+      'b.js': 'function sumList(xs) {\n  let t = 0;\n  for (const x of xs) t += x;\n  return t;\n}\nexport function runB(xs) {\n  return sumList(xs);\n}\n',
+    });
+    git('add', '-A'); git('commit', '-q', '-m', 'base');
+    writeTree(repo, { 'b.js': 'export function runB(xs) {\n  return sumList(xs);\n}\n' });
+    const r = runNode(script('ci-gate.mjs'), ['--base', 'HEAD', '--repo', repo, '--target', '.']);
+    assert.notEqual(r.status, 0, `the gate must not pass a broken runB; stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    assert.match(r.stdout + r.stderr, /b\.js:runB/, 'the gate names the broken caller');
+  } finally { cleanup(repo); }
+});
+
+test('Python: a dotted base class names its module — flask.views.View is views.py:View, not a nested View elsewhere', async () => {
+  const frag = await extract({
+    'src/flask/__init__.py': 'from .app import Flask as Flask\n',
+    'src/flask/app.py': 'class Flask:\n    pass\n',
+    'src/flask/views.py': 'class View:\n    pass\n',
+    'tests/test_views.py': 'import flask\nimport flask.views\n\ndef test_a():\n    class Index(flask.views.View):\n        pass\n\ndef test_b():\n    class View(object):\n        pass\n\nclass Sub(flask.Flask):\n    pass\n',
+    'tests/test_np.py': 'import numpy as np\n\nclass Arr(np.View):\n    pass\n',
+  });
+  assert.ok(hasEdge(frag.edges, 'tests/test_views.py:Index', 'src/flask/views.py:View', 'inherit'), 'flask.views.View -> views.py');
+  assert.ok(!hasEdge(frag.edges, 'tests/test_views.py:Index', 'tests/test_views.py:View'), 'not the nested View in another test');
+  assert.ok(hasEdge(frag.edges, 'tests/test_views.py:Sub', 'src/flask/app.py:Flask', 'inherit'), 'flask.Flask names the flask package');
+  assert.ok(!frag.edges.some((e) => e.from === 'tests/test_np.py:Arr'), 'np.View names an external module');
+});

@@ -97,10 +97,13 @@ test('ac_41: a pre-existing diagnostic in a mapped caller of a changed symbol bl
   } finally { cleanup(dir); }
 });
 
+// T3.1: a bare call is ambiguous only among definitions it has evidence for. c.js imports `dupe`
+// through an alias the engine cannot resolve ('@/utils'), which names two files called utils.js.
+const IMP = "import { dupe } from '@/utils';\n";
 const DUPES = {
-  'a.js': 'export function dupe() {\n  return 1;\n}\n',
-  'b.js': 'export function dupe() {\n  return 2;\n}\n',
-  'c.js': 'export function use() {\n  return dupe();\n}\n',
+  'one/utils.js': 'export function dupe() {\n  return 1;\n}\n',
+  'two/utils.js': 'export function dupe() {\n  return 2;\n}\n',
+  'c.js': IMP + 'export function use() {\n  return dupe();\n}\n',
   'd.js': 'export function other() {\n  return 4;\n}\n',
 };
 
@@ -117,7 +120,7 @@ test('ac_41: a persisting ambiguous-call-target outside the change is a counted 
 // Lead ruling on AC-41: an ambiguous call the change added, removed, or touched hides an edge the
 // gate cannot see, so it blocks like any other change-scoped diagnostic.
 test('ac_41: an ambiguous-call-target the change adds or edits blocks as new', async () => {
-  const { dir, before, after } = await pair(DUPES, { 'c.js': 'export function use() {\n  return dupe() + 0;\n}\nexport function again() {\n  return dupe();\n}\n' });
+  const { dir, before, after } = await pair(DUPES, { 'c.js': IMP + 'export function use() {\n  return dupe() + 0;\n}\nexport function again() {\n  return dupe();\n}\n' });
   try {
     const { payload, code } = diffGraphs(before, after);
     assert.equal(code, 2, JSON.stringify(payload.analysis));
@@ -125,7 +128,7 @@ test('ac_41: an ambiguous-call-target the change adds or edits blocks as new', a
     assert.ok(payload.analysis.completeness.diagnostics.some((d) => d.reason === 'new'), 'the added ambiguous call is named as new');
     const md = gateComment(payload, { graph: after });
     assert.match(md, /gate inconclusive/);
-    assert.match(md, /c\.js:\d+ `ambiguous-call-target` — return dupe\(\)/, 'the digest names the ambiguous call and its code');
+    assert.match(md, /c\.js:\d+ in `c\.js:(?:use|again)` `ambiguous-call-target` — return dupe\(\)/, 'the digest names the ambiguous call, the symbol holding it, and its code');
   } finally { cleanup(dir); }
 });
 
@@ -133,7 +136,7 @@ test('ac_41: an ambiguous-call-target the change adds or edits blocks as new', a
 // file says nothing about that call. changed-file does not apply to recall limits.
 test('ac_41: an edit far from a persisting ambiguous call in the same file exits 0, or 1 on a real regression', async () => {
   const pad = '// padding\n'.repeat(40);
-  const c = (farBody) => `export function use() {\n  return dupe();\n}\n${pad}function helper() {\n  return 7;\n}\nexport function far() {\n  ${farBody}\n}\n`;
+  const c = (farBody) => `${IMP}export function use() {\n  return dupe();\n}\n${pad}function helper() {\n  return 7;\n}\nexport function far() {\n  ${farBody}\n}\n`;
   const base = { ...DUPES, 'c.js': c('return helper();') };
   const quiet = await pair(base, { 'c.js': c('return helper() + 1;') });
   try {
@@ -153,8 +156,8 @@ test('ac_41: an edit far from a persisting ambiguous call in the same file exits
 test('ac_41: removing the only (ambiguous) call to a function is inconclusive, not a silent pass (verifier slug repro)', async () => {
   const slug = (n) => `function normalizeSlug(s) {\n  return s.trim() + '${n}';\n}\nexport function keep${n}() {\n  return 1;\n}\n`;
   const { dir, before, after } = await pair(
-    { 'src/slugA.js': slug('a'), 'src/slugB.js': slug('b'), 'src/slugUse.js': 'export function useSlug(s) {\n  return normalizeSlug(s);\n}\n' },
-    { 'src/slugUse.js': 'export function useSlug(s) {\n  return s;\n}\n' });
+    { 'src/a/slug.js': slug('a'), 'src/b/slug.js': slug('b'), 'src/slugUse.js': "import { normalizeSlug } from '@/slug';\nexport function useSlug(s) {\n  return normalizeSlug(s);\n}\n" },
+    { 'src/slugUse.js': "import { normalizeSlug } from '@/slug';\nexport function useSlug(s) {\n  return s;\n}\n" });
   try {
     assert.ok(before.meta.analysis.diagnostics.some((d) => d.code === 'ambiguous-call-target' && d.file === 'src/slugUse.js'), 'base call is ambiguous');
     const { payload, code } = diffGraphs(before, after);
@@ -182,6 +185,20 @@ test('ac_41: the new reason blocks on its own; a persisting ambiguous call in a 
   const touched = scopedCompleteness(before, before, { changedSymbols: new Set(['x.js:f']) });
   assert.equal(touched.blocking.diagnostics[0].reason, 'changed-symbol');
   assert.equal(scopedCompleteness(before, before, { changedSymbols: new Set(['y.js:g']) }).blocking, null, 'outside that span it stays a recall limit');
+});
+
+// T3.1 (ENG-31): an unresolved identifier or broken import is a dropped call, so it is a recall limit
+// like an ambiguous one — an unrelated edit in its file does not block; a new one does, and the
+// blocking location names the symbol that holds it.
+test('ac_41: unresolved-identifier and unresolved-import are recall limits; a new one blocks naming its caller', () => {
+  const node = (id, line, loc) => ({ id, label: id.split(':')[1], kind: 'function', file: id.split(':')[0], line, loc, exports: true, domain: '', summary: '' });
+  const graph = (files) => normalizeGraph({ meta: { root: '/nonexistent', analysis: { status: 'incomplete', diagnosticCount: Object.values(files).flat().length, diagnostics: [], files } }, nodes: [node('b.js:runB', 1, 3), node('b.js:other', 5, 3)], edges: [], overlaps: [] });
+  const persisting = graph({ 'b.js': [['unresolved-identifier', 2, 'k-id'], ['unresolved-import', 2, 'k-imp']] });
+  const sameFileEdit = scopedCompleteness(persisting, persisting, { changedFiles: new Set(['b.js']), changedSymbols: new Set(['b.js:other']) });
+  assert.equal(sameFileEdit.blocking, null, 'an edit elsewhere in b.js does not block on a persisting dropped call');
+  assert.equal(sameFileEdit.preExisting.recallLimits, 2);
+  const fresh = scopedCompleteness(graph({}), graph({ 'b.js': [['unresolved-identifier', 2, 'k-id']] }), {});
+  assert.deepEqual(fresh.blocking.diagnostics.map((d) => [d.reason, d.symbol]), [['new', 'b.js:runB']]);
 });
 
 // The removed reason on its own: identical nodes/edges and no meta.sources leave the change scope

@@ -18,6 +18,8 @@ const FILES = {
     'def render_template(name):\n' +
     '    return name\n',
   'app.py':
+    'from lib import render_template\n' + // T3.1: the import is what lets the real call reach lib.py
+    '\n' +
     'def make_response(*args):\n' +
     '    """Set headers on a view response.\n' +
     '\n' +

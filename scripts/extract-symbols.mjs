@@ -72,7 +72,11 @@ export { EXTRACTION_MANIFESTS } from './lib/extract-discover.mjs';
 // what EXISTING C++ files resolve to, because a quoted `#include "x.h"` had no candidate before.
 // v21: COD-9 cached declaration diagnostics; invalidate unqualified old caches.
 // v22: multiline control-head regex masking in diagnostic scanning.
-export const SCANNER_VERSION = 26; // per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
+// v27: T3.1 (ENG-31, ENG-03) — the cross-file bare-name fallback needs evidence in the calling file
+// (import, star import, package visibility), stays in the caller's language family, never reaches
+// another owner's method, skips builtins, and `.d.ts` files make no calls. Cached edges and binds
+// (the bind now records `ev`) embed the old verdicts and must not replay.
+export const SCANNER_VERSION = 27; // evidence-gated bare-name fallback (T3.1); builds on the per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
 // the bare-name fallback excludes closure-local targets (closureLocalIds), and symbolSig annotates
 // eligibility so a nesting flip invalidates cached edges. A previous-version cache is discarded at
 // load (one cold rebuild, never a crash) — the read gate (lib/extract-cache.mjs) only accepts an exact

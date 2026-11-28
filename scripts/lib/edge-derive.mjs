@@ -13,7 +13,7 @@
 // orchestrator (one truth for the id->file split). #17's per-file `cand` collection and return
 // field move WITH the body; #19 edge interning + #17 delta/dirty-label logic stay orchestration.
 
-import { KEYWORDS, parseSignature } from './lang-rules.mjs';
+import { BUILTINS, KEYWORDS, parseSignature } from './lang-rules.mjs';
 import { langOfPath } from './languages.mjs';
 import { isTestFile } from './graph-ops.mjs';
 import { buildInnermostIndex } from './enclosing.mjs';
@@ -26,6 +26,77 @@ import { DIAGNOSTIC_CAP, indexEntry } from './analysis-completeness.mjs';
 // label separator, so the last ':' splits them. (One truth — the orchestrator imports this back.)
 export const idFile = (id) => id.slice(0, id.lastIndexOf(':'));
 
+// ---- T3.1 (ENG-31, ENG-03): evidence for the cross-file bare-name fallback ---------------------
+// A bare name reaches another file's definition only when the calling file says why it can: an
+// import naming the definition's file, a star/glob import of that file, or the language's package
+// visibility (languages.mjs `bareScope`). These helpers read node ids and paths only, so a verdict
+// never depends on another file's text (cache soundness: the per-file edge cache keys on its own
+// content plus the symbol landscape).
+const labelOf = (id) => id.slice(id.lastIndexOf(':') + 1).replace(/@\d+$/, '');
+const ownerOf = (id) => { const l = labelOf(id), i = l.lastIndexOf('.'); return i === -1 ? null : l.slice(0, i); };
+const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+const dirEndsWith = (dir, suffix) => dir === suffix || dir.endsWith('/' + suffix);
+// Every directory of a path plus its file stem: the names an import specifier can use for it.
+const segmentMemo = new Map();
+function pathSegments(f) {
+  let s = segmentMemo.get(f);
+  if (!s) {
+    const parts = f.split('/');
+    const file = parts.pop();
+    s = new Set([...parts, file.replace(/\.[^.]*$/, '').replace(/\.d$/, '')]);
+    if (segmentMemo.size > 50000) segmentMemo.clear();
+    segmentMemo.set(f, s);
+  }
+  return s;
+}
+const RUST_EXTERNAL_ROOTS = new Set(['std', 'core', 'alloc']);
+const RUST_RELATIVE = new Set(['crate', 'super', 'self']);
+// Rust `use` declarations: name -> Set(the path segment before it), plus the segments globbed by
+// `path::*`. `use a::b::{c, d::e as f, *};` and multi-line groups are expanded. A path rooted at
+// std/core/alloc never names a repo definition.
+function rustUses(code) {
+  const names = new Map(), globs = new Set();
+  const expand = (str, prefix) => {
+    const brace = str.indexOf('{');
+    if (brace !== -1) {
+      const head = str.slice(0, brace).split('::').filter(Boolean);
+      let depth = 0, start = brace + 1;
+      const parts = [];
+      for (let i = brace; i < str.length; i++) {
+        if (str[i] === '{') depth++;
+        else if (str[i] === '}') { depth--; if (depth === 0) { parts.push(str.slice(start, i)); break; } }
+        else if (str[i] === ',' && depth === 1) { parts.push(str.slice(start, i)); start = i + 1; }
+      }
+      for (const part of parts) if (part) expand(part, [...prefix, ...head]);
+      return;
+    }
+    const segs = [...prefix, ...str.split(/\s+as\s+/)[0].split('::').filter(Boolean)];
+    if (!segs.length || RUST_EXTERNAL_ROOTS.has(segs[0].replace(/^::/, ''))) return;
+    const name = segs.pop();
+    const prev = segs.length ? segs[segs.length - 1] : 'crate';
+    if (name === '*') { globs.add(prev); return; }
+    if (name === 'self') return;
+    if (!names.has(name)) names.set(name, new Set());
+    names.get(name).add(prev);
+  };
+  for (const m of code.matchAll(/\buse\s+([^;]+);/g)) expand(m[1].replace(/\s+as\s+/g, ' as ').replace(/\s+(?!as\b)/g, '').replace(/as(?=[A-Za-z_])/g, 'as '), []);
+  return { names, globs };
+}
+// Java/Kotlin imports: `import a.b.Name;`, `import a.b.*;`, `import static a.b.C.m;`,
+// `import static a.b.C.*;` (Kotlin: no semicolon, optional `as`).
+function jvmImports(code) {
+  const out = [];
+  for (const m of code.matchAll(/^[ \t]*import\s+(static\s+)?([A-Za-z_][\w.]*?)(\.\*)?\s*(?:as\s+\w+\s*)?;?[ \t]*$/gm)) {
+    const segs = m[2].split('.');
+    if (m[1]) { // static: the member's owner is the last segment of the class path
+      if (m[3]) out.push({ dir: segs.slice(0, -1).join('/'), owner: segs.at(-1), name: '*' });
+      else if (segs.length >= 2) out.push({ dir: segs.slice(0, -2).join('/'), owner: segs.at(-2), name: segs.at(-1) });
+    } else if (m[3]) out.push({ dir: segs.join('/'), owner: null, name: '*' });
+    else out.push({ dir: segs.slice(0, -1).join('/'), owner: null, name: segs.at(-1) });
+  }
+  return out;
+}
+
 /**
  * Factory over the injected resolution context. `deriveFileEdges` derives ONE file's edges
  * (call/ref/inherit), from-side = its own symbols or its <module> node; pure w.r.t. the file,
@@ -36,7 +107,7 @@ export const idFile = (id) => id.slice(0, id.lastIndexOf(':'));
 export function createEdgeDeriver(ctx) {
   const { byName, pkgOf, roleFor, resolveFileMember, closureLocalIds, legacyFallback, kindById } = ctx;
 
-  function deriveFileEdges(r, lines, ranges, aliasMap, nsAliasMap, classAliasMap, externalBindings, namespaceOnly) {
+  function deriveFileEdges(r, lines, ranges, aliasMap, nsAliasMap, classAliasMap, externalBindings, namespaceOnly, evidence) {
     const usages = scanStaticUsages(lines.join('\n'), r);
     lines = usages.code.split('\n');
     const local = []; const localSet = new Set();
@@ -47,10 +118,68 @@ export function createEdgeDeriver(ctx) {
       analysis.index.push(indexEntry(code, line, evidence));
       if (analysis.diagnostics.length < DIAGNOSTIC_CAP) analysis.diagnostics.push({ code, file: r, line, column: Math.max(1, (lines[line - 1] || '').indexOf(name) + 1), evidence });
     };
-    let hasModule = false, ambiguous = 0, shortDropped = 0;
+    let hasModule = false, ambiguous = 0, shortDropped = 0, unresolved = 0;
     const lang = langOfPath(r);
     const isPy = lang?.id === 'python';
     const isJs = lang?.family === 'js';
+    // T3.1 (ENG-03): a declaration file declares; its signature lines are not calls.
+    const isDts = /\.d\.[cm]?ts$/.test(r);
+    const isRust = lang?.id === 'rust';
+    const builtins = (lang && BUILTINS[lang.id]) || null;
+    // T3.1: the calling file's own evidence. JS/Python come from the import bind (they need the
+    // specifier's resolution); Rust and the JVM languages read their `use`/`import` lines here.
+    const evOpen = new Map(evidence?.open || []), evBroken = new Set(evidence?.broken || []);
+    const evStars = evidence?.stars || [], evStarHints = evidence?.starHints || [];
+    const rust = isRust ? rustUses(lines.join('\n')) : null;
+    const jvm = lang?.bareScope === 'namespace' ? jvmImports(lines.join('\n')) : null;
+    // Go dot-imports (`import . "mod/internal/util"`) put another package's names in scope.
+    const goDotImports = lang?.id === 'go' ? [...lines.join('\n').matchAll(/^[ \t]*(?:import[ \t]+)?\.[ \t]+"([^"]+)"/gm)].map((m) => m[1]) : null;
+    const rustSegOk = (seg, d) => RUST_RELATIVE.has(seg) || ownerOf(d) === seg || pathSegments(idFile(d)).has(seg);
+    // Is another file's definition `d` visible to this bare (or `qualifier::`-qualified) name?
+    const visibleHere = (name, d, qualifier, callerOwner) => {
+      const f = idFile(d);
+      // A Rust `Q::name` or a Python dotted base `pkg.mod.Name` names its scope: the definition
+      // must sit in a file or owner of that name — same file included (a nested `class View` in
+      // another test is not `flask.views.View`).
+      if (qualifier && isRust) return qualifier === 'Self' ? ownerOf(d) === callerOwner : rustSegOk(qualifier, d);
+      if (qualifier && isPy) return ownerOf(d) === qualifier || pathSegments(f).has(qualifier);
+      if (f === r) return true;
+      if (isRust) {
+        if ([...(rust.names.get(name) || [])].some((seg) => rustSegOk(seg, d))) return true;
+        return [...rust.globs].some((seg) => rustSegOk(seg, d));
+      }
+      switch (lang?.bareScope) {
+        case 'package': {
+          const dir = dirOf(f);
+          return dir === dirOf(r) || (!!dir && goDotImports.some((p2) => p2 === dir || p2.endsWith('/' + dir)));
+        }
+        case 'namespace': {
+          const dir = dirOf(f);
+          if (dir === dirOf(r)) return true;
+          const owner = ownerOf(d);
+          return jvm.some((im) => dirEndsWith(dir, im.dir) && (im.owner
+            ? owner === im.owner && (im.name === '*' || im.name === name)
+            : !owner && (im.name === '*' || im.name === name)));
+        }
+        case 'module': {
+          if (nsAliasMap?.get(name) === f) return true; // `import x from './x'` binds x to that file
+          const hint = evOpen.get(name);
+          if (hint && pathSegments(f).has(hint)) return true;
+          if (evStars.some((s2) => s2 === f || (s2.endsWith('/__init__.py') && f.startsWith(dirOf(s2) + '/')))) return true;
+          return evStarHints.some((h) => pathSegments(f).has(h));
+        }
+        default: return true; // 'global': any file of the caller's package
+      }
+    };
+    // An owner-qualified method in another file is reachable only through a qualifier naming its
+    // owner (`Type::m()`), the same owner's implicit receiver, or a Java/Kotlin static import.
+    const methodReachable = (name, d, qualifier, callerOwner) => {
+      const owner = ownerOf(d);
+      if (!owner || idFile(d) === r) return true;
+      if (qualifier) return qualifier === owner || (qualifier === 'Self' && owner === callerOwner);
+      if (lang?.implicitReceiver && owner === callerOwner) return true;
+      return !!jvm?.some((im) => im.owner === owner && (im.name === '*' || im.name === name) && dirEndsWith(dirOf(idFile(d)), im.dir));
+    };
     const lexical = isJs ? createLexicalBindings(usages.code, ranges) : null;
     const atLine = (line, column = 0) => lexical ? lexical.starts[line - 1] + column : 0;
     for (const d of lexical?.diagnostics || []) diagnose(d.code, d.line, '');
@@ -183,7 +312,7 @@ export function createEdgeDeriver(ctx) {
       if (member) return memberTarget(root, member);
       return localDeclarationAt(root, line, offset) || aliasMap?.get(root) || null;
     };
-    const addEdge = (lineIdx, name, kind = 'call', column = 0) => {
+    const addEdge = (lineIdx, name, kind = 'call', column = 0, qualifier = null) => {
       if (KEYWORDS.has(name)) return;
       cand.add(name); // finding #17: pre-gate — see the declaration above
       if (usages.expressionBindings.some(binding => binding.name === name && lineIdx + 1 >= binding.start && lineIdx + 1 <= binding.end)) return;
@@ -222,7 +351,8 @@ export function createEdgeDeriver(ctx) {
       let callerId;
       if (caller) callerId = caller.id;
       else { callerId = r + ':<module>'; hasModule = true; } // module/top-level scope
-      let calleeId = aliased || localDeclarationAt(name, lineIdx + 1, offset);
+      // A dotted Python base names a module attribute, never a same-named local or import alias.
+      let calleeId = qualifier && isPy ? null : aliased || localDeclarationAt(name, lineIdx + 1, offset);
       if (!calleeId) {
         if (isJs && lexicalByName.has(name)) { diagnose('unresolved-lexical-call', lineIdx + 1, name); return; }
         if (kind === 'call' || kind === 'ref') {
@@ -244,19 +374,36 @@ export function createEdgeDeriver(ctx) {
           if (name.length < 3) { ambiguous++; shortDropped++; return; }
         }
         // package-scoped unique-name fallback: resolve only within the caller's package (imports
-        // handle legitimate cross-package calls; cross-package bare-name matches are collisions).
+        // handle legitimate cross-package calls; cross-package bare-name matches are collisions)
+        // and within the caller's language family (ENG-03: Java never calls into C or Rust by name).
         const defs = byName.get(name) || [];
         const pkg = pkgOf(r);
-        let inPkg = defs.filter((d) => pkgOf(idFile(d)) === pkg);
-        // #14: in Ruby/PHP a bare name can NEVER legitimately reach another file's owner-qualified
-        // METHOD (a method needs a receiver: implicit self is same-class, $obj-> needs a type) —
-        // that attribution belongs to the dispatch tier, which has the receiver evidence. Without
-        // this, `helper(1)` in class A wired to B.helper across files on a name coincidence.
-        if (lang?.bareNameSkipsForeignMethods) inPkg = inPkg.filter((d) => { const lbl = d.slice(d.lastIndexOf(':') + 1); return !lbl.includes('.') || idFile(d) === r; });
+        const fam = lang?.callFamily;
+        let inPkg = defs.filter((d) => pkgOf(idFile(d)) === pkg && langOfPath(idFile(d))?.callFamily === fam);
+        // #14, generalized to every language by T3.1: a bare name can NEVER legitimately reach
+        // another file's owner-qualified METHOD (a method needs a receiver) — that attribution
+        // belongs to the dispatch tier, which has the receiver evidence. Without this, `helper(1)`
+        // in class A wired to B.helper across files on a name coincidence.
+        const callerOwner = ownerOf(callerId) ?? (caller && /^(?:class|struct|interface|trait|enum|record|module)$/.test(caller.kind) ? labelOf(callerId) : null);
+        inPkg = inPkg.filter((d) => methodReachable(name, d, qualifier, callerOwner));
         // WS-D review — closure-local magnet: a bare name in ANOTHER file can never lexically reach
         // a symbol nested inside a function body (see closureLocalIds above; the `dep` CI incident).
         // Same-file defs stay eligible (belt — sameFileByName resolves them before this point).
         inPkg = inPkg.filter((d) => idFile(d) === r || !closureLocalIds.has(d));
+        // T3.1 (ENG-31): only definitions the calling file has evidence for. A name bound by an
+        // import whose resolved target does not define it is a broken import: never a fallback.
+        // Without evidence the call is left unwired and diagnosed — unless it is a language
+        // builtin, or carries an explicit `qualifier::` that names something outside the repo.
+        if (inPkg.length && !legacyFallback) {
+          const broken = evBroken.has(name);
+          const visible = broken ? [] : inPkg.filter((d) => visibleHere(name, d, qualifier, callerOwner));
+          if (!visible.length) {
+            unresolved++;
+            if (kind === 'call' && !qualifier && (broken || !builtins?.has(name))) diagnose(broken ? 'unresolved-import' : 'unresolved-identifier', lineIdx + 1, name);
+            return;
+          }
+          inPkg = visible;
+        }
         if (inPkg.length === 1) {
           // finding #10 (T-10.3): ROLE-GATE the unique-global fallback for ref kinds — product
           // never ref-resolves into test/bench/fixture code. REJECT-form, not filter-form: a name
@@ -356,7 +503,9 @@ export function createEdgeDeriver(ctx) {
           const base = part.trim();
           if (!base || base.includes('=')) continue;
           const name = base.replace(/^.*\./, '');
-          if (/^[A-Za-z_]\w*$/.test(name)) addEdge(i, name, 'inherit');
+          // T3.1: `flask.views.View` carries the module that defines it (`views`) as evidence
+          const qualifier = base.includes('.') ? base.split('.').slice(-2)[0].trim() : null;
+          if (/^[A-Za-z_]\w*$/.test(name)) addEdge(i, name, 'inherit', 0, qualifier || null);
         }
       } else {
         extendsRe.lastIndex = 0; let xm;
@@ -366,6 +515,7 @@ export function createEdgeDeriver(ctx) {
           while ((xm = csBaseRe.exec(ln))) { const base = xm[1].split('.').pop(); if (base) addEdge(i, base, 'inherit'); }
         }
       }
+      if (isDts) continue; // T3.1: a .d.ts line declares — no call or ref edges leave a declaration file
       if (STUB_LINE_RE.test(ln) && enclosing(i + 1)?.kind === 'class') continue; // overload-stub line (finding #12): no calls, no refs
       if (isCpp && CPP_PROTO_RE.test(ln)) continue; // a prototype declares; it does not call (and its params are bindings, not refs)
       callRe.lastIndex = 0; let m;
@@ -413,7 +563,14 @@ export function createEdgeDeriver(ctx) {
           }
           continue; // not an import-alias member -> stay precision-safe (no edge)
         }
-        addEdge(i, m[1], 'call', m.index);
+        // T3.1: `Q::name(` in Rust and C/C++ carries its scope. A std qualifier never names a repo
+        // definition; any other qualifier must name the target's owner (or, in Rust, its module).
+        let qualifier = null;
+        if ((isRust || isCpp) && ln[m.index - 1] === ':' && ln[m.index - 2] === ':') {
+          qualifier = /([A-Za-z_]\w*)\s*::\s*$/.exec(ln.slice(0, m.index))?.[1] || null;
+          if (qualifier === 'std' || (isRust && RUST_EXTERNAL_ROOTS.has(qualifier))) { cand.add(m[1]); continue; }
+        }
+        addEdge(i, m[1], 'call', m.index, qualifier);
       }
       if (!sigLine) { // finding #10 (T-10.2): a signature line's params are bindings, not references
         refRe.lastIndex = 0;
@@ -447,6 +604,7 @@ export function createEdgeDeriver(ctx) {
       if (targets.length === 1) return targets[0].id;
       return targets.length ? null : aliasMap?.get(name) || null;
     };
+    if (isDts) return { edges: local, hasModule, ambiguous, short: shortDropped, unresolved, cand: [...cand].sort(), analysis };
     for (const use of [...usages.jsx, ...usages.values]) {
       const target = lexicalTarget(use);
       const kind = target && (kindById?.get(target) || ranges.find(rg => rg.id === target)?.kind);
@@ -460,7 +618,7 @@ export function createEdgeDeriver(ctx) {
       else if (!['staticmethod','classmethod','property'].includes(use.name) && !externalBindings?.has(use.name.split('.')[0])) diagnose('unresolved-decorator', use.line, use.name);
       if (use.factory) diagnose('unsupported-decorator-factory', use.line, use.name);
     }
-    return { edges: local, hasModule, ambiguous, short: shortDropped, cand: [...cand].sort(), analysis };
+    return { edges: local, hasModule, ambiguous, short: shortDropped, unresolved, cand: [...cand].sort(), analysis };
   }
 
   return { deriveFileEdges };

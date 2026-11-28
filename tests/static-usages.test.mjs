@@ -102,7 +102,7 @@ test('ac_36 precision: shadowed values, strings and generic type syntax never in
 test('ac_36 diagnostics: unresolved local JSX members and ambiguous calls survive cache replay', async () => {
   const dir = tmpDir('codeweb-usage-cache-');
   try {
-    writeTree(dir, { 'a.tsx': 'function Factory() {\n  return null;\n}\nexport function Page() {\n  return <Factory.Part />;\n}\n', 'one.js': 'export function collide() {\n  return 1;\n}\n', 'two.js': 'export function collide() {\n  return 2;\n}\n', 'invoke.js': 'export function run() {\n  return collide();\n}\n' });
+    writeTree(dir, { 'a.tsx': 'function Factory() {\n  return null;\n}\nexport function Page() {\n  return <Factory.Part />;\n}\n', 'one/collide.js': 'export function collide() {\n  return 1;\n}\n', 'two/collide.js': 'export function collide() {\n  return 2;\n}\n', 'invoke.js': "import { collide } from '@/collide';\nexport function run() {\n  return collide();\n}\n" }); // T3.1: the alias names both collide.js files
     const opts = { path: dir, ctags: false, cache: join(dir, 'scan.json') };
     const cold = await runExtract(opts); const warm = await runExtract(opts);
     assert.equal(cold.fragment.meta.analysis.status, 'incomplete');
@@ -112,7 +112,7 @@ test('ac_36 diagnostics: unresolved local JSX members and ambiguous calls surviv
     assert.match(warm.banner, /scanned 0\//);
     const full = await runExtract({ ...opts, full: true }); assert.deepEqual(full.fragment.meta.analysis, cold.fragment.meta.analysis);
     writeFileSync(join(dir, 'a.tsx'), 'function Factory() {\n  return null;\n}\nexport function Page() {\n  return <Factory />;\n}\n');
-    writeFileSync(join(dir, 'invoke.js'), "import { collide } from './one.js';\nexport function run() {\n  return collide();\n}\n");
+    writeFileSync(join(dir, 'invoke.js'), "import { collide } from './one/collide.js';\nexport function run() {\n  return collide();\n}\n");
     const fixed = await runExtract(opts); assert.equal(fixed.fragment.meta.analysis.status, 'no-known-incompleteness');
   } finally { cleanup(dir); }
 });

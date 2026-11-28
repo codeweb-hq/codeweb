@@ -37,10 +37,13 @@ test('TE-PRECISION: test-edge targets == independent scan of test-file reference
     const testSrc = `${importLine}function testMain() {\n${callBody}\n}\n`;
     const { dir, graph } = await extract({ 'prod.js': prod, 'prod.test.js': testSrc });
     try {
-      // independent oracle: prod names the test file references (import braces ∪ bare calls)
+      // independent oracle: prod names the test file imports (import braces). T3.1: a bare call to
+      // a name the test file never imports is a ReferenceError in a module, not a reference to
+      // prod.js — it is no longer wired (the call is diagnosed as unresolved-identifier instead).
       const refImports = (/import\s*\{([^}]*)\}/.exec(testSrc)?.[1] || '').split(',').map((s) => s.trim()).filter(Boolean);
-      const refCalls = [...testSrc.matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]).filter((n) => names.includes(n));
-      const expected = new Set([...refImports, ...refCalls].filter((n) => names.includes(n)).map((n) => `prod.js:${n}`));
+      const expected = new Set(refImports.filter((n) => names.includes(n)).map((n) => `prod.js:${n}`));
+      const unimportedCalls = called.filter((n) => !imported.includes(n));
+      assert.equal((graph.meta.analysis.files?.['prod.test.js'] || []).filter((e) => e[0] === 'unresolved-identifier').length, unimportedCalls.length, `case ${c}: each unimported call is diagnosed`);
 
       const testEdges = graph.edges.filter((e) => e.kind === 'test');
       const got = new Set(testEdges.map((e) => e.to));
@@ -64,9 +67,10 @@ test('TE-PRESERVE: no call/import edge from a test-file node to a prod symbol', 
   try {
     const leaked = graph.edges.filter((e) => (e.kind === 'call' || e.kind === 'import') && /prod\.test\.js:/.test(e.from) && /^prod\.js:/.test(e.to));
     assert.deepEqual(leaked, [], `leaked production edges from test file: ${JSON.stringify(leaked)}`);
-    // and the references DO exist as test edges
+    // and the imported reference DOES exist as a test edge; T3.1: beta() was never imported, so it
+    // is not a reference to prod.js:beta (it would throw) and stays unwired
     const tos = new Set(graph.edges.filter((e) => e.kind === 'test').map((e) => e.to));
-    assert.ok(tos.has('prod.js:alpha') && tos.has('prod.js:beta'));
+    assert.ok(tos.has('prod.js:alpha') && !tos.has('prod.js:beta'));
   } finally { cleanup(dir); }
 });
 

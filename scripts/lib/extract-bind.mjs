@@ -296,6 +296,7 @@ export function bindImports(run) {
   const namespaceOnlyByFile = new Map(); // ES namespaces expose exports, unlike a default object/class.
   const classAliasByFile = new Map(); // fileAbs -> Map(localName -> CLASS node id) [default import whose default export is a class — for instanceof/static-method ref edges]
   const externalByFile = new Map();
+  const evidenceByFile = new Map(); // fileAbs -> T3.1 bare-name evidence (open/broken/stars/starHints)
   const importEdges = [];
   const bindReplayed = new Set(); // rel paths whose bind was REPLAYED this run — the edge rule's third conjunct
 
@@ -309,6 +310,7 @@ export function bindImports(run) {
       if (b.cls.length) classAliasByFile.set(f, new Map(b.cls));
       if (b.external?.length) externalByFile.set(f, new Set(b.external));
       if (b.namespace?.length) namespaceOnlyByFile.set(f, new Set(b.namespace));
+      if (b.ev) evidenceByFile.set(f, b.ev);
       for (const pair of b.ie) importEdges.push(pair);
       bindReplayed.add(r);
     };
@@ -329,7 +331,7 @@ export function bindImports(run) {
       replayBind(bindEntry.bind);
       continue;
     }
-    const { amap, nsmap, classmap, external, namespace, edges: bindEdges, deps, bindCand } = resolver.bindFileImports({
+    const { amap, nsmap, classmap, external, namespace, edges: bindEdges, deps, bindCand, evidence } = resolver.bindFileImports({
       fAbs: f, r, isPy: lang?.id === 'python', isCpp: lang?.family === 'c', text: textOf(f, fsRec), aId: anchorId(r), defaultExportByFile, kindById,
     });
     for (const pair of bindEdges) importEdges.push(pair);
@@ -338,12 +340,13 @@ export function bindImports(run) {
     if (classmap.size) classAliasByFile.set(f, classmap);
     if (external.size) externalByFile.set(f, external);
     if (namespace.size) namespaceOnlyByFile.set(f, namespace);
+    if (evidence) evidenceByFile.set(f, evidence);
     if (bindEntry) {
-      bindEntry.bind = { a: [...amap], ns: [...nsmap], cls: [...classmap], external: [...external], namespace: [...namespace], ie: bindEdges };
+      bindEntry.bind = { a: [...amap], ns: [...nsmap], cls: [...classmap], external: [...external], namespace: [...namespace], ie: bindEdges, ...(evidence ? { ev: evidence } : {}) };
       bindEntry.bindDeps = [...deps].sort();   // finding #17 (T-17.3)
       bindEntry.bindCand = [...bindCand].sort();
       run.cacheDirty = true;
     }
   }
-  return { aliasByFile, nsAliasByFile, namespaceOnlyByFile, classAliasByFile, externalByFile, importEdges, bindReplayed };
+  return { aliasByFile, nsAliasByFile, namespaceOnlyByFile, classAliasByFile, externalByFile, evidenceByFile, importEdges, bindReplayed };
 }

@@ -108,7 +108,8 @@ test('CF-NEST-FLIP: nesting a fallback target invalidates its consumers, warm st
   const dir = tmpDir('codeweb-cf-'); const root = join(dir, 'src');
   writeTree(root, {
     't.js': 'export function helper(x) { return x + 1; }\n',
-    'c.js': 'export function consume(v) {\n  return helper(v);\n}\n',
+    // T3.1: an alias the engine cannot resolve, naming t.js — the evidence the fallback needs
+    'c.js': "import { helper } from '@/t';\nexport function consume(v) {\n  return helper(v);\n}\n",
     'd.js': 'export function standalone() {\n  return 4;\n}\n',
   });
   const cachePath = join(dir, 'cache.json');

@@ -65,7 +65,7 @@ test('nodes carry a role derived from their path', async () => {
 test('bare-name resolution stays inside a package boundary (no cross-package collision edges)', async () => {
   const files = {
     'packages/app/package.json': '{"name":"app"}',
-    'packages/app/main.js': 'export function boot() {\n  return normalize("x");\n}\n',
+    'packages/app/main.js': "import { normalize } from '@/lib/util';\nexport function boot() {\n  return normalize(\"x\");\n}\n",
     'packages/lib/package.json': '{"name":"lib"}',
     'packages/lib/util.js': 'export function normalize(p) {\n  return p.trim();\n}\n',
   };
@@ -76,8 +76,9 @@ test('bare-name resolution stays inside a package boundary (no cross-package col
     'no bare-name edge across package boundaries');
 
   // the SAME shape without manifests (single-package tree) keeps resolving as before
+  // T3.1: the fallback still needs evidence in the calling file (here an alias naming lib/util)
   const single = await extract({
-    'app/main.js': 'export function boot() {\n  return normalize("x");\n}\n',
+    'app/main.js': "import { normalize } from '@/lib/util';\nexport function boot() {\n  return normalize(\"x\");\n}\n",
     'lib/util.js': 'export function normalize(p) {\n  return p.trim();\n}\n',
   });
   assert.ok(hasEdge(single.edges, 'app/main.js:boot', 'lib/util.js:normalize', 'call'),
