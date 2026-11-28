@@ -84,3 +84,37 @@ test('ci.yml: committed docs/ is gated fresh after the site build', () => {
   assert.match(ci, /git diff --exit-code -- docs/);
   assert.match(ci, /git status --porcelain -- docs/, 'untracked new outputs must fail the gate too');
 });
+
+// ---- QA-01 / QA-09: real-repo corpus job, SPEC-cited tests must run, compiler-graded bench ----
+
+const job = (text, name) => {
+  const at = text.search(new RegExp(`^  ${name}:\\s*$`, 'm'));
+  assert.ok(at !== -1, `job ${name} exists`);
+  const rest = text.slice(at + 1);
+  const next = rest.search(/^ {2}[a-z][\w-]*:\s*$/m);
+  return next === -1 ? rest : rest.slice(0, next);
+};
+
+test('ci.yml: corpus-smoke clones the pinned corpus, caches it by manifest SHA, and runs the smoke', () => {
+  const smoke = job(ci, 'corpus-smoke');
+  assert.match(smoke, /uses:\s*actions\/cache@v4/);
+  assert.match(smoke, /key:\s*corpus-\$\{\{\s*hashFiles\('bench\/corpus\.manifest\.json'\)\s*\}\}/, 'cache key changes exactly when a pin changes');
+  assert.match(smoke, /bash bench\/corpus\/clone-corpus\.sh/);
+  assert.match(smoke, /node bench\/corpus-smoke\.mjs/);
+  assert.match(smoke, /CORPUS_EXPECT_GATE_PASS:\s*'[01]'/, 'the gate-pass switch is explicit in the job');
+  assert.match(smoke, /web-tree-sitter/, 'budgets were measured with the AST tier; the job must have it');
+});
+
+test('ci.yml: the test job fails when a SPEC-cited test file executes 0 tests', () => {
+  const t = job(ci, 'test');
+  assert.match(t, /--test-reporter=\.\/tests\/_census-reporter\.mjs/);
+  assert.match(t, /node tests\/_spec-census\.mjs "\$RUNNER_TEMP\/census\.json"/);
+});
+
+test('ci.yml: the bench job installs a pinned typescript and proves the compiler-graded test ran', () => {
+  const b = job(ci, 'bench');
+  assert.match(b, /npm install --no-save[^\n]*typescript@\d+\.\d+\.\d+/, 'exact pin, never saved to package.json');
+  assert.match(b, /\^ok \[0-9\]\+ - bench: compiler-graded mode/);
+  assert.match(b, /# SKIP/, 'a skipped-but-printed TAP line must not count');
+  assert.ok(!/npm install[^\n]*typescript/.test(job(ci, 'test')), 'typescript stays out of the product test matrix');
+});

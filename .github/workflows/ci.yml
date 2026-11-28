@@ -7,9 +7,8 @@ on:
 
 jobs:
   test:
-    # Round 2 finding #3: os x node breadth. The windows cell's value is path semantics (the D:/
-    # golden tests still key on CODEWEB_GOLDEN_TARGET presence, not the OS); one Node line is
-    # enough there.
+    # Round 2 finding #3: os x node breadth. The windows cell's value is path semantics; one Node
+    # line is enough there.
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -18,10 +17,10 @@ jobs:
           - os: windows-latest
             node: '24'
         include:
-          # windows ceiling = the shared census 7 + 3 named ctags-shim platform skips
+          # windows ceiling = the shared census 4 + 3 named ctags-shim platform skips
           # (tests/ctags-batch.test.mjs: the shebang fake is unspawnable there) + 1 headroom.
           - os: windows-latest
-            skip_ceiling: 11
+            skip_ceiling: 8
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -40,29 +39,39 @@ jobs:
         shell: bash
         run: node -e "await import('web-tree-sitter')"
       # `node --test "tests/**/*.test.mjs"` needs Node 22 to expand the glob (Node 20 did not).
-      # Skip ceiling 8 = the named runner census, 7, + 1 headroom. The census (verified from run
-      # 29871314381's TAP, one line per expected skip):
-      #   3x golden-target suite   — D:/ fixture path absent unless CODEWEB_GOLDEN_TARGET is set
-      #   1x bench compiler-graded — typescript not resolvable (TS_MODULE unset)
+      # Skip ceiling 5 = the named runner census, 4, + 1 headroom. The census (one line per
+      # expected skip; the golden suite left it in QA-09 when its target was vendored into
+      # tests/fixtures/golden-ecc-scripts):
+      #   1x bench compiler-graded — typescript not resolvable here (the bench job runs it)
       #   1x fallback-equivalence  — inverse skip: the engine IS installed in this job
       #   2x report-scale L1/L2    — playwright not resolvable ("CI stays zero-dep" is that
       #                              guard's own design; the browser harness is dev-side, WS-G)
       # The ubuntu legs share this census exactly (git present on all runners so the git-guarded
-      # tests run; the engine installs on all legs; the golden D:/ path is absent everywhere,
-      # windows runner included). The windows leg adds exactly 3 named platform skips — the
+      # tests run; the engine installs on all legs). The windows leg adds exactly 3 named platform skips — the
       # ctags-shim trio (see matrix include above) — hence its per-leg ceiling 11. The tier-wide
       # failure mode adds ~38 skips and trips either ceiling hard.
       # The awk matches BOTH summary formats: node 22 emits TAP ("# skipped N"), node 24's runner
       # emits the spec-style summary ("ℹ skipped N") — with only the TAP pattern the node-24 leg
       # was silently ceiling-open (S=0).
+      # This is `npm test` plus a second reporter: tests/_census-reporter.mjs writes per-file
+      # executed/skipped counts for the SPEC census step below (QA-09). Naming any reporter drops
+      # the default one, so TAP to stdout is named explicitly.
       - name: Run tests (skip ceiling)
         shell: bash
         run: |
           set -o pipefail
-          npm test 2>&1 | tee "$RUNNER_TEMP/test.log"
+          node --test --test-reporter=tap --test-reporter-destination=stdout \
+            --test-reporter=./tests/_census-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/census.json" \
+            "tests/**/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/test.log"
           S=$(awk '/^(#|ℹ) skipped/{n=$3} END{print n+0}' "$RUNNER_TEMP/test.log")
-          CEIL="${{ matrix.skip_ceiling || 8 }}"
+          CEIL="${{ matrix.skip_ceiling || 5 }}"
           [ "$S" -le "$CEIL" ] || { echo "::error::$S skips (ceiling $CEIL)"; exit 1; }
+      # QA-09: SPEC.md floors judgment-shaped output on named test files. A cited file whose tests
+      # all skip is a floor that never ran (the golden suite skipped on every leg for months while
+      # the skip ceiling budgeted for it). Fails when any cited file executed 0 tests.
+      - name: SPEC-cited test files executed tests
+        shell: bash
+        run: node tests/_spec-census.mjs "$RUNNER_TEMP/census.json"
 
   # Round 2 finding #3: the regex fallback, exercised for real. The fallback-equivalence test
   # (tests/extract-engine.test.mjs) inverse-skips whenever the engine is installed — i.e. always in
@@ -120,6 +129,52 @@ jobs:
         run: npm ci
       - name: Benchmarks hold their budgets
         run: npm run bench:all -- --gate
+      # QA-09: the compiler-graded bench test is the only automated check of the TypeScript oracle,
+      # and it skips wherever typescript is absent (every product test leg, by design: zero deps).
+      # Install it here only, exact-pinned and never saved, then prove the test ran un-skipped.
+      # 5.9.3 is pinned so the oracle cannot move under the bench.
+      - name: Install typescript (bench job only)
+        run: npm install --no-save --no-audit --no-fund typescript@5.9.3
+      - name: Compiler-graded bench test ran
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-reporter=tap tests/bench.test.mjs 2>&1 | tee "$RUNNER_TEMP/bench-test.log"
+          grep -E "^ok [0-9]+ - bench: compiler-graded mode" "$RUNNER_TEMP/bench-test.log" | grep -v "# SKIP" | grep -q .
+
+  # QA-01: the shipped pipeline on real code. Every product test uses synthetic fixtures small enough
+  # to extract completely; this job runs extraction, a self-diff and a no-op ci-gate over the six
+  # pinned corpus repos (bench/corpus.manifest.json) and holds per-repo diagnostic budgets
+  # (bench/corpus-budgets.json). Budget breaches always fail. CORPUS_EXPECT_GATE_PASS=0 records the
+  # self-diff and gate exit codes in the job summary without failing on them: today every repo
+  # exits 2 (analysis incomplete), and T2.3 fixes that and flips this to '1'.
+  corpus-smoke:
+    runs-on: ubuntu-latest
+    env:
+      CORPUS_EXPECT_GATE_PASS: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install (optional tree-sitter tier)
+        run: npm ci
+      # The budgets were measured with the AST tier; without it the counts are not comparable.
+      - name: AST engine actually installed
+        run: node -e "await import('web-tree-sitter')"
+      # The manifest holds every pinned SHA, so its hash changes exactly when a pin does.
+      - name: Restore corpus cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            bench/corpus/*
+            !bench/corpus/clone-corpus.sh
+          key: corpus-${{ hashFiles('bench/corpus.manifest.json') }}
+      - name: Clone or verify the pinned corpus
+        run: bash bench/corpus/clone-corpus.sh
+      - name: Corpus smoke
+        run: node bench/corpus-smoke.mjs
 
   consistency:
     runs-on: ubuntu-latest
