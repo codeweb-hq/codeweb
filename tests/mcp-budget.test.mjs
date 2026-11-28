@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, writeTree } from './helpers.mjs';
+import { tmpDir, cleanup, script, writeTree, MCP_ALLOW_TMP } from './helpers.mjs';
 
 // 60 helpers all called by main -> a fat caller/impact list to exercise budgets.
 function fatGraph() {
@@ -26,7 +26,7 @@ function fatGraph() {
 
 function rpc(messages, { cwd, env } = {}) {
   const input = messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
-  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, cwd, env: { ...process.env, CODEWEB_WS: '', ...env } });
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, cwd, env: { ...process.env, CODEWEB_WS: '', ...MCP_ALLOW_TMP, ...env } });
   const responses = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { byId: new Map(responses.map((x) => [x.id, x])) };
 }

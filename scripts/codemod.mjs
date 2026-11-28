@@ -12,7 +12,7 @@
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve, dirname, join, posix } from 'node:path';
+import { resolve, dirname, join, posix, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGraph, buildIndex, callersOf, importersOf, impactOf, applyEdit, structuralRegressions, chooseCanonical, resolveSymbol, gateVerdict } from './lib/graph-ops.mjs';
 import { maskAligned } from './lib/masking.mjs';
@@ -21,6 +21,7 @@ import { isJsTs } from './lib/languages.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: codemod.mjs [graph.json] (--opportunity <ovId> | --merge <ids> [--into <id>]) [--json] [--write]   (or set CODEWEB_WS, or run from a mapped repo)'; // F14a: --into is optional (survivor inferred)
 import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { confinedSourcePath, isInside, realpathOrNull } from './lib/trust.mjs'; // MCP-06/SEC-01: --write stays inside the mapped root
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -98,6 +99,12 @@ if (doWrite) {
     if (ambiguous.length) { writeResult = { applied: false, reason: `cannot safely rewrite ambiguous label(s): ${ambiguous.map((id) => byId.get(id).label).join(', ')} — apply by hand`, ambiguous }; code = 2; }
     else {
       const touched = [...new Set([...deletions.map((d) => d.file), ...rewrites.map((r) => r.file).filter(Boolean)])];
+      // MCP-06/SEC-01: node.file is graph data — never write through an absolute path, a `..`
+      // escape or a symlink. A missing in-root file keeps its old meaning (skipped below).
+      const realRoot = realpathOrNull(root);
+      const escapes = touched.filter((f) => !confinedSourcePath(realRoot, f, { real: true })
+        && (isAbsolute(f) || !isInside(realRoot, resolve(realRoot, f)) || existsSync(resolve(realRoot, f))));
+      if (escapes.length) die(`--write refuses file paths outside graph.meta.root or through a symlink: ${escapes.join(', ')}`, 2);
       const backup = new Map();
       for (const f of touched) { const p = join(root, f); backup.set(f, existsSync(p) ? readFileSync(p, 'utf8') : null); }
       const restore = () => { for (const [f, txt] of backup) if (txt != null) writeFileSync(join(root, f), txt); };

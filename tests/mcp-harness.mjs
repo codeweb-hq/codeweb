@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MCP_ALLOW_TMP } from './helpers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, '..', 'scripts', 'mcp-server.mjs');
@@ -34,7 +35,7 @@ const SERVER = join(HERE, '..', 'scripts', 'mcp-server.mjs');
 export function startServer({ env = {}, cwd } = {}) {
   const child = spawn(process.execPath, [SERVER], {
     cwd: cwd || join(HERE, '..'),
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...MCP_ALLOW_TMP, ...env }, // scenario fixtures live in tmpDir()
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 

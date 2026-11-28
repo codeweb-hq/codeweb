@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { nearestWorkspace, checkStaleness, parseArgs, die, emitJson, emitText } from './lib/cli.mjs';
 import { probeAst } from './lib/ts-engine.mjs';
+import { trustGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: a root outside the workspace reads as unavailable
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -38,6 +39,7 @@ export function diagnoseSetup({ cwd = process.cwd(), graphPath = null } = {}) {
     try {
       const g = JSON.parse(readFileSync(path, 'utf8'));
       if (!Array.isArray(g.nodes) || !Array.isArray(g.edges)) throw new Error('expected nodes and edges arrays');
+      trustGraphRoot(g, path);
       graph.status = g.nodes.length ? 'mapped' : 'empty';
       graph.root = g.meta?.root || null;
       graph.symbols = g.nodes.length;
@@ -125,6 +127,7 @@ try {
   if (!graphPath) throw new Error('absent');
   graph = JSON.parse(readFileSync(graphPath, 'utf8'));
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) throw new Error('shape');
+  trustGraphRoot(graph, graphPath);
   add('graph', 'pass', 'A readable graph with nodes and edges is present.');
 } catch { add('graph', 'fail', 'No valid graph is available. Run: npx -y @ghostlygawd/codeweb .'); }
 const sources = graph?.meta?.sources;

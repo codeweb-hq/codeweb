@@ -12,6 +12,7 @@ import { readFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { atomicWrite } from './cli.mjs'; // finding #42: crash-safe writes for the local receipts (bytes unchanged)
 import { placementsSuppressed } from './product-copy.mjs'; // D6: the placement levers live with the claim strings
+import { isStatsWorkspace } from './trust.mjs'; // MCP-05: the ledger lives only in a .codeweb workspace
 
 const statsPathOf = (graphPath) => join(dirname(graphPath), 'stats.json');
 const monthNow = () => new Date().toISOString().slice(0, 7);
@@ -32,6 +33,23 @@ export function readStats(graphPath) {
   try { return JSON.parse(readFileSync(statsPathOf(graphPath), 'utf8')); } catch { return null; }
 }
 
+/**
+ * MCP-05: the ledger to update, or null when nothing may be written. stats.json is written only
+ * beside a graph.json inside a .codeweb workspace, and never over a file that is not a ledger
+ * (unparseable, null, an array): a receipt must not destroy what it finds. create:false also
+ * refuses when no ledger exists yet.
+ */
+function ledgerForWrite(graphPath, { create = true } = {}) {
+  if (!isStatsWorkspace(graphPath)) return null;
+  let text;
+  try { text = readFileSync(statsPathOf(graphPath), 'utf8'); }
+  catch (e) { return e.code === 'ENOENT' && create ? { since: monthNow(), months: {} } : null; }
+  try {
+    const s = JSON.parse(text);
+    return s && typeof s === 'object' && !Array.isArray(s) && s.months && typeof s.months === 'object' && !Array.isArray(s.months) ? s : null;
+  } catch { return null; }
+}
+
 /** The JSON receipt payload: the ledger, or the empty-note shape. THE one place the empty note lives
  *  (finding #33: stats.mjs --json and the MCP codeweb_stats fast path both serve this, byte-identical). */
 export function receiptPayload(graphPath) {
@@ -42,7 +60,8 @@ export function receiptPayload(graphPath) {
 export function bump(graphPath, counter, n = 1) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath || !counter) return;
   try {
-    const s = readStats(graphPath) || { since: monthNow(), months: {} };
+    const s = ledgerForWrite(graphPath);
+    if (!s) return;
     const m = monthNow();
     if (!s.months[m]) s.months[m] = {};
     s.months[m][counter] = (s.months[m][counter] || 0) + n;
@@ -77,7 +96,7 @@ export function sponsorAskDue(graphPath) {
 export function recordSponsorAsk(graphPath) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath) return;
   try {
-    const s = readStats(graphPath);
+    const s = ledgerForWrite(graphPath, { create: false });
     if (!s) return;
     s.lastSponsorAskAt = new Date().toISOString();
     atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
@@ -91,7 +110,8 @@ export function recordSponsorAsk(graphPath) {
 export function recordMap(graphPath) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath) return;
   try {
-    const s = readStats(graphPath) || { since: monthNow(), months: {} };
+    const s = ledgerForWrite(graphPath);
+    if (!s) return;
     const now = new Date().toISOString();
     if (!s.firstMapAt) s.firstMapAt = now;
     s.lastMapAt = now;

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: refresh.mjs [graph.json] [--cache <path>] [--snapshot | --baseline] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
 import { die, emitJson, finish, atomicWrite, SCAN_CACHE_NAME, loadGraph, parseArgs } from './lib/cli.mjs';
+import { checkGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -35,6 +36,10 @@ if (basename(abs) === 'graph.baseline.json') die('the baseline is read-only: ref
 let graph, rawBefore;
 try { rawBefore = readFileSync(abs, 'utf8'); graph = JSON.parse(rawBefore); }
 catch (e) { die(`invalid JSON in ${abs}: ${e.message}`, 2); }
+// MCP-06/SEC-01: refresh re-extracts whatever meta.root names, and that value is graph data. A
+// root outside the graph's workspace is refused before anything is written (snapshot included).
+const { problem: rootProblem } = checkGraphRoot(abs, graph);
+if (rootProblem) die(`cannot refresh: ${rootProblem}`, 2);
 
 // AC-9: --snapshot preserves the pre-refresh graph as graph.prev.json beside the live one, so an
 // MCP-only client can complete the prescribed loop (refresh {snapshot:true} → diff {before:"prev"})
@@ -47,7 +52,8 @@ if (!root || !existsSync(root)) die(`cannot refresh: graph.meta.root is missing 
 
 // re-extract (cached) from the recorded root; the extractor emits the fragment on stdout
 const cachePath = cache || join(dirname(abs), SCAN_CACHE_NAME); // finding 17: THE shared cache — refresh used its own extract-cache.json and ran cold after every map
-const r = spawnSync(process.execPath, [join(HERE, 'extract-symbols.mjs'), root, '--cache', cachePath], { encoding: 'utf8', maxBuffer: 1 << 28 });
+// T1.1: the root rides after `--`, so no recorded value can ever parse as an extractor flag.
+const r = spawnSync(process.execPath, [join(HERE, 'extract-symbols.mjs'), '--cache', cachePath, '--', root], { encoding: 'utf8', maxBuffer: 1 << 28 });
 if (r.status !== 0) die(`extract failed: ${(r.stderr || '').trim() || r.status}`, 2);
 let fresh;
 try { fresh = JSON.parse(r.stdout); }

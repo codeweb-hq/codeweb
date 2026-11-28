@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync, readFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, writeTree, runNode, readJSON, PLUGIN_ROOT } from './helpers.mjs';
+import { tmpDir, cleanup, script, writeTree, runNode, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP } from './helpers.mjs';
 
 const GRAPH = {
   meta: { target: 'mcp-fixture' },
@@ -48,7 +48,7 @@ before(() => {
 after(() => { if (WS) cleanup(WS); });
 
 function spawnServer(input, options = {}) {
-  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, ...options });
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, ...options, env: { ...MCP_ALLOW_TMP, ...(options.env || process.env) } });
   if (r.error) throw new Error(`mcp-server.mjs spawn failed: ${r.error.message}`); // makes pre-impl RED explicit, not vacuous
   return r;
 }

@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { buildContextPack } from '../scripts/lib/context-core.mjs';
 import { buildIndex, normalizeGraph } from '../scripts/lib/graph-ops.mjs';
 import { sourceReader } from '../scripts/lib/cli.mjs';
-import { tmpDir, cleanup, script } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP } from './helpers.mjs';
 
 // Deliberately includes a renamed call site and a missing file: graph edges alone
 // must not be reported as complete source evidence.
@@ -89,7 +89,7 @@ test('ac_22: CLI and MCP emit identical context analysis and evidence', () => {
   try {
     const path = join(root, 'graph.json');
     writeFileSync(path, JSON.stringify(graphOf(root)));
-    const env = { ...process.env, CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1' };
+    const env = { ...process.env, CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1', ...MCP_ALLOW_TMP };
     const cli = spawnSync(process.execPath, [script('context-pack.mjs'), path, 'target', '--limit', '1', '--json'], { encoding: 'utf8', env });
     assert.equal(cli.status, 0, cli.stderr);
     const input = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'codeweb_context', arguments: { graph: path, symbol: 'target', limit: 1 } } }) + '\n';

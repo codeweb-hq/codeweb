@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP } from './helpers.mjs';
 import { preview } from '../hooks/session-brief.mjs';
 
 const FIXTURE = {
@@ -70,7 +70,7 @@ test('brief over MCP: 24th tool, served in-process, staleness-annotated shape', 
       { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
       { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'codeweb_brief', arguments: { graph } } },
     ].map((m) => JSON.stringify(m)).join('\n') + '\n';
-    const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 26 });
+    const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 26, env: { ...process.env, ...MCP_ALLOW_TMP } });
     const byId = new Map(r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((m) => [m.id, m]));
     const tools = byId.get(2).result.tools.map((t) => t.name);
     assert.ok(tools.includes('codeweb_brief'), 'advertised');

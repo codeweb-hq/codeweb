@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP } from './helpers.mjs';
 import { bump, readStats, monthLine } from '../scripts/lib/stats.mjs';
 
 const FIXTURE = {
@@ -63,7 +63,7 @@ test('writers: the pre-edit hook and the MCP server put real events on the ledge
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'codeweb_callers', arguments: { graph, symbol: 'used' } } },
     ].map((m) => JSON.stringify(m)).join('\n') + '\n';
-    const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 26 });
+    const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 26, env: { ...process.env, ...MCP_ALLOW_TMP } });
     assert.equal(r.status, 0, r.stderr);
     s = readStats(graph);
     assert.ok(s.months[month].queriesServed >= 1, `MCP call counted (${JSON.stringify(s.months[month])})`);

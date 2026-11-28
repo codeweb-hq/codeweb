@@ -37,7 +37,8 @@ import { BANDS, BODY_LINE_CAP } from './lib/shingles.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './lib/evidence-args.mjs';
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
-import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce } from './lib/mcp-graphs.mjs'; // D2: graph serving state
+import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
+import { allowedRoots, confineToRoots, trustGraphRoot } from './lib/trust.mjs'; // MCP-06/MCP-09: where reads and writes may go
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,38 @@ const SERVER = { name: 'codeweb', version: PKG_VERSION };
 const PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 const DEFAULT_PROTOCOL = '2025-06-18';
 const SPAWN_TIMEOUT_MS = 120_000; // a wedged child must not wedge the whole session
+
+// ---- allowed roots (MCP-09/SEC-11, MCP-06/SEC-01) ------------------------------------------------
+// Every path argument must resolve inside an allowed root: the client's declared roots when it
+// sent any (T6.2 wires roots/list; until then none are set), else the server cwd, plus
+// CODEWEB_ALLOW_PATHS. The same list confines the meta.root of a graph that sits outside a
+// .codeweb directory. The operator's CODEWEB_WS workspace is configuration, not an argument, so
+// its graph keeps the CLI rule.
+let clientRoots = null;
+const serverAllowedRoots = () => allowedRoots({ clientRoots });
+const operatorGraph = (abs) => !!process.env.CODEWEB_WS && resolve(process.env.CODEWEB_WS, 'graph.json') === abs;
+useAllowedRoots((abs) => (operatorGraph(abs) ? null : serverAllowedRoots()));
+/** T6.2 hook: the roots a client declared (paths or file:// URIs); an empty list falls back to cwd. */
+function setClientRoots(list) { clientRoots = Array.isArray(list) ? list : null; }
+// The path-shaped arguments (grep PROP for "Path to" / directories). codeweb_diff's before also
+// takes the keywords "prev" and "baseline", which name files beside `after`.
+const PATH_ARGS = ['graph', 'rules', 'before', 'after', 'target', 'out'];
+// Tools that never read source through meta.root: the receipt and the suppression list.
+const ROOT_EXEMPT_TOOLS = new Set(['codeweb_stats', 'codeweb_annotate']);
+function confinePathArgs(tool, args) {
+  const roots = serverAllowedRoots();
+  const out = { ...args };
+  for (const k of PATH_ARGS) {
+    if (out[k] == null) continue;
+    if (k === 'before' && tool.name === 'codeweb_diff' && (out[k] === 'prev' || out[k] === 'baseline')) continue;
+    const c = confineToRoots(out[k], roots, { name: k });
+    if (c.problem) return { problem: c.problem };
+    out[k] = c.path;
+  }
+  return { args: out };
+}
+// A cached graph's refused meta.root, or null (an unreadable graph reports through each tool's own path).
+const rootProblemOf = (abs) => { try { return cachedGraph(abs).rootProblem || null; } catch { return null; } };
 
 const INSTRUCTIONS = [
   'codeweb answers structural questions about a mapped repo (graph.json) deterministically — no LLM, ~100ms.',
@@ -439,6 +472,8 @@ function handleDiff(id, args, tool) {
   const afterAbs = resolve(afterPath);
   const beforeArg = args.before || 'prev';
   const beforeAbs = ['prev', 'baseline'].includes(beforeArg) ? join(dirname(afterAbs), `graph.${beforeArg}.json`) : resolve(beforeArg);
+  const afterRootProblem = rootProblemOf(afterAbs); // MCP-06/SEC-01
+  if (afterRootProblem) return errResult(id, afterRootProblem);
   // AC-23: refresh+diff is ONE writer job; another workspace writer cannot land
   // between extraction and comparison. Validate/load the baseline in the child after waiting.
   if (args.refresh) return enqueueChild(id, {
@@ -471,6 +506,9 @@ function handleDiff(id, args, tool) {
     let payload;
     try {
       const before = normalizeGraph(JSON.parse(readFileSync(beforeAbs, 'utf8'))); // NOT cached (temp snapshot must not evict the live graph)
+      // MCP-06/SEC-01: rename matching reads bodies through before.meta.root — same rule as after.
+      const beforeRootProblem = trustGraphRoot(before, beforeAbs, { allowedRoots: operatorGraph(beforeAbs) ? null : serverAllowedRoots() });
+      if (beforeRootProblem) { inflight.delete(id); asyncDone(); return errResult(id, beforeRootProblem); }
       const afterEntry = cachedGraph(afterAbs); // re-stats + reloads on mismatch
       payload = diffGraphs(before, afterEntry.graph, { names: { before: basename(beforeAbs), after: basename(afterAbs) }, aIx: afterEntry.index }).payload;
     } catch { return spawnFallback(); }
@@ -568,6 +606,11 @@ function handleToolCall(id, params) {
   const problem = validateToolArgs(tool, args);
   if (problem) return errResult(id, problem);
   args = withoutNullOptionals(tool, args);
+  // MCP-09/SEC-11: every path argument resolves inside an allowed root before anything reads,
+  // writes or spawns with it; the normalized absolute path replaces the caller's string.
+  const confined = confinePathArgs(tool, args);
+  if (confined.problem) return errResult(id, confined.problem);
+  args = confined.args;
   const evidenceMode = ['codeweb_context', 'codeweb_review'].includes(name) && hasEvidenceArguments(args);
   if (tool.map) return handleMap(id, args, params && params._meta);
   if (tool.name === 'codeweb_diff') return handleDiff(id, args, tool); // #33: in-process from cachedGraph, spawn fallback
@@ -588,6 +631,12 @@ function handleToolCall(id, params) {
     let isFile = false;
     try { isFile = statSync(graphPath).isFile(); } catch { /* absent */ }
     if (!isFile) return errResult(id, graphNotFound(graphPath));
+    // MCP-06/SEC-01: a graph whose meta.root escapes its workspace is refused by name, before any
+    // body read, staleness sweep, auto-refresh or receipt write.
+    if (!ROOT_EXEMPT_TOOLS.has(tool.name)) {
+      const rootProblem = rootProblemOf(graphPath);
+      if (rootProblem) return errResult(id, rootProblem);
+    }
   }
 
   // Evidence modes deliberately precede ordinary cache guards, default budgets and auto-refresh.
@@ -846,4 +895,4 @@ if (isMain) {
 }
 
 // Exported for unit tests (the server side-effects are gated behind isMain above).
-export { queueKeyFor, TOOLS, childArgv, inputSchemaOf, validateToolArgs, handleMessage };
+export { queueKeyFor, TOOLS, childArgv, inputSchemaOf, validateToolArgs, handleMessage, setClientRoots };

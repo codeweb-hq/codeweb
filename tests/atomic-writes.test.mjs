@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { runNode, script, tmpDir, cleanup, writeTree, readJSON } from './helpers.mjs';
 import { atomicWrite } from '../scripts/lib/cli.mjs';
@@ -29,16 +29,18 @@ test('atomicWrite: target parses, no temp sibling remains', () => {
 test('finding #42: stats + annotations writers are crash-safe (parse, no temp sibling, formatting kept)', () => {
   const dir = tmpDir('codeweb-atomic42-');
   try {
-    const gp = join(dir, 'graph.json');
+    // MCP-05: the ledger lives only beside a graph.json inside a .codeweb workspace.
+    const annDir = join(dir, '.codeweb');
+    mkdirSync(annDir);
+    const gp = join(annDir, 'graph.json');
     // stats.bump -> stats.json (compact); stats.recordPendingCard -> pending-card.json (compact)
     bump(gp, 'queriesServed');
     recordPendingCard(gp, 'a.js:f', ['b.js', 'c.js']);
     const stats = readStats(gp);
     assert.ok(stats && Object.values(stats.months || {}).some((m) => m.queriesServed === 1), 'stats.json written + parses');
-    const pending = readJSON(join(dir, 'pending-card.json'));
+    const pending = readJSON(join(annDir, 'pending-card.json'));
     assert.deepEqual(pending.files, ['b.js', 'c.js'], 'pending-card.json written + parses');
     // annotations.addSuppression -> .codeweb/annotations.json (pretty-print PRESERVED)
-    const annDir = join(dir, '.codeweb');
     addSuppression(annDir, 'deadbeefcafef00d', { note: 'fp' });
     assert.equal(loadAnnotations(annDir).suppressions[0].fingerprint, 'deadbeefcafef00d', 'annotations.json written + parses');
     const annRaw = readFileSync(join(annDir, 'annotations.json'), 'utf8');

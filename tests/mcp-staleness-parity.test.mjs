@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpDir, cleanup, script } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP } from './helpers.mjs';
 
 let ROOT, PROJ, GP;
 before(() => {
@@ -39,7 +39,7 @@ function rpc(messages) {
   const input = messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
   const r = spawnSync(process.execPath, [script('mcp-server.mjs')], {
     encoding: 'utf8', input, maxBuffer: 1 << 28,
-    env: { ...process.env, CODEWEB_NO_AUTOREFRESH: '1' },
+    env: { ...process.env, CODEWEB_NO_AUTOREFRESH: '1', ...MCP_ALLOW_TMP },
   });
   if (r.error) throw new Error(`mcp-server.mjs spawn failed: ${r.error.message}`);
   const responses = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));

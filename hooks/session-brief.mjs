@@ -17,6 +17,7 @@ import { checkStaleness, SRC_RE, nearestWorkspace, sameFile } from '../scripts/l
 import { loadStaleStamps } from '../scripts/lib/stale-stamps.mjs'; // R3: stamps without the graph parse
 import { readHistory } from '../scripts/lib/history.mjs';          // R1/R8: the progression line
 import { loadNarration } from '../scripts/lib/narration.mjs';      // AI-IDEAS 3: agent-written notes, labeled
+import { trustGraphRoot } from '../scripts/lib/trust.mjs';         // MCP-06/SEC-01: stamps are swept only under a trusted root
 
 const findGraph = (startDir) => nearestWorkspace(startDir)?.path ?? null;
 
@@ -63,7 +64,7 @@ export function preview(raw) {
   }
   const brief = attachActivity(payload, graphPath);
   // R3: the change-based nudge — the sweep is stat-only (12-17ms at 5k files), fail-open.
-  try { if (staleMeta?.sources) { const v = checkStaleness({ meta: staleMeta }); if (v) brief.stale = v; } } catch { /* nudge is best-effort */ }
+  try { if (staleMeta?.sources) { const g = { meta: { ...staleMeta } }; trustGraphRoot(g, graphPath); const v = checkStaleness(g); if (v) brief.stale = v; } } catch { /* nudge is best-effort */ }
   // R1/R8: the progression line — one small file read.
   try { const h = readHistory(graphPath, 4); if (h.length >= 2) brief.history = h; } catch { /* memory is best-effort */ }
   // AI-IDEAS Idea 3: agent-written narration, provenance-labeled by the renderer; stale -> absent.

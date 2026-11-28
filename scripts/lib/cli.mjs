@@ -10,6 +10,7 @@ import { readFileSync, existsSync, statSync, writeFileSync, renameSync, rmSync, 
 import { resolve, dirname, join, basename } from 'node:path';
 import { normalizeGraph } from './graph-ops.mjs';
 import { sha1 } from './hash.mjs';
+import { confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
 // finding 24: the pure helpers live in lib/common.mjs (no EPIPE side effect); re-exported
 // here so every existing importer keeps working unchanged.
 export { SRC_RE, SCAN_CACHE_NAME, sign, capList } from './common.mjs';
@@ -165,8 +166,11 @@ export const graphNotFound = (abs) => `graph not found: ${abs} — build it firs
  * `.codeweb/graph.json` above the cwd (the same walk-up the hooks and MCP server already use, via
  * findTarget below). Auto-discovery says which graph it picked (stderr), so a surprising choice is
  * visible. Dies with the shared, actionable message on absence/corruption. Returns { graph, abs }.
+ * trustRoot (default true) applies the meta.root rule (lib/trust.mjs) in memory. A script that
+ * writes the graph back to disk and never reads source passes false, so a refused root is not
+ * persisted as null.
  */
-export function loadGraph(pathArg, { usage = null } = {}) {
+export function loadGraph(pathArg, { usage = null, trustRoot = true } = {}) {
   let graphPath = pathArg || (process.env.CODEWEB_WS ? `${process.env.CODEWEB_WS}/graph.json` : null);
   if (!graphPath) {
     const near = nearestWorkspace(process.cwd());
@@ -190,6 +194,10 @@ export function loadGraph(pathArg, { usage = null } = {}) {
   try { graph = normalizeGraph(JSON.parse(readFileSync(abs, 'utf8'))); }
   catch (e) { die(`${e.code === 'INVALID_GRAPH' ? 'invalid graph' : 'invalid JSON'} in ${abs}: ${e.message}`, 2); }
   if (graph.meta?.analysis?.status === 'incomplete') console.error('[codeweb] analysis incomplete — inspect graph.meta.analysis.diagnostics; mapped results cannot establish a clean gate.');
+  // MCP-06/SEC-01: meta.root is untrusted data. A refused root is nulled in memory, so every
+  // reader downstream answers "source unavailable" instead of reading where the file pointed.
+  const rootProblem = trustRoot ? trustGraphRoot(graph, abs) : null;
+  if (rootProblem) console.error(`[codeweb] ${rootProblem}`);
   return { graph, abs };
 }
 
@@ -273,9 +281,12 @@ export function sameFile(a, b) {
 export function sourceReader(root) {
   const available = !!root && existsSync(root);
   const cache = new Map();
+  // MCP-06/SEC-01: every body read is confined to realpath(root) — no absolute or `..` file
+  // paths, no symlink traversal (lib/trust.mjs confinedRead). A refused file reads as absent.
+  const read = confinedReader(available ? root : null);
   const linesOf = (rel) => {
     if (!available) return null;
-    if (!cache.has(rel)) { try { cache.set(rel, readFileSync(root + '/' + rel, 'utf8').split(/\r?\n/)); } catch { cache.set(rel, null); } }
+    if (!cache.has(rel)) { const text = read(rel); cache.set(rel, text == null ? null : text.split(/\r?\n/)); }
     return cache.get(rel);
   };
   const bodyOf = (n) => {
@@ -301,22 +312,33 @@ export function sourceReader(root) {
 export function checkStaleness(graph, { verify = process.env.CODEWEB_VERIFY_FRESHNESS === '1' } = {}) {
   const root = graph?.meta?.root, sources = graph?.meta?.sources;
   if (!root || !sources || !existsSync(root)) return null;
+  // MCP-06/SEC-01: stamps are graph data too. Each stat goes through the confined rule
+  // (lib/trust.mjs confinedStatter); a stamp that points outside the root or through a symlink is
+  // skipped — never stat'd and never reported, so an in-tree symlink does not read as stale forever.
+  const statOf = confinedStatter(root);
+  const read = confinedReader(root);
   const stale = [];
   for (const [relPath, st] of Object.entries(sources)) {
-    try {
-      const cur = statSync(root + '/' + relPath);
-      if (cur.size !== st.s || Math.round(cur.mtimeMs) !== st.m) stale.push(relPath);
-      else if (verify && st.h && sha1(readFileSync(root + '/' + relPath, 'utf8')) !== st.h) stale.push(relPath + ' (content changed, stamp preserved)'); // utf8 decode matches the extractor's hashing exactly
-    } catch { stale.push(relPath + ' (deleted)'); }
+    const cur = statOf(relPath);
+    if (cur === null) continue;
+    if (cur === undefined) stale.push(relPath + ' (deleted)');
+    else if (cur.size !== st.s || Math.round(cur.mtimeMs) !== st.m) stale.push(relPath);
+    else if (verify && st.h) {
+      const text = read(relPath);
+      if (text == null) stale.push(relPath + ' (deleted)');
+      else if (sha1(text) !== st.h) stale.push(relPath + ' (content changed, stamp preserved)'); // utf8 decode matches the extractor's hashing exactly
+    }
     if (stale.length >= 64) break; // enough to know it's stale; don't stat forever
   }
   // directory stamps catch NEW files (a created file touches its directory's mtime)
   for (const [relDir, m] of Object.entries(graph?.meta?.dirs || {})) {
     if (stale.length >= 64) break;
-    try {
-      const cur = statSync(relDir === '.' ? root : root + '/' + relDir);
-      if (Math.round(cur.mtimeMs) !== m) stale.push(relDir + '/ (dir changed — new/removed files)');
-    } catch { stale.push(relDir + '/ (dir deleted)'); }
+    let cur;
+    if (relDir === '.') { try { cur = statSync(root); } catch { cur = undefined; } }
+    else cur = statOf(relDir);
+    if (cur === null) continue;
+    if (cur === undefined) stale.push(relDir + '/ (dir deleted)');
+    else if (Math.round(cur.mtimeMs) !== m) stale.push(relDir + '/ (dir changed — new/removed files)');
   }
   return stale.length ? { count: stale.length, files: stale.slice(0, 8) } : null;
 }

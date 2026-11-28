@@ -21,7 +21,7 @@ const { opts: { json }, pos } = parseArgs(process.argv.slice(2), {
 });
 if (pos.length < 2) die(USAGE, 2);
 
-const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
+const { graph, abs } = loadGraph(pos[0], { usage: USAGE, trustRoot: false }); // writes the graph back; reads no source
 
 const covFiles = new Map();
 const labels = [];

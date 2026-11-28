@@ -58,6 +58,11 @@ export function runNodeAsync(scriptPath, args = [], { env = {}, cwd = PLUGIN_ROO
   });
 }
 
+// MCP-09/SEC-11: the MCP server confines path arguments to its cwd (plus CODEWEB_ALLOW_PATHS).
+// Suites whose fixtures live in tmpDir() and whose server runs from the repo opt the temp
+// directory in, exactly as a user would for a directory outside the project.
+export const MCP_ALLOW_TMP = { CODEWEB_ALLOW_PATHS: tmpdir() };
+
 // Create a unique temp dir (auto-unique via mkdtemp); caller cleans up with cleanup().
 export function tmpDir(prefix = 'codeweb-') {
   return mkdtempSync(join(tmpdir(), prefix));
