@@ -139,6 +139,9 @@ points and dynamic dispatch before removing code, and run the relevant tests.
    worktree, so your tree is never touched.
 3. Runs the `diff` regression gate. **Exit 1** (PR fails) on a regression, **exit 0** otherwise.
 
+Git filter drivers, including git-lfs, are disabled when codeweb reads history, so LFS-tracked
+sources map as pointer files. Repository hooks and `core.fsmonitor` do not run either.
+
 Pure removals never trip the gate — deleting code, cycles, or duplication is an improvement. A
 brand-new uncalled function is reported but does not fail the build (agents add functions before
 wiring them).

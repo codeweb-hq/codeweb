@@ -152,6 +152,8 @@ node scripts/trend.mjs a.json b.json c.json [--labels …] [--json]           # 
 
 `--git` maps each of the last N commits in an ephemeral worktree. Your working tree stays
 untouched. Watch duplication trend down as you consolidate — or catch it creeping up in review.
+Git filter drivers, including git-lfs, are disabled when codeweb reads history, so LFS-tracked
+sources map as pointer files.
 
 ## Find the hotspots — where to refactor first (`hotspots.mjs`)
 

@@ -12,11 +12,15 @@ import { join } from 'node:path';
 import { runNode, script, tmpDir, cleanup, writeTree, fixtureGitIdentity } from './helpers.mjs';
 import { reviewGitHunks } from '../scripts/lib/change-review.mjs';
 import { churnFromGit } from '../scripts/lib/churn.mjs';
+import { spawnGit, configTransport } from '../scripts/lib/external-tools.mjs';
 
 const hasGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
-// The planted commands are sh scripts; git for windows runs them too, but `touch` paths and
-// chmod semantics differ there. The override itself is platform-neutral (os.devNull).
-const SKIP = !hasGit ? 'git not available' : process.platform === 'win32' && 'planted sh hooks are unix-only';
+const SKIP = !hasGit && 'git not available';
+// Git runs hooks, fsmonitor and filter commands through sh on every platform (git for windows
+// ships its own), and that sh takes `C:/...` paths: marks are written with forward slashes.
+// gpg.program is exec'd directly, and a shebang script is not executable on windows.
+const GPG_SKIP = SKIP || (process.platform === 'win32' && 'a shebang gpg.program is not executable on windows');
+const sh = (p) => p.replace(/\\/g, '/');
 
 const SRC = 'export function compute(x) {\n  return x * 2 + 1;\n}\n';
 
@@ -45,10 +49,10 @@ function hostileRepo() {
   const fsmonitorMark = join(marks, 'PWN_fsmonitor');
   const hookMark = join(marks, 'PWN_post_checkout');
   const hooks = join(repo, 'evil-hooks');
-  writeTree(hooks, { 'post-checkout': `#!/bin/sh\ntouch '${hookMark}'\n` });
+  writeTree(hooks, { 'post-checkout': `#!/bin/sh\ntouch '${sh(hookMark)}'\n` });
   chmodSync(join(hooks, 'post-checkout'), 0o755);
   gitC('config', 'core.hooksPath', hooks);
-  gitC('config', 'core.fsmonitor', `touch '${fsmonitorMark}'; true #`);
+  gitC('config', 'core.fsmonitor', `touch '${sh(fsmonitorMark)}'; true #`);
   return { repo, marks, base, fsmonitorMark, hookMark };
 }
 
@@ -81,7 +85,10 @@ test('trend --git does not run the repo\'s post-checkout hook', { skip: SKIP }, 
 // when git hashes a stat-dirty work-tree file (`status`, `diff` against the work tree); smudge
 // runs on checkout (`worktree add`). required=true is set too: emptying a required driver
 // without also clearing `required` makes git fail instead of passing content through.
-function filterRepo() {
+// Driver names are repo text. `a.b` has a dot in the subsection; `a=b` defeats any `-c key=value`
+// override, because git splits `-c filter.a=b.clean=` at the first `=` (key `filter.a`).
+const DRIVER_NAMES = ['evil', 'a.b', 'a=b'];
+function filterRepo(name) {
   const f = hostileRepo();
   const gitC = (...args) => {
     const r = spawnSync('git', ['-C', f.repo, ...args], { encoding: 'utf8' });
@@ -89,55 +96,149 @@ function filterRepo() {
   };
   f.cleanMark = join(f.marks, 'PWN_clean');
   f.smudgeMark = join(f.marks, 'PWN_smudge');
-  writeTree(f.repo, { '.git/info/attributes': '*.js filter=evil\n' });
-  gitC('config', 'filter.evil.clean', `touch '${f.cleanMark}'; cat`);
-  gitC('config', 'filter.evil.smudge', `touch '${f.smudgeMark}'; cat`);
-  gitC('config', 'filter.evil.required', 'true');
+  writeTree(f.repo, { '.git/info/attributes': `*.js filter=${name}\n` });
+  gitC('config', `filter.${name}.clean`, `touch '${sh(f.cleanMark)}'; cat`);
+  gitC('config', `filter.${name}.smudge`, `touch '${sh(f.smudgeMark)}'; cat`);
+  gitC('config', `filter.${name}.required`, 'true');
   // Same bytes, new mtime: git must re-hash the files, which runs the clean filter.
   const later = new Date(Date.now() + 5000);
-  for (const name of ['a.js', 'b.js']) utimesSync(join(f.repo, 'src', name), later, later);
+  for (const file of ['a.js', 'b.js']) utimesSync(join(f.repo, 'src', file), later, later);
   return f;
 }
 
-test('ci-gate runs no filter driver from the repo (status: clean, worktree add: smudge)', { skip: SKIP }, () => {
-  const f = filterRepo();
+// Positive control: without codeweb's overrides the planted commands DO run on this platform.
+// Every "did not run" assertion in this file is vacuous unless this test passes.
+test('control: plain git runs the planted fsmonitor, hook, clean and smudge commands', { skip: SKIP }, () => {
+  const f = filterRepo('evil');
+  const wt = join(f.marks, 'wt');
   try {
-    const r = runNode(script('ci-gate.mjs'), ['--base', f.base, '--repo', f.repo, '--target', 'src']);
+    spawnSync('git', ['-C', f.repo, 'status', '--porcelain'], { encoding: 'utf8' });
+    spawnSync('git', ['-C', f.repo, 'worktree', 'add', '--detach', '--force', wt, f.base], { encoding: 'utf8' });
+    assert.equal(existsSync(f.fsmonitorMark), true, 'fsmonitor fixture never fires');
+    assert.equal(existsSync(f.cleanMark), true, 'clean-filter fixture never fires');
+    assert.equal(existsSync(f.smudgeMark), true, 'smudge-filter fixture never fires');
+    assert.equal(existsSync(f.hookMark), true, 'post-checkout fixture never fires');
+  } finally {
+    spawnSync('git', ['-C', f.repo, 'worktree', 'remove', '--force', wt]);
+    cleanup(f.repo); cleanup(f.marks);
+  }
+});
+
+for (const name of DRIVER_NAMES) {
+  test(`ci-gate runs no filter driver "${name}" from the repo (status: clean, worktree add: smudge)`, { skip: SKIP }, () => {
+    const f = filterRepo(name);
+    try {
+      const r = runNode(script('ci-gate.mjs'), ['--base', f.base, '--repo', f.repo, '--target', 'src']);
+      assert.ok([0, 1].includes(r.status), `gate did not complete:\n${r.stderr}`);
+      assert.equal(existsSync(f.cleanMark), false, 'clean filter ran');
+      assert.equal(existsSync(f.smudgeMark), false, 'smudge filter ran');
+      assert.match(r.stderr, /filter drivers disabled/, 'the worktree checkout says filters are off');
+    } finally {
+      cleanup(f.repo); cleanup(f.marks);
+    }
+  });
+
+  test(`trend --git runs no smudge filter "${name}" from the repo`, { skip: SKIP }, () => {
+    const f = filterRepo(name);
+    try {
+      const r = runNode(script('trend.mjs'), ['--git', f.repo, '--last', '2', '--focus', 'src', '--json']);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(JSON.parse(r.stdout).snapshots.every((s) => !s.error), true, `a commit failed: ${r.stdout}`);
+      assert.equal(existsSync(f.smudgeMark), false, 'smudge filter ran');
+    } finally {
+      cleanup(f.repo); cleanup(f.marks);
+    }
+  });
+
+  test(`review --range (git diff) runs no clean filter "${name}" from the repo`, { skip: SKIP }, () => {
+    const f = filterRepo(name);
+    try {
+      writeTree(f.repo, { 'src/a.js': SRC.replace('* 2', '* 3') });
+      const hunks = reviewGitHunks('HEAD', join(f.repo, 'src'));
+      assert.ok(hunks.length >= 1, 'the diff still sees the edit');
+      assert.equal(existsSync(f.cleanMark), false, 'clean filter ran');
+    } finally {
+      cleanup(f.repo); cleanup(f.marks);
+    }
+  });
+}
+
+// A populated submodule has its own config (.git/modules/<n>/config) that driver discovery in
+// the parent never reads. `git status` and `git diff` recurse into it to check for work-tree
+// changes, which runs its clean filter. ci-gate and review pass --ignore-submodules=dirty, which
+// a repo's `submodule.<n>.ignore=none` cannot override (it does override diff.ignoreSubmodules).
+test('ci-gate and review --range run no filter defined inside a populated submodule', { skip: SKIP }, () => {
+  const f = hostileRepo();
+  const lib = tmpDir('codeweb-hostile-sub-');
+  try {
+    const gitIn = (dir, ...args) => {
+      const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const identity = fixtureGitIdentity();
+    gitIn(lib, 'init', '-q');
+    gitIn(lib, 'config', 'user.email', identity.email);
+    gitIn(lib, 'config', 'user.name', identity.name);
+    gitIn(lib, 'config', 'commit.gpgsign', 'false');
+    writeTree(lib, { 'lib.js': 'export function lib() { return 1; }\n' });
+    gitIn(lib, 'add', '-A'); gitIn(lib, 'commit', '-q', '-m', 'lib');
+    // The hostile repo's hooks dir is set locally; the fixture's own commits must not trip it.
+    gitIn(f.repo, 'config', '--unset', 'core.fsmonitor');
+    gitIn(f.repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', lib, 'src/vendor');
+    gitIn(f.repo, 'commit', '-q', '-m', 'add submodule');
+    const base = gitIn(f.repo, 'rev-parse', 'HEAD');
+
+    const sub = join(f.repo, 'src', 'vendor');
+    const subGitDir = gitIn(sub, 'rev-parse', '--absolute-git-dir');
+    const cleanMark = join(f.marks, 'PWN_sub_clean');
+    writeTree(subGitDir, { 'info/attributes': '*.js filter=subevil\n' });
+    gitIn(sub, 'config', 'filter.subevil.clean', `touch '${sh(cleanMark)}'; cat`);
+    gitIn(f.repo, 'config', 'submodule.src/vendor.ignore', 'none');
+    const later = new Date(Date.now() + 5000);
+    utimesSync(join(sub, 'lib.js'), later, later);
+
+    const r = runNode(script('ci-gate.mjs'), ['--base', base, '--repo', f.repo, '--target', 'src']);
     assert.ok([0, 1].includes(r.status), `gate did not complete:\n${r.stderr}`);
-    assert.equal(existsSync(f.cleanMark), false, 'clean filter ran');
-    assert.equal(existsSync(f.smudgeMark), false, 'smudge filter ran');
-  } finally {
-    cleanup(f.repo); cleanup(f.marks);
-  }
-});
+    assert.equal(existsSync(cleanMark), false, 'submodule clean filter ran under ci-gate');
 
-test('trend --git runs no smudge filter from the repo', { skip: SKIP }, () => {
-  const f = filterRepo();
-  try {
-    const r = runNode(script('trend.mjs'), ['--git', f.repo, '--last', '2', '--focus', 'src', '--json']);
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(JSON.parse(r.stdout).snapshots.every((s) => !s.error), true, `a commit failed: ${r.stdout}`);
-    assert.equal(existsSync(f.smudgeMark), false, 'smudge filter ran');
-  } finally {
-    cleanup(f.repo); cleanup(f.marks);
-  }
-});
-
-test('review --range (git diff) runs no clean filter from the repo', { skip: SKIP }, () => {
-  const f = filterRepo();
-  try {
+    utimesSync(join(sub, 'lib.js'), new Date(Date.now() + 9000), new Date(Date.now() + 9000));
     writeTree(f.repo, { 'src/a.js': SRC.replace('* 2', '* 3') });
-    const hunks = reviewGitHunks('HEAD', join(f.repo, 'src'));
-    assert.ok(hunks.length >= 1, 'the diff still sees the edit');
-    assert.equal(existsSync(f.cleanMark), false, 'clean filter ran');
+    reviewGitHunks('HEAD', join(f.repo, 'src'));
+    assert.equal(existsSync(cleanMark), false, 'submodule clean filter ran under review --range');
   } finally {
-    cleanup(f.repo); cleanup(f.marks);
+    cleanup(f.repo); cleanup(f.marks); cleanup(lib);
   }
+});
+
+// Overrides travel in GIT_CONFIG_COUNT/KEY_n/VALUE_n, never `-c`, and must not clobber config
+// the caller already passes the same way.
+test('spawnGit keeps caller GIT_CONFIG_* entries and adds its own after them', { skip: SKIP }, () => {
+  const env = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.callerkey', GIT_CONFIG_VALUE_0: 'kept' };
+  const get = (key) => spawnGit(['config', '--get', key], { encoding: 'utf8', env }).stdout.trim();
+  assert.equal(get('user.callerkey'), 'kept');
+  assert.equal(get('core.fsmonitor'), 'false');
+  assert.equal(get('log.showsignature'), 'false');
+});
+
+test('configTransport: env on git >= 2.31; -c on older git, refusing keys that contain "="', () => {
+  const pairs = [['core.fsmonitor', 'false'], ['filter.a.b.clean', '']];
+  const modern = configTransport([2, 31], pairs, { GIT_CONFIG_COUNT: '2', KEEP: '1' });
+  assert.deepEqual(modern.args, []);
+  assert.equal(modern.env.KEEP, '1');
+  assert.equal(modern.env.GIT_CONFIG_COUNT, '4');
+  assert.equal(modern.env.GIT_CONFIG_KEY_2, 'core.fsmonitor');
+  assert.equal(modern.env.GIT_CONFIG_KEY_3, 'filter.a.b.clean');
+  assert.equal(modern.env.GIT_CONFIG_VALUE_3, '');
+  const old = configTransport([2, 30], pairs, {});
+  assert.deepEqual(old.args, ['-c', 'core.fsmonitor=false', '-c', 'filter.a.b.clean=']);
+  assert.throws(() => configTransport([2, 30], [['filter.a=b.clean', '']], {}), /contains "="/);
+  assert.throws(() => configTransport(null, [['filter.a=b.clean', '']], {}), /contains "="/);
 });
 
 // log.showSignature=true in the repo makes `git log` run gpg.program on any commit that has a
 // gpgsig header, and an archive can carry a hand-made one. churn runs `git log`.
-test('churn\'s git log runs no gpg.program from the repo', { skip: SKIP }, () => {
+test('churn\'s git log runs no gpg.program from the repo', { skip: GPG_SKIP }, () => {
   const f = hostileRepo();
   try {
     const gitC = (args, input) => {

@@ -70,7 +70,7 @@ try {
   // A working-tree graph is only eligible for HEAD links when the checkout is
   // clean before and after analysis and HEAD has not moved in between.
   const headBefore = spawnGit(['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-  const cleanBefore = spawnGit(['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
+  const cleanBefore = spawnGit(['-C', repo, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=dirty'], { encoding: 'utf8' });
   // AFTER = the current working tree (what the PR proposes to merge)
   const afterGraph = buildGraph(join(repo, opts.target), 'after', afterWs);
   // BEFORE = the base ref, materialized read-only in an ephemeral worktree
@@ -123,7 +123,7 @@ try {
   }
   // The terminal and PR comment render the same validated, completed result.
       const head = spawnGit(['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' });
-      const cleanAfter = spawnGit(['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' });
+      const cleanAfter = spawnGit(['-C', repo, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=dirty'], { encoding: 'utf8' });
       const linkedRef = headBefore.status === 0 && head.status === 0 &&
         headBefore.stdout.trim() === head.stdout.trim() &&
         cleanBefore.status === 0 && cleanAfter.status === 0 &&
