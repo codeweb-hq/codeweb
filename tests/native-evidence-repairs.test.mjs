@@ -7,14 +7,14 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSyn
 import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { script, PLUGIN_ROOT } from './helpers.mjs';
+import { script, PLUGIN_ROOT, MCP_ALLOW_TMP } from './helpers.mjs';
 import { runExtract } from '../scripts/extract-symbols.mjs';
 import { normalizeGraph } from '../scripts/lib/graph-ops.mjs';
 import { writeSidecars } from '../scripts/lib/sidecars.mjs';
 import { computeHookBaseline, writeHookBaselineBeside } from '../scripts/lib/hook-baseline.mjs';
 import { statSync } from 'node:fs';
 
-const env = { ...process.env, CODEWEB_ENGINE: 'regex', CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1', CODEWEB_NO_RECEIPTS: '1', CODEWEB_NO_PROMO: '1' };
+const env = { ...process.env, CODEWEB_ENGINE: 'regex', CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1', CODEWEB_NO_RECEIPTS: '1', CODEWEB_NO_PROMO: '1', ...MCP_ALLOW_TMP };
 const digest = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const run = (entry, args = [], input, extra = {}) => spawnSync(process.execPath, [entry, ...args], { input, encoding: 'utf8', env: { ...env, ...extra }, maxBuffer: 8 << 20 });
 const cli = (name, args) => run(script(name), args);

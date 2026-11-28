@@ -6,6 +6,7 @@ import { readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeGraph, buildIndex } from './graph-ops.mjs';
 import { checkStaleness, nearestWorkspace } from './cli.mjs';
+import { trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: meta.root is checked once per load
 
 // ---- graph auto-discovery ----------------------------------------------------------------
 // Explicit arg > CODEWEB_WS workspace > nearest `.codeweb/graph.json` walking up from cwd
@@ -33,13 +34,21 @@ export function discoverUnsupported() {
 // INDEXED graph kept in memory — sub-ms after the first call instead of spawn+parse (~100ms)
 // every time. Keyed by (path, mtime, size): a rebuilt/refreshed graph reloads transparently.
 // The payloads come from the same lib/query-core.mjs the CLI ships — one truth, two transports.
-const graphCache = new Map(); // abs path -> { m, s, graph, index }
+// MCP-06/SEC-01: each load applies the root-trust rule (lib/trust.mjs). The server registers which
+// allowed roots apply to a graph path (useAllowedRoots); the default (null) is the CLI rule. A
+// refused meta.root is nulled in the cached graph and its reason kept as entry.rootProblem.
+let allowedRootsFor = () => null;
+export function useAllowedRoots(fn) { allowedRootsFor = fn; }
+const graphCache = new Map(); // abs path -> { m, s, rootsKey, graph, index, rootProblem }
 export function cachedGraph(absPath) {
   const st = statSync(absPath);
+  const roots = allowedRootsFor(absPath);
+  const rootsKey = roots ? roots.join('\n') : null;
   const hit = graphCache.get(absPath);
-  if (hit && hit.m === st.mtimeMs && hit.s === st.size) return hit;
+  if (hit && hit.m === st.mtimeMs && hit.s === st.size && hit.rootsKey === rootsKey) return hit;
   const graph = normalizeGraph(JSON.parse(readFileSync(absPath, 'utf8')));
-  const entry = { m: st.mtimeMs, s: st.size, graph, index: buildIndex(graph) };
+  const rootProblem = trustGraphRoot(graph, absPath, { allowedRoots: roots });
+  const entry = { m: st.mtimeMs, s: st.size, rootsKey, graph, index: buildIndex(graph), rootProblem };
   graphCache.set(absPath, entry);
   if (graphCache.size > 8) graphCache.delete(graphCache.keys().next().value); // a session touches few graphs
   return entry;

@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, runNode, writeTree } from './helpers.mjs';
+import { tmpDir, cleanup, script, runNode, writeTree, MCP_ALLOW_TMP } from './helpers.mjs';
 
 const GRAPH = {
   meta: { target: 'forms-fixture' },
@@ -54,7 +54,7 @@ after(() => { if (WS) cleanup(WS); if (RWS) cleanup(RWS); });
 // ---- MCP harness (mirrors tests/mcp.test.mjs) ------------------------------------------------
 function rpc(messages) {
   const input = messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
-  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28 });
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, env: { ...process.env, ...MCP_ALLOW_TMP } });
   if (r.error) throw new Error(`mcp-server.mjs spawn failed: ${r.error.message}`);
   const responses = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { status: r.status, stderr: r.stderr || '', responses, byId: new Map(responses.map((x) => [x.id, x])) };

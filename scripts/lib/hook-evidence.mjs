@@ -4,14 +4,19 @@ import { readFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { normalizeGraph, roleOf } from './graph-ops.mjs';
 import { EXTRACTION_SKIP } from './common.mjs';
+import { trustGraphRoot } from './trust.mjs';
 
 export function hookFileInScope(filePath, target) {
   const rel = relative(target.root, resolve(filePath)).replace(/\\/g, '/');
   return !EXTRACTION_SKIP.test(rel) && roleOf(rel) !== 'generated';
 }
 
+// MCP-06/SEC-01: the hooks read source through meta.root (the pre-edit card's caller reliance).
+// A root outside the graph's workspace is nulled here, so a planted graph reads nothing.
 export function readHookGraph(target, bytes) {
-  return normalizeGraph(JSON.parse(bytes ?? readFileSync(target.baseline, 'utf8')));
+  const graph = normalizeGraph(JSON.parse(bytes ?? readFileSync(target.baseline, 'utf8')));
+  trustGraphRoot(graph, target.baseline);
+  return graph;
 }
 
 export function hookIssue(target, reason) {

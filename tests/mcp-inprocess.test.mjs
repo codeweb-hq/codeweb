@@ -9,14 +9,14 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, runNode } from './helpers.mjs';
+import { tmpDir, cleanup, script, runNode, MCP_ALLOW_TMP } from './helpers.mjs';
 
 const NODE = process.execPath;
 const SERVER = script('mcp-server.mjs');
 // Run the server with a batched stdin (+ optional env); return the parsed responses by id.
 function server(msgs, env = {}) {
   const input = msgs.map((m) => JSON.stringify(m)).join('\n') + '\n';
-  const r = spawnSync(NODE, [SERVER], { encoding: 'utf8', maxBuffer: 1 << 28, input, env: { ...process.env, ...env } });
+  const r = spawnSync(NODE, [SERVER], { encoding: 'utf8', maxBuffer: 1 << 28, input, env: { ...process.env, ...MCP_ALLOW_TMP, ...env } });
   const byId = new Map();
   for (const l of (r.stdout || '').split('\n').filter(Boolean)) { try { const m = JSON.parse(l); if (m.id != null) byId.set(m.id, m); } catch { /* trace/other */ } }
   return { status: r.status, byId };

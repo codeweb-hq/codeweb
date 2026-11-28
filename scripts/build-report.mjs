@@ -38,7 +38,7 @@ const args = { open: opts.open, out: opts.out, md: !opts['no-md'] };
 // finding 24: one loader (arg -> CODEWEB_WS -> nearest .codeweb) — this file carried a
 // near-verbatim copy of loadGraph's error handling; loadGraph also ran normalizeGraph
 // (meta/array defaults, domain/role fills), so only the report-specific normalization remains.
-const { graph, abs: graphPath } = loadGraph(pos[0], { usage: USAGE });
+const { graph, abs: graphPath } = loadGraph(pos[0], { usage: USAGE, trustRoot: false }); // writes the graph back; reads no source
 
 // --- normalize (report-specific: dangling-edge drop + domain synthesis) ---
 const ids = new Set(graph.nodes.map((n) => n.id));

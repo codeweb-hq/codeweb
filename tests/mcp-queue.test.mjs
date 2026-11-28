@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve, join } from 'node:path';
 import { queueKeyFor, TOOLS } from '../scripts/mcp-server.mjs';
-import { tmpDir, cleanup, script } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP } from './helpers.mjs';
 
 const tool = (n) => TOOLS.find((t) => t.name === n);
 
@@ -53,7 +53,7 @@ test('I5: a failing codeweb_map settles ONCE (exactly one reply for its id) and 
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'codeweb_map', arguments: { target: dir, out: join(dir, '.codeweb') } } },
     ];
-    const r = spawnSync(NODE, [script('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
+    const r = spawnSync(NODE, [script('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...MCP_ALLOW_TMP }, input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
     assert.equal(r.status, 0, 'server drains in-flight work and exits 0 (pendingAsync balanced)');
     const forId2 = (r.stdout || '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }).filter((m) => m.id === 2);
     assert.equal(forId2.length, 1, 'EXACTLY ONE reply for the failed map (no error+close double-fire)');
@@ -71,7 +71,7 @@ test('I5b: unsupported-repo map failure names the escapes, never the --allow-emp
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'codeweb_map', arguments: { target: dir, out: join(dir, '.codeweb') } } },
     ];
-    const r = spawnSync(NODE, [script('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
+    const r = spawnSync(NODE, [script('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, ...MCP_ALLOW_TMP }, input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
     const reply = (r.stdout || '').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }).find((m) => m.id === 2);
     const text = reply?.result?.content?.[0]?.text || '';
     assert.match(text, /no supported source under/, 'leads with the cause');

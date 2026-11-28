@@ -5,7 +5,7 @@
 // rounds to 6 dp like find-similar.mjs — no second similarity formula. Pure; bodies come from a
 // `bodyOf` injector (tests) or are read from `root` by line range (the same read overlap.mjs uses).
 
-import { readFileSync } from 'node:fs';
+import { confinedReader } from './trust.mjs';
 import { isTestFile } from './graph-ops.mjs';
 import { shingles, jaccard, K, BANDS, BODY_LINE_CAP } from './shingles.mjs'; // THE size + bands + body cap (findings 27 + 26)
 
@@ -25,8 +25,10 @@ const isFn = (n) => n && (n.kind === 'function' || n.kind === 'method');
 export function incrementalOverlap(graph, changedIds, { root = null, bodyOf = null, similarIndex = null } = {}) {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const fileCache = new Map();
+  // MCP-06/SEC-01: node.file is graph data — reads stay under realpath(root), no `..`, no symlinks.
+  const read = confinedReader(root);
   const readLines = (rel) => {
-    if (!fileCache.has(rel)) { try { fileCache.set(rel, readFileSync(root + '/' + rel, 'utf8').split(/\r?\n/)); } catch { fileCache.set(rel, null); } }
+    if (!fileCache.has(rel)) { const text = read(rel); fileCache.set(rel, text == null ? null : text.split(/\r?\n/)); }
     return fileCache.get(rel);
   };
   const getBody = (n) => {

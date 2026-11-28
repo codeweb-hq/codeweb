@@ -21,7 +21,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, mkdtempSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, delimiter } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 
@@ -147,7 +147,8 @@ const reqs = [
   // `graph` rides only the graph-taking tools; codeweb_diff is graphless (before/after only).
   ...CALLS.map(([name, args], i) => ({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name, arguments: name === 'codeweb_diff' ? args : { graph: gp, ...args } } })),
 ];
-const srv = spawnSync(NODE, [S('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, env: ENV, input: reqs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
+// MCP-09: the bench workspace and target can sit outside the server cwd — opt them in, as a user would.
+const srv = spawnSync(NODE, [S('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...ENV, CODEWEB_ALLOW_PATHS: [ws, opt.target].join(delimiter) }, input: reqs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
 const lines = (srv.stdout || '').split('\n').filter(Boolean);
 const byId = new Map();
 for (const l of lines) { try { const m = JSON.parse(l); if (m.id != null) byId.set(m.id, { m, bytes: Buffer.byteLength(l) }); } catch { /* counted below */ } }
