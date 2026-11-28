@@ -144,6 +144,14 @@ try {
 const env = { ...process.env, CODEWEB_WS: ws };
 const node = process.execPath;
 const S = (p) => join(ROOT, p);
+// One clean failure line per stage, never a raw execFileSync stack or the child's output. UX-01:
+// name the error code (ENOBUFS, ENOENT, a signal) when there is no exit status — the old line
+// printed nothing for a buffer overflow, so a 1 MB dump was the only clue.
+const stageFailed = (label, e) => {
+  const why = typeof e?.status === 'number' ? `exit ${e.status}` : (e?.code || e?.signal || null);
+  console.error(`\n[run] stage '${label}' failed${why ? ` (${why})` : ''} — aborting`);
+  process.exit(1);
+};
 const run = (label, file, args, useEnv) => {
   console.error(`\n[run] ${label}`);
   const t0 = Date.now();
@@ -154,36 +162,32 @@ const run = (label, file, args, useEnv) => {
   } catch (e) {
     // The stage already printed its own diagnostics (stdout -> our stderr, stderr inherited) —
     // add one clean line, not a raw execFileSync stack dump.
-    console.error(`\n[run] stage '${label}' failed${typeof e?.status === 'number' ? ` (exit ${e.status})` : ''} — aborting`);
-    process.exit(1);
+    stageFailed(label, e);
   }
   // Per-stage wall-time, stderr only (Spec K): the scale bench parses these lines; artifacts
   // never see a timestamp from here.
   console.error(`[run] ${label} done in ${Date.now() - t0}ms`);
 };
 // ACTIVATION A2: optimize's per-item advisory dump (~90 lines on a real repo) buried the result
-// under logistics. The stage runs CAPTURED: its headline lines still print (on stderr — stage
+// under logistics. The stage runs QUIET: its headline lines still print (on stderr — stage
 // chatter under the CLI.md 6.1 stream contract), the dump lives in optimize.md with a one-line
-// pointer here; CODEWEB_VERBOSE=1 restores the firehose. Returns stdout so the banner can scrape
-// the ready/LOC pair.
-const runCapture = (label, file, args, render) => {
+// pointer here; CODEWEB_VERBOSE=1 restores the firehose. Returns the JSON text so the banner can
+// read the ready/LOC pair.
+// UX-01 (T4.2): the stage writes its JSON to a FILE (--json-out) and this reads it back. Nothing
+// is piped, so output size never matters: the old execFileSync stdout capture had the default
+// 1 MiB maxBuffer, and a 19.9 MB optimize payload died as ENOBUFS with a 1 MB terminal dump.
+const runJsonStage = (label, file, args, jsonPath, render) => {
   console.error(`\n[run] ${label}`);
   const t0 = Date.now();
-  let out = '';
   try {
-    out = execFileSync(node, [file, ...args], { stdio: ['ignore', 'pipe', 'inherit'], env: process.env, cwd: ROOT, encoding: 'utf8' });
-  } catch (e) {
-    if (e.stdout) process.stderr.write(String(e.stdout)); // surface whatever it printed before dying
-    console.error(`\n[run] stage '${label}' failed${typeof e?.status === 'number' ? ` (exit ${e.status})` : ''} — aborting`);
-    process.exit(1);
-  }
-  const lines = out.split('\n');
-  const verbose = process.env.CODEWEB_VERBOSE === '1';
-  // D4b: a caller that consumes --json output supplies `render` (the human lines to show);
-  // the default stays the classic 3-line prose peek.
-  const shown = (render ? render(out, verbose) : (verbose ? out : lines.slice(0, 3).join('\n'))).trimEnd();
+    // Any stdout the stage prints is progress (CLI.md 6.1) — straight to our stderr, uncaptured.
+    execFileSync(node, [file, ...args, '--json-out', jsonPath], { stdio: ['ignore', 2, 'inherit'], env: process.env, cwd: ROOT });
+  } catch (e) { stageFailed(label, e); }
+  let out = '';
+  try { out = readFileSync(jsonPath, 'utf8'); } catch (e) { stageFailed(label, e); }
+  // D4b: the caller's `render` turns the payload into the human lines to show.
+  const shown = render(out, process.env.CODEWEB_VERBOSE === '1').trimEnd();
   if (shown) console.error(shown);
-  if (!render && !verbose && lines.length > 4) console.error(`  full advisory: ${join(ws, 'optimize.md')}`);
   console.error(`[run] ${label} done in ${Date.now() - t0}ms`);
   return out;
 };
@@ -263,7 +267,7 @@ if (reusable) {
     // wording tweak can no longer silently blank the ready/LOC fields. Humans keep a headline
     // (rendered here from the same payload); CODEWEB_VERBOSE=1 shows the full advisory from
     // optimize.md, where the dump already lives.
-    const optOut = runCapture('optimize', S('scripts/optimize.mjs'), [join(ws, 'graph.json'), '--json', '--out', join(ws, 'optimize.md')], (out, verbose) => {
+    const optOut = runJsonStage('optimize', S('scripts/optimize.mjs'), [join(ws, 'graph.json'), '--out', join(ws, 'optimize.md')], join(ws, 'optimize.json'), (out, verbose) => {
       if (verbose) { try { return readFileSync(join(ws, 'optimize.md'), 'utf8'); } catch { return out; } }
       try {
         const t = JSON.parse(out).totals;
