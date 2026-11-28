@@ -32,6 +32,7 @@ export function die(msg, code = 2) {
  *   - unknown flag  -> die(2) with the usage (never a silent positional),
  *   - --help / -h   -> print usage, exit 0 (every CLI answers --help, including the 11 that didn't),
  *   - value flags   -> next token; a missing or (for numbers) non-numeric value dies with the flag named.
+ *   - `--`          -> end of options: every later token is positional, even `--write` or `--help`.
  * spec: { usage, flags: { name: { type: 'bool'|'string'|'number'|'float'|'pair', default? } } }.
  * 'pair' consumes TWO tokens (reading-order's `--scope <kind> <value>`) -> [v1, v2].
  * Returns { opts, pos } — opts keyed by the flag name (sans dashes), pos = positional tokens.
@@ -75,6 +76,10 @@ export function parseArgs(argv, spec) {
   const pos = [];
   for (let i = 0; i < argv.length; i++) {
     let t = argv[i];
+    // MCP-01: POSIX end-of-options. Everything after the first bare `--` is positional, so a
+    // caller-chosen value (the MCP server puts graph/symbol/query here) can never become a flag.
+    // A `--` consumed as a flag's value (argv[++i] below) never reaches this check.
+    if (t === '--') { pos.push(...argv.slice(i + 1)); break; }
     if (t === '--help' || t === '-h') { console.log(speakUsage(spec.usage)); process.exit(0); }
     if (t.startsWith('-') && t !== '-') {
       // accept --flag=value (the convention every other CLI taught people)
