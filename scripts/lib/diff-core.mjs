@@ -257,15 +257,18 @@ export function diffGraphs(before, after, { names = {}, bIx, aIx, onIncomplete =
       const wasThere = (id) => {
         if (!removedBodies) {
           removedBodies = new Set(nodesRemoved.map((r) => bodyKey(bReader, bIx, r)));
-          sameName = new Map(); // after-side file + label -> before ids
-          for (const n of before.nodes) {
-            const k = `${fileMap.get(n.file) || n.file}\x00${n.label}`;
-            if (!sameName.has(k)) sameName.set(k, []);
-            sameName.get(k).push(n.id);
-          }
+          // after-side file + label -> ids on each side. Labels are bare names, so a file can hold
+          // several same-label nodes; compare counts, or a pasted second copy reads as old code.
+          sameName = { before: new Map(), after: new Map() };
+          const add = (m, k, x) => { if (!m.has(k)) m.set(k, []); m.get(k).push(x); };
+          for (const b of before.nodes) add(sameName.before, `${fileMap.get(b.file) || b.file}\x00${b.label}`, b.id);
+          for (const a of after.nodes) add(sameName.after, `${a.file}\x00${a.label}`, a.id);
         }
-        const n = aIx.byId.get(id), key = bodyKey(aReader, aIx, id);
-        return removedBodies.has(key) || (sameName.get(`${n.file}\x00${n.label}`) || []).some((b) => bodyKey(bReader, bIx, b) === key);
+        const n = aIx.byId.get(id), key = bodyKey(aReader, aIx, id), k = `${n.file}\x00${n.label}`;
+        if (removedBodies.has(key)) return true;
+        const count = (ids, reader, ix) => (ids || []).filter((x) => bodyKey(reader, ix, x) === key).length;
+        const had = count(sameName.before.get(k), bReader, bIx);
+        return had > 0 && count(sameName.after.get(k), aReader, aIx) <= had;
       };
       for (const { id, dupOf, sim, basis } of findCopies(after, aIx, nodesAdded, aReader())) {
         if (covered(id, dupOf) || wasThere(id)) continue;

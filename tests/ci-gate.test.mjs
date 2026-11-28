@@ -395,6 +395,32 @@ ${OVERLOAD_7('pipeline')}export function pipeline(params?: any): any {
 }
 `;
 
+// T2.6 re-verify: same-label copies inside one file. Labels are bare names, so "the file already held
+// this body under this label" must compare counts, or a pasted second copy reads as old code.
+const NORMALIZE = `  normalize(input) {
+    const out = [];
+    for (const item of input) {
+      if (item == null) continue;
+      const key = String(item.key).trim().toLowerCase();
+      const value = typeof item.value === 'string' ? item.value.trim() : item.value;
+      if (!key) continue;
+      out.push({ key, value, seen: out.length });
+    }
+    out.sort((a, b) => a.key.localeCompare(b.key));
+    return out;
+  }
+`;
+test('T2.6: a method pasted into another class in the same file is a new copy', { skip: hasGit ? false : 'git not available' }, () => {
+  const { repo, base } = gitFixture({ 'src/model.js': `export class A {\n${NORMALIZE}}\n` });
+  try {
+    writeTree(repo, { 'src/model.js': `export class A {\n${NORMALIZE}}\n\nexport class Bz {\n${NORMALIZE}}\n` });
+    const r = gate(repo, base);
+    assert.equal(r.status, 1, shown(r));
+    assert.match(r.stdout, /\\?`normalize\\?` \(new\) duplicates \\?`normalize\\?`/, shown(r));
+    assert.match(r.stdout, /Sites: src\/model\.js:2 · src\/model\.js:17/, shown(r));
+  } finally { cleanup(repo); }
+});
+
 test('T2.6: a line shift that swaps same-name overload ids is not a new copy', { skip: hasGit ? false : 'git not available' }, () => {
   // the 3-line overload sits 3 lines above the 7-line one; mini.ts holds a copy of the 7-line one
   const { repo, base } = gitFixture({
