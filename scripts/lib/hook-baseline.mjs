@@ -11,7 +11,7 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { atomicWrite } from './cli.mjs';
+import { safeWritePath } from './trust.mjs'; // SEC-06: workspace writes never follow a symlink
 import { sha1 } from './hash.mjs';
 import { baselineSummary } from './graph-ops.mjs';
 
@@ -42,7 +42,7 @@ export function computeHookBaseline(graph, graphString, mtimeMs) {
 
 /** Atomic write beside the graph. Throws on IO failure — call sites are best-effort try/catch. */
 export function writeHookBaselineBeside(graphPath, baseline) {
-  atomicWrite(sidecarPathFor(graphPath), JSON.stringify(baseline));
+  safeWritePath(sidecarPathFor(graphPath), JSON.stringify(baseline));
 }
 
 /** Is the sidecar present and stamp-fresh against graph.json? (run.mjs reuse path: rewrite only

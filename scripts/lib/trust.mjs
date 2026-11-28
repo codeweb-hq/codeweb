@@ -10,11 +10,16 @@
 // 2. MCP path arguments resolve inside an ALLOWED ROOT: the client's roots when it declared any,
 //    else the server cwd, plus CODEWEB_ALLOW_PATHS (path-delimiter separated) as the opt-in.
 //
+// 3. Writes never follow a symlink (SEC-06). Git preserves committed symlinks, so a cloned repo can
+//    plant `.codeweb -> ~/somewhere` or `.codeweb/history.jsonl -> ~/.bashrc`. ensureWorkspace
+//    vets the workspace before a map; safeWrite / safeRemove / atomicWrite vet every write.
+//
 // The pattern generalizes lib/evidence-store.mjs: realpath the anchor, refuse symlinks, check
-// containment. Everything here is synchronous, never throws, and returns null (or a problem
-// sentence) for "refused".
+// containment. The read-side helpers are synchronous, never throw, and return null (or a problem
+// sentence) for "refused". The write-side helpers (safeWrite, safeRemove, atomicWrite) throw an
+// Error naming the refused path, so a caller's existing best-effort catch keeps working.
 
-import { realpathSync, readFileSync, lstatSync } from 'node:fs';
+import { realpathSync, readFileSync, lstatSync, readlinkSync, readdirSync, mkdirSync, statSync, writeFileSync, renameSync, rmSync, openSync, fstatSync, writeSync, closeSync, constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -30,18 +35,28 @@ export function isInside(parent, child) {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+const readlinkOrNull = (p) => { try { return readlinkSync(p); } catch { return null; } };
+
 /**
  * Resolve `p` (relative to `root` when relative) through symlinks and return the real absolute
  * path when it lies inside realpath(root), else null. `p` may not exist yet (an output directory):
- * the nearest existing ancestor is realpath'd and the missing tail appended.
+ * the nearest existing ancestor is realpath'd and the missing tail appended. A dangling symlink
+ * on the way has no realpath, but a write through it lands where it points, so it is followed
+ * (bounded) and the containment check applies to its target.
  */
-export function confinePath(root, p) {
+export function confinePath(root, p, hops = 0) {
   const realRoot = realpathOrNull(root);
   if (!realRoot || typeof p !== 'string' || !p) return null;
   let probe = resolve(realRoot, p);
   const tail = [];
   let real = realpathOrNull(probe);
   while (real === null) {
+    const link = readlinkOrNull(probe);
+    if (link !== null) {
+      if (hops >= 40) return null;
+      const from = realpathOrNull(dirname(probe)) ?? dirname(probe);
+      return confinePath(realRoot, join(resolve(from, link), ...tail), hops + 1);
+    }
     const parent = dirname(probe);
     if (parent === probe) return null;
     tail.unshift(basename(probe));
@@ -231,4 +246,134 @@ export function isStatsWorkspace(graphPath) {
   const dir = dirname(resolve(graphPath));
   if (basename(dir) !== '.codeweb') return false;
   try { const st = lstatSync(dir); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; }
+}
+
+// ---- writes (SEC-06) -----------------------------------------------------------------------------
+
+const lstatOrNull = (p) => { try { return lstatSync(p); } catch { return null; } };
+const linkRefusal = (p, what = 'it') => new Error(`refusing to write ${p}: ${what} is a symbolic link, and codeweb never writes through links (a cloned repo can commit one that points outside it). Remove the link and run again.`);
+
+/**
+ * The refusal sentence for a workspace path that is a symlink, or null when it is not one. Used by
+ * ensureWorkspace and by codeweb_map, whose `out` an agent chooses (so it gets the default rule).
+ */
+export function symlinkedWorkspaceProblem(ws) {
+  if (!lstatOrNull(ws)?.isSymbolicLink()) return null;
+  return `the workspace ${ws} is a symbolic link (to ${readlinkOrNull(ws)}). codeweb writes its map only into a real .codeweb directory inside the target, so it will not write through the link.`;
+}
+
+/**
+ * Vet a map workspace before anything is written into it. Returns { ws, problem }: ws is the
+ * directory to write into (null when refused), problem a sentence naming why.
+ * Default case (the workspace is <target>/.codeweb): the entry must be a real directory, not a
+ * symlink, its realpath must sit inside realpath(target), and it may not hold a symlink entry.
+ * A missing directory is created (its parent, the target, already exists).
+ * explicitOutDir: the user named the directory, so a symlink to a directory is their choice; the
+ * real path is returned so later writes never pass through the link. A planted symlink ENTRY is
+ * refused either way: no writer may follow one.
+ */
+export function ensureWorkspace(ws, { explicitOutDir = false, target = dirname(resolve(ws)) } = {}) {
+  ws = resolve(ws);
+  let st = lstatOrNull(ws); // lstat: a dangling link is present (and refused below), not missing
+  if (!st && !explicitOutDir) {
+    try { mkdirSync(ws); } catch (e) { if (e.code !== 'EEXIST') return { ws: null, problem: `cannot create the workspace ${ws}: ${e.message}` }; }
+    st = lstatOrNull(ws);
+  } else if (!st && explicitOutDir) {
+    try { mkdirSync(ws, { recursive: true }); } catch (e) { return { ws: null, problem: `cannot create the output directory ${ws}: ${e.message}` }; }
+    st = lstatOrNull(ws);
+  }
+  if (!st) return { ws: null, problem: `cannot create the workspace ${ws}` };
+  if (st.isSymbolicLink()) {
+    if (!explicitOutDir) return { ws: null, problem: `${symlinkedWorkspaceProblem(ws)} Remove it and map again, or pass --out-dir to choose a directory yourself.` };
+    let real = null;
+    try { if (statSync(ws).isDirectory()) real = realpathOrNull(ws); } catch { /* dangling */ }
+    if (!real) return { ws: null, problem: `the output directory ${ws} is a symbolic link that does not lead to a directory, so codeweb will not write through it.` };
+    ws = real;
+  } else if (!st.isDirectory()) {
+    return { ws: null, problem: `the ${explicitOutDir ? 'output directory' : 'workspace'} ${ws} is not a directory. Move the file away or pass --out-dir to choose another directory.` };
+  }
+  if (!explicitOutDir) {
+    const realTarget = realpathOrNull(target);
+    const realWs = realpathOrNull(ws);
+    if (!realTarget || !realWs || !isInside(realTarget, realWs)) return { ws: null, problem: `the workspace ${ws} resolves outside the target ${target}, so codeweb will not write into it.` };
+  }
+  let entries = [];
+  try { entries = readdirSync(ws, { withFileTypes: true }); } catch (e) { return { ws: null, problem: `cannot read the workspace ${ws}: ${e.message}` }; }
+  const link = entries.find((e) => e.isSymbolicLink());
+  if (link) return { ws: null, problem: `the workspace ${ws} contains ${link.name}, which is a symbolic link (to ${readlinkOrNull(join(ws, link.name))}). codeweb never writes through links (a cloned repo can commit one that points outside it). Remove it and map again.` };
+  return { ws, problem: null };
+}
+
+/** The absolute path of `name` in `ws`; throws when the name is not one plain file name or ws is a
+ *  symlinked .codeweb. */
+function workspaceLeaf(ws, name, verb = 'write') {
+  if (typeof name !== 'string' || !name || name === '.' || name === '..' || basename(name) !== name || /[\\/]/.test(name)) {
+    throw new Error(`refusing to ${verb} ${JSON.stringify(name)} in ${ws}: a workspace file name is one plain name, with no directory part`);
+  }
+  // The auto-discovered workspace name is the one a clone can plant. Other directories reach here
+  // only because the user named them (--out-dir is passed on as its real path by run.mjs).
+  if (basename(ws) === '.codeweb' && lstatOrNull(ws)?.isSymbolicLink()) throw linkRefusal(ws, 'the .codeweb workspace');
+  return join(ws, name);
+}
+
+/**
+ * Crash-safe artifact write: serialize to a same-directory temp file, then rename over the target.
+ * rename(2) is atomic on POSIX (and effectively so on NTFS), so a concurrent reader sees the OLD
+ * bytes or the NEW bytes — never a truncated half-write. Motivated by a reproduced corruption
+ * (perf-quality finding 3): the MCP server SIGTERMs its refresh child at 60s, and an in-place
+ * writeFileSync of a multi-MB graph.json killed mid-write left a workspace every query tool died
+ * on — which the stage memo then preserved. Every graph/fragment/sidecar writer goes through here.
+ * The temp name is pid-suffixed (concurrent writers can't collide); on rename failure the temp is
+ * removed and the error rethrown.
+ * SEC-06: nothing is followed. A symlinked destination is refused (lstat, not stat: stat followed
+ * a link to a special file and wrote through it). The predictable temp name is cleared first and
+ * created with O_EXCL, which fails rather than following a link planted at that name.
+ */
+export function atomicWrite(path, data) {
+  // A rename REPLACES the target inode — correct for regular files, destructive for special ones
+  // (renaming over /dev/null would swap the device node for a regular file). A special file that
+  // is not a link gets a plain write-through instead.
+  const st = lstatOrNull(path);
+  if (st?.isSymbolicLink()) throw linkRefusal(path);
+  if (st && !st.isFile()) { writeFileSync(path, data); return; }
+  const tmp = `${path}.${process.pid}.tmp`;
+  rmSync(tmp, { force: true }); // a stale temp, or a planted link (rm removes the link, never its target)
+  writeFileSync(tmp, data, { flag: 'wx' });
+  try { renameSync(tmp, path); }
+  catch (e) { try { rmSync(tmp, { force: true }); } catch { /* best-effort */ } throw e; }
+}
+
+/**
+ * THE workspace writer (SEC-06): write (or with { append: true }, append) `data` to the file
+ * `name` inside workspace `ws`. Refuses a symlinked .codeweb workspace, a name with a directory
+ * part, and a symlink leaf. Whole-file writes are atomicWrite (its rename replaces a hard link
+ * rather than writing through it); appends open with O_NOFOLLOW so a link swapped in after the
+ * lstat still fails (Windows has no O_NOFOLLOW: there the lstat check alone guards appends), and
+ * refuse a file with more than one hard link. Throws an Error naming the refused path.
+ */
+export function safeWrite(ws, name, data, { append = false } = {}) {
+  const p = workspaceLeaf(ws, name);
+  if (!append) { atomicWrite(p, data); return; } // atomicWrite refuses a symlink leaf itself
+  // Only links are refused: git cannot commit a device or FIFO.
+  if (lstatOrNull(p)?.isSymbolicLink()) throw linkRefusal(p, name);
+  const fd = openSync(p, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW || 0), 0o666);
+  try {
+    // A hard link is a second name for one file, so an append through it lands wherever the other
+    // name lives. Checked on the open descriptor: what is counted is what gets written.
+    const links = fstatSync(fd).nlink;
+    if (links > 1) throw new Error(`refusing to append to ${p}: the file has ${links} hard links, so the write could land in a file outside this directory. Remove it and run again.`);
+    writeSync(fd, data);
+  } finally { closeSync(fd); }
+}
+
+/** safeWrite for callers holding a full path: the directory is the workspace, the base name the file. */
+export function safeWritePath(path, data, opts) {
+  const abs = resolve(path);
+  safeWrite(dirname(abs), basename(abs), data, opts);
+}
+
+/** Remove a workspace file (a missing one is fine). Same refusals as safeWrite, except that a
+ *  symlink leaf is removed itself (unlink never touches a link's target). */
+export function safeRemove(ws, name) {
+  rmSync(workspaceLeaf(ws, name, 'remove'), { force: true });
 }

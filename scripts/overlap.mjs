@@ -19,8 +19,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { shingles, jaccard, K, BANDS, BODY_LINE_CAP } from './lib/shingles.mjs'; // shared body-shingle primitives + THE thresholds + body cap (one truth, findings 27 + 26)
 import { lshCandidatePairs } from './lib/minhash.mjs'; // Spec N + round 2 #24: LSH candidate generation at scale (one walk, both signals)
 import { roleOf, findingBuckets, bucketsLine } from './lib/graph-ops.mjs'; // v7: code roles — findings scope to product code; A5: one findings vocabulary
-import { checkGraphRoot } from './lib/trust.mjs';
-import { sourceReader, atomicWrite } from './lib/cli.mjs'; // shared body access + rename-atomic artifact writes (one truth)
+import { safeWritePath, checkGraphRoot } from './lib/trust.mjs';
+import { sourceReader } from './lib/cli.mjs'; // shared body access + rename-atomic artifact writes (one truth)
 import { loadAnnotations, applySuppressions } from './lib/annotations.mjs'; // RETENTION R5: triaged judgement applies at THE source
 
 const WS = process.env.CODEWEB_WS || '.live';   // per-target workspace dir (orchestrator sets this)
@@ -429,7 +429,7 @@ const overlapsOut = keptOverlaps;
 graph.overlaps = overlapsOut;
 if (suppressedOverlaps.length) graph.meta.suppressedOverlaps = suppressedOverlaps.length;
 else delete graph.meta.suppressedOverlaps;
-atomicWrite(GRAPH_PATH, JSON.stringify(graph));
+safeWritePath(GRAPH_PATH, JSON.stringify(graph));
 
 const patternFindings = overlapsOut.filter((o) => o.kind === 'interface-pattern');
 const findings = overlapsOut.filter((o) => o.kind !== 'interface-pattern' && (o.confidence === 'high' || o.confidence === 'medium'));
@@ -453,7 +453,7 @@ const md = [
   '## Dismissed (body-refuted)', '', '_Same name, <15% body similarity — different logic, not duplication. Listed for transparency (no silent truncation)._', '',
   ...dismissed.map((o) => `- ${o.id} \`${o.title.replace(/`/g, '')}\` — body ${(o.bodySim * 100).toFixed(0)}%`),
 ].join('\n');
-atomicWrite(OVERLAP_MD, md);
+safeWritePath(OVERLAP_MD, md);
 
 // ---- console summary ----------------------------------------------------------------
 const drifted = findings.filter((o) => o.drifted).length;

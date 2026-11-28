@@ -15,7 +15,7 @@
 // Keeping it makes domain assignment track directory structure, so it stays.
 
 import { readFileSync } from 'node:fs';
-import { atomicWrite } from './lib/cli.mjs'; // finding 3: graph writes are rename-atomic
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06 (no symlink is followed); finding 3: graph writes are rename-atomic
 
 const WS = process.env.CODEWEB_WS || '.live';   // per-target workspace dir (orchestrator sets this)
 const FRAG = `${WS}/fragment.json`;
@@ -101,7 +101,7 @@ const graph = {
   meta: { ...fragMeta, mode: 'internal', depth: 'symbol', engine: `${fragMeta.engine || 'regex'} + de-hubbed dir-seeded call-cohesion clustering` },
   nodes, edges, domains, overlaps: [],
 };
-atomicWrite(GRAPH, JSON.stringify(graph));
+safeWritePath(GRAPH, JSON.stringify(graph));
 
 // stats
 // ACTIVATION A1: these lines land inside the user's first ten seconds — counts only, no

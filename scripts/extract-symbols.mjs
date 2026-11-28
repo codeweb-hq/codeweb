@@ -17,7 +17,7 @@ import { readFileSync, statSync } from 'node:fs';
 import * as nativeFs from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url'; // finding #40 (T-40.3): main-guard idiom (the hooks' verbatim compare)
-import { atomicWrite, parseArgs, sameFile } from './lib/cli.mjs'; // finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
+import { parseArgs, sameFile } from './lib/cli.mjs';
 import { SRC_RE } from './lib/common.mjs'; // discovery scope shared with hooks
 import { sha1 } from './lib/hash.mjs'; // one truth — codeweb's own gate flagged the duplicate on this branch
 // ENG-26: runExtract is the orchestrator; each stage is its own module (lib/extract-*.mjs), and
@@ -29,6 +29,7 @@ import { createMaskCache, scanFiles } from './lib/extract-scan.mjs'; // stage 2:
 import { indexSymbols, scanReExports, computeSignatures, bindImports } from './lib/extract-bind.mjs'; // stage 3: cross-file binding
 import { deriveEdges } from './lib/extract-derive.mjs'; // stage 4: edges
 import { assemble } from './lib/extract-assemble.mjs'; // stage 5: fragment, cache write-back, banner
+import { safeWritePath } from './lib/trust.mjs'; // finding 3 + SEC-06: fragment writes are rename-atomic and never follow a symlink
 
 // Shared discovery vocabulary; evidence snapshots select the fallback walk explicitly.
 export { EXTRACTION_SKIP } from './lib/common.mjs';
@@ -186,7 +187,7 @@ async function main() {
       const prev = statSync(outPath);
       if (prev.size === Buffer.byteLength(json)) unchanged = sha1(readFileSync(outPath, 'utf8')) === sha1(json);
     } catch { /* absent/unreadable -> write */ }
-    if (!unchanged) atomicWrite(outPath, json);
+    if (!unchanged) safeWritePath(outPath, json);
     console.error(banner + (unchanged ? ' (unchanged)' : '') + ` -> ${opts.out}`);
   } else { process.stdout.write(JSON.stringify(fragment)); console.error(banner); }
 }

@@ -8,9 +8,9 @@
 // concurrent writers are last-write-wins (counters may undercount under races — acceptable
 // for a receipt, documented here).
 
-import { readFileSync, unlinkSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { atomicWrite } from './cli.mjs'; // finding #42: crash-safe writes for the local receipts (bytes unchanged)
+import { safeWritePath, safeRemove } from './trust.mjs'; // SEC-06 (no symlink is followed); finding #42: crash-safe writes for the local receipts (bytes unchanged)
 import { placementsSuppressed } from './product-copy.mjs'; // D6: the placement levers live with the claim strings
 import { isStatsWorkspace } from './trust.mjs'; // MCP-05: the ledger lives only in a .codeweb workspace
 
@@ -73,7 +73,7 @@ export function bump(graphPath, counter, n = 1) {
       const w = isoWeekNow();
       s.weeks[w] = (s.weeks[w] || 0) + n;
     }
-    atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
+    safeWritePath(statsPathOf(graphPath), JSON.stringify(s));
   } catch { /* a receipt must never break the tool */ }
 }
 
@@ -99,7 +99,7 @@ export function recordSponsorAsk(graphPath) {
     const s = ledgerForWrite(graphPath, { create: false });
     if (!s) return;
     s.lastSponsorAskAt = new Date().toISOString();
-    atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
+    safeWritePath(statsPathOf(graphPath), JSON.stringify(s));
   } catch { /* a receipt must never break the tool */ }
 }
 
@@ -119,7 +119,7 @@ export function recordMap(graphPath) {
     const m = monthNow();
     if (!s.months[m]) s.months[m] = {};
     s.months[m].fullMaps = (s.months[m].fullMaps || 0) + 1;
-    atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
+    safeWritePath(statsPathOf(graphPath), JSON.stringify(s));
   } catch { /* a receipt must never break the tool */ }
 }
 
@@ -139,12 +139,14 @@ const LABELS = [
 // card replaces it), 30-minute expiry, each file counts once. Same rules as the ledger it feeds:
 // local-only, fail-open, CODEWEB_NO_STATS=1 disables.
 const PENDING_TTL_MS = 30 * 60 * 1000;
-const pendingPathOf = (graphPath) => join(dirname(graphPath), 'pending-card.json');
+const PENDING_NAME = 'pending-card.json';
+const pendingPathOf = (graphPath) => join(dirname(graphPath), PENDING_NAME);
+const dropPending = (graphPath) => { try { safeRemove(dirname(graphPath), PENDING_NAME); } catch { /* receipt only */ } };
 
 /** Record the card's named caller files as the active pending set (replaces any previous). */
 export function recordPendingCard(graphPath, symbol, files) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath || !files || !files.length) return;
-  try { atomicWrite(pendingPathOf(graphPath), JSON.stringify({ t: Date.now(), symbol, files })); }
+  try { safeWritePath(pendingPathOf(graphPath), JSON.stringify({ t: Date.now(), symbol, files })); }
   catch { /* receipt only */ }
 }
 
@@ -157,13 +159,13 @@ export function correlateEdit(graphPath, editedRel) {
   try {
     const p = pendingPathOf(graphPath);
     const card = JSON.parse(readFileSync(p, 'utf8'));
-    if (Date.now() - card.t > PENDING_TTL_MS) { try { unlinkSync(p); } catch {} return; }
+    if (Date.now() - card.t > PENDING_TTL_MS) { dropPending(graphPath); return; }
     const ix = (card.files || []).indexOf(editedRel);
     if (ix === -1) return;
     card.files.splice(ix, 1);
     bump(graphPath, 'cardCallersFollowed');
-    if (card.files.length) atomicWrite(p, JSON.stringify(card));
-    else { try { unlinkSync(p); } catch {} }
+    if (card.files.length) safeWritePath(p, JSON.stringify(card));
+    else dropPending(graphPath);
   } catch { /* no pending card / unreadable — fine */ }
 }
 

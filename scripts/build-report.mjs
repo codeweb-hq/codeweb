@@ -14,10 +14,11 @@ import { fileURLToPath } from 'node:url';
 import { openFile } from './lib/open-file.mjs';
 import { createHash } from 'node:crypto';
 import { writeSidecars } from './lib/sidecars.mjs'; // finding #25: THE map-time sidecar trio writer (refresh reuses it)
-import { atomicWrite, loadGraph, parseArgs } from './lib/cli.mjs';
+import { loadGraph, parseArgs } from './lib/cli.mjs';
 import { findingBuckets, bucketsLine } from './lib/graph-ops.mjs'; // ACTIVATION A4: one triple, same numbers on every surface
 import { findingContext, findingDecision, findingState } from './lib/finding-decision.mjs';
 import { placementsSuppressed } from './lib/product-copy.mjs'; // CLI-21: the sponsor link is an ask
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
 
 const USAGE = 'usage: build-report.mjs [path/to/graph.json] [--out report.html] [--no-md] [--open]';
 
@@ -69,7 +70,7 @@ graph.meta.stats = {
 // generatedAt, the computed meta.stats, default-filled domains, and the dangling-edge drop
 // become part of the machine-readable artifact (they previously lived only in report.html/md).
 // Minified, matching the upstream writers (cluster3.mjs / overlap.mjs).
-atomicWrite(graphPath, JSON.stringify(graph));
+safeWritePath(graphPath, JSON.stringify(graph));
 
 // Spec P / finding #25: the map-time sidecar trio (brief.json, index-lite.json, similar-index.json),
 // stamped against the FINAL graph.json bytes just written (mtime+size — the hooks stat, never parse,
@@ -160,7 +161,7 @@ const html = template
   .replace(/<span data-promo>[\s\S]*?<\/span>/g, (m) => (placementsSuppressed() ? '' : m));
 
 const outPath = args.out ? resolve(args.out) : join(dirname(graphPath), 'report.html');
-atomicWrite(outPath, html);
+safeWritePath(outPath, html);
 
 const s = graph.meta.stats;
 console.log(`[codeweb] wrote ${outPath}`);
@@ -172,7 +173,7 @@ console.log(`[codeweb] updated ${graphPath} (meta.generatedAt + meta.stats persi
 
 if (args.md) {
   const mdPath = join(dirname(outPath), 'report.md');
-  atomicWrite(mdPath, buildMermaid(embed));
+  safeWritePath(mdPath, buildMermaid(embed));
   console.log(`[codeweb] wrote ${mdPath}`);
 }
 

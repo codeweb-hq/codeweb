@@ -6,11 +6,13 @@
 // documented Node way to guarantee a full flush. stderr messages are small (< pipe buffer), so
 // die() may still hard-exit.
 
-import { readFileSync, existsSync, statSync, writeFileSync, renameSync, rmSync, realpathSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { resolve, dirname, join, basename } from 'node:path';
 import { normalizeGraph } from './graph-ops.mjs';
 import { sha1 } from './hash.mjs';
 import { confinedRead, confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
+// SEC-06: the crash-safe writer lives with the other write guards; re-exported for its importers.
+export { atomicWrite } from './trust.mjs';
 // finding 24: the pure helpers live in lib/common.mjs (no EPIPE side effect); re-exported
 // here so every existing importer keeps working unchanged.
 export { SRC_RE, SCAN_CACHE_NAME, sign, capList } from './common.mjs';
@@ -122,27 +124,6 @@ export function parseArgs(argv, spec) {
 /** Set the exit code WITHOUT killing pending stdout writes. Callers must fall off the end. */
 export function finish(code = 0) {
   process.exitCode = code;
-}
-
-/**
- * Crash-safe artifact write: serialize to a same-directory temp file, then rename over the target.
- * rename(2) is atomic on POSIX (and effectively so on NTFS), so a concurrent reader sees the OLD
- * bytes or the NEW bytes — never a truncated half-write. Motivated by a reproduced corruption
- * (perf-quality finding 3): the MCP server SIGTERMs its refresh child at 60s, and an in-place
- * writeFileSync of a multi-MB graph.json killed mid-write left a workspace every query tool died
- * on — which the stage memo then preserved. Every graph/fragment/sidecar writer goes through here.
- * The temp name is pid-suffixed (concurrent writers can't collide); on rename failure the temp is
- * removed and the error rethrown.
- */
-export function atomicWrite(path, data) {
-  // A rename REPLACES the target inode — correct for regular files, destructive for special ones
-  // (renaming over /dev/null would swap the device node for a regular file). Anything that isn't
-  // a regular file gets a plain write-through instead.
-  try { if (!statSync(path).isFile()) { writeFileSync(path, data); return; } } catch { /* absent -> atomic path */ }
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, data);
-  try { renameSync(tmp, path); }
-  catch (e) { try { rmSync(tmp, { force: true }); } catch { /* best-effort */ } throw e; }
 }
 
 /** Write a JSON payload (any size) to stdout, flush-safe. Ends the turn via finish(code). */

@@ -7,9 +7,10 @@
 // generatedAt — SOURCE_DATE_EPOCH-aware), fail-open (a ledger must never fail the map), and
 // append-only (history is memory, whitelisted by the workspace .gitignore contract in R6).
 
-import { readFileSync, appendFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileCycles } from './graph-ops.mjs';
+import { safeWrite } from './trust.mjs'; // SEC-06: the append refuses a symlinked ledger (O_NOFOLLOW)
 
 export const HISTORY_NAME = 'history.jsonl';
 export const historyPathOf = (graphPath) => join(dirname(graphPath), HISTORY_NAME);
@@ -38,9 +39,11 @@ export function metricsRow(graph) {
   };
 }
 
-/** Append one row. Fail-open — never throws. */
+/** Append one row. Fail-open — never throws; a refused write (SEC-06: a symlinked ledger) is
+ *  named on stderr, since run.mjs's ensureWorkspace should have stopped it before the map. */
 export function appendHistory(graphPath, row) {
-  try { appendFileSync(historyPathOf(graphPath), JSON.stringify(row) + '\n'); } catch { /* memory, not a gate */ }
+  try { safeWrite(dirname(graphPath), HISTORY_NAME, JSON.stringify(row) + '\n', { append: true }); }
+  catch (e) { if (/symbolic link/.test(e?.message || '')) { try { process.stderr.write(`[codeweb] ${e.message}\n`); } catch { /* stderr closed */ } } }
 }
 
 /** Read the last `tail` rows (oldest -> newest). Fail-open — [] on absence/corruption; a torn

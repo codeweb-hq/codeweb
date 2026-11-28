@@ -22,6 +22,13 @@ codeweb writes `graph.json`, `report.html`, findings Markdown, caches, and sidec
 `<target>/.codeweb/`. codeweb does not modify source files. `codemod --write` is a separate,
 explicit CLI option and is not available through MCP.
 
+codeweb does not write through a symbolic link in its `.codeweb` workspace. A map refuses a
+`.codeweb` that is a symlink, or one that contains a symlink, unless you choose the directory with
+`--out-dir`. Hooks and the MCP server write nothing into a symlinked `.codeweb`.
+
+The CI gate does not append its `--history` file through a symlink or a hard link. `--serve`
+refuses a request whose real path is outside the served directory.
+
 codeweb does not:
 
 - execute target code
