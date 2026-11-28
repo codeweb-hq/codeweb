@@ -11,7 +11,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { openFile } from './lib/open-file.mjs';
 import { createHash } from 'node:crypto';
 import { writeSidecars } from './lib/sidecars.mjs'; // finding #25: THE map-time sidecar trio writer (refresh reuses it)
 import { atomicWrite, loadGraph, parseArgs } from './lib/cli.mjs';
@@ -176,19 +176,7 @@ if (args.md) {
   console.log(`[codeweb] wrote ${mdPath}`);
 }
 
-if (args.open) {
-  const cmd =
-    process.platform === 'win32'
-      ? `start "" "${outPath}"`
-      : process.platform === 'darwin'
-        ? `open "${outPath}"`
-        : `xdg-open "${outPath}"`;
-  try {
-    execSync(cmd, { stdio: 'ignore', shell: true });
-  } catch {
-    /* opening is best-effort */
-  }
-}
+if (args.open) openFile(outPath); // SEC-05: never through a shell (lib/open-file.mjs)
 
 // --- Mermaid / markdown fallback (renders on GitHub, no JS) ---
 function mmId(s) { return 'd_' + String(s).replace(/[^A-Za-z0-9_]/g, '_'); }

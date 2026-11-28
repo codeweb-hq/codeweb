@@ -17,10 +17,17 @@ jobs:
           - os: windows-latest
             node: '24'
         include:
-          # windows ceiling = the shared census 4 + 3 named ctags-shim platform skips
-          # (tests/ctags-batch.test.mjs: the shebang fake is unspawnable there) + 1 headroom.
+          # windows ceiling = the shared census 4 + 22 named win32 skips + 1 headroom. The 22:
+          #   3  tests/ctags-batch.test.mjs           ctags shim is a shebang script
+          #   2  tests/ctags-isolation.test.mjs       ctags shim is a shebang script
+          #   2  tests/report-open.test.mjs           open/xdg-open stub is a shebang script
+          #   1  tests/git-repo-config.test.mjs       gpg.program stub is a shebang script
+          #   1  tests/first-use-cycle.test.mjs       ac_25 walkthrough needs a POSIX shell
+          #   9  tests/mcp-registry-workflow.test.mjs workflow steps run under bash/jq/sha256sum
+          #   4  tests/security-root-confinement.test.mjs  /etc/hosts and POSIX symlink PoCs
+          # Recount with `grep -n win32 tests/*.mjs` when a platform skip is added or removed.
           - os: windows-latest
-            skip_ceiling: 8
+            skip_ceiling: 27
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -47,8 +54,8 @@ jobs:
       #   2x report-scale L1/L2    — playwright not resolvable ("CI stays zero-dep" is that
       #                              guard's own design; the browser harness is dev-side, WS-G)
       # The ubuntu legs share this census exactly (git present on all runners so the git-guarded
-      # tests run; the engine installs on all legs). The windows leg adds exactly 3 named platform skips — the
-      # ctags-shim trio (see matrix include above) — hence its per-leg ceiling 8. The tier-wide
+      # tests run; the engine installs on all legs). The windows leg adds exactly 22 named win32 skips — listed
+      # at the matrix include above — hence its per-leg ceiling 27. The tier-wide
       # failure mode adds ~38 skips and trips either ceiling hard.
       # The awk matches BOTH summary formats: node 22 emits TAP ("# skipped N"), node 24's runner
       # emits the spec-style summary ("ℹ skipped N") — with only the TAP pattern the node-24 leg

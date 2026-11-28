@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { die, parseArgs } from './lib/cli.mjs';
+import { execGit } from './lib/external-tools.mjs';
 import {
   npmDistTag, ciVerdict, RELEASE_CI_WORKFLOWS, nextSiteStamp, readPublishedVersion, writePublishedVersion, writePluginPin,
 } from './release-utils.mjs';
@@ -85,7 +86,7 @@ if (cmd === 'dist-tag') {
   }
 } else if (cmd === 'bump-commit') {
   const version = semver(arg);
-  const git = (...a) => execFileSync('git', a, { cwd: opts.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...a) => execGit(a, { cwd: opts.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   const versionAt = (rev) => {
     try { return JSON.parse(git('show', `${rev}:package.json`)).version; } catch { return null; }
   };

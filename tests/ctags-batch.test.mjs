@@ -54,7 +54,7 @@ const invocations = () => readFileSync(LOG, 'utf8').split('\n').filter(Boolean).
 // without a shell — which the extractor's execFileSync rightly doesn't use). A real ctags.exe on
 // PATH spawns fine there. Without the shim the extractor silently falls back to the regex tier,
 // so on windows these three would fail (or pass vacuously — the zero-spawn case). Named platform
-// skips, counted in ci.yml's windows skip ceiling (11 = shared census 7 + these 3 + 1 headroom).
+// skips, counted in ci.yml's windows skip ceiling (see the census at its matrix include).
 const CTAGS_SHIM_SKIP = process.platform === 'win32'
   && 'ctags shim is a shebang script — unspawnable on windows (real ctags.exe works; the fake is unix-only)';
 

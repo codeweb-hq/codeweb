@@ -1,6 +1,6 @@
 // Additive evidence for the existing structural review. Gate rules stay in graph-ops.
 import { readFileSync, existsSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawnGit } from './external-tools.mjs';
 import { normalizeGraph, reviewImpact } from './graph-ops.mjs';
 import { checkStaleness, sourceReader } from './cli.mjs';
 import { coverageNote } from './coverage.mjs';
@@ -21,7 +21,7 @@ export function reviewGitHunks(ref, root) {
   if (!root || !existsSync(root)) throw new Error('--range requires an available graph source root');
   if (ref.startsWith('-')) throw new Error('git range must not start with a dash');
   const git = args => {
-    const r = spawnSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const r = spawnGit(args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
     if (r.status !== 0) throw new Error(`git diff failed: ${(r.stderr || r.error?.message || '').trim()}`);
     return r.stdout;
   };
@@ -29,8 +29,9 @@ export function reviewGitHunks(ref, root) {
   // directory through Windows short names, junctions, or symlinks. Deleted files
   // cannot be realpathed, so keep all subsequent path mapping in Git's namespace.
   const prefix = git(['rev-parse', '--show-prefix']).replace(/\r?\n$/, '');
-  // External diff drivers and textconv can execute code from the target. Disable both.
-  const diff = git(['-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', '--unified=0', ref, '--']);
+  // External diff drivers and textconv can execute code from the target. Disable both. A
+  // submodule's own filter drivers are out of reach of external-tools: never look inside one.
+  const diff = git(['-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--no-renames', '--no-relative', '--unified=0', ref, '--']);
   const records = []; let record = null;
   const relativePath = path => path.startsWith(prefix) ? path.slice(prefix.length) : null;
   const pathOf = raw => {
@@ -57,7 +58,7 @@ export function reviewGitHunks(ref, root) {
     }
   }
   // Name/status is NUL-delimited and also includes binary, empty, and mode-only changes.
-  const names = git(['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--no-relative', '--name-status', '-z', ref, '--']).split('\0');
+  const names = git(['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--no-renames', '--no-relative', '--name-status', '-z', ref, '--']).split('\0');
   for (let i = 0; i + 1 < names.length; i += 2) {
     const status = names[i], file = relativePath(names[i + 1]);
     if (!file || records.some(r => r.file === file || r.oldFile === file)) continue;

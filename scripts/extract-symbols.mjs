@@ -22,8 +22,8 @@ import { SRC_RE } from './lib/common.mjs'; // discovery scope shared with hooks
 import { sha1 } from './lib/hash.mjs'; // one truth — codeweb's own gate flagged the duplicate on this branch
 // ENG-26: runExtract is the orchestrator; each stage is its own module (lib/extract-*.mjs), and
 // every per-language decision reads the one table in lib/languages.mjs.
-import { ExtractError, toolExists, loadRoleFor, listFiles, createPkgOf } from './lib/extract-discover.mjs'; // stage 1: discover
-import { createCtags, createAstTier } from './lib/extract-engines.mjs'; // optional ctags + tree-sitter accelerators
+import { ExtractError, loadRoleFor, listFiles, createPkgOf } from './lib/extract-discover.mjs'; // stage 1: discover
+import { createCtags, createAstTier, ctagsAvailable } from './lib/extract-engines.mjs'; // optional ctags + tree-sitter accelerators
 import { openScanCache } from './lib/extract-cache.mjs'; // scan cache load (signatures, stamp tier)
 import { createMaskCache, scanFiles } from './lib/extract-scan.mjs'; // stage 2: per-file symbol discovery
 import { indexSymbols, scanReExports, computeSignatures, bindImports } from './lib/extract-bind.mjs'; // stage 3: cross-file binding
@@ -108,7 +108,7 @@ export async function runExtract(opts = {}) {
   const roleFor = loadRoleFor(root, fs); // Spec E: the target's codeweb.rules.json role overrides
   if (!existsSync(root)) throw new ExtractError(1, `[extract] not found: ${root}`);
   const rel = (f) => relative(root, f).replace(/\\/g, '/');
-  const useCtags = opts.ctags && toolExists('ctags');
+  const useCtags = opts.ctags && ctagsAvailable();
   const { src: files, json: jsonFiles } = listFiles(root, input, fs);
 
   // #1 (IMPROVEMENTS.md): an empty scan must not masquerade as a successful map. If the target has

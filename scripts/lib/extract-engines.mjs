@@ -2,9 +2,12 @@
 // for symbol discovery and the tree-sitter tiers for methods, dispatch edges and exact complexity.
 // Moved verbatim from runExtract. Both degrade to the regex scanner, per file, on any failure.
 
-import { execFileSync } from 'node:child_process';
 import { loadTsEngine, loadLangEngine, probeAst, grammarRefused } from './ts-engine.mjs'; // optional tree-sitter tiers (JS/TS + Java/C# dispatch)
-import { tryExec } from './extract-discover.mjs';
+import { execCtags } from './external-tools.mjs'; // SEC-23: ctags never reads the target's .ctags.d
+
+// Apple/BSD ctags rejects our flags; any failure means "no accelerator", never an error.
+const tryCtags = (args) => { try { return execCtags(args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] }); } catch { return null; } };
+export const ctagsAvailable = () => tryCtags(['--version']) != null;
 
 // ctags accelerator: returns array of {name,line,kind} or null
 const parseCtagsLines = (out, bucketByPath) => {
@@ -36,7 +39,7 @@ export function createCtags(files, isCold) {
   function ctagsBatchOnce() {
     if (ctagsBatch !== undefined) return ctagsBatch;
     try {
-      const out = execFileSync('ctags', ['--output-format=json', '--fields=+n-P', '-f', '-', '-L', '-'],
+      const out = execCtags(['--output-format=json', '--fields=+n-P', '-f', '-', '-L', '-'],
         { encoding: 'utf8', maxBuffer: 1 << 28, input: files.join('\n'), stdio: ['pipe', 'pipe', 'pipe'] });
       ctagsBatch = new Map();
       parseCtagsLines(out, ctagsBatch);
@@ -48,7 +51,7 @@ export function createCtags(files, isCold) {
       const batch = ctagsBatchOnce();
       if (batch != null) { const syms = batch.get(file) || []; return syms.length ? syms : null; }
     }
-    const out = tryExec('ctags', ['--output-format=json', '--fields=+n-P', '-f', '-', file]);
+    const out = tryCtags(['--output-format=json', '--fields=+n-P', '-f', '-', file]);
     if (out == null) return null;
     const syms = parseCtagsLines(out, null);
     return syms.length ? syms : null;

@@ -25,6 +25,7 @@ import { atomicWrite, SCAN_CACHE_NAME, parseArgs } from './lib/cli.mjs';
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
 import { recordMap } from './lib/stats.mjs';                   // RETENTION §4: firstMapAt/lastMapAt/mapCount
+import { openFile, openHint } from './lib/open-file.mjs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -251,6 +252,8 @@ const reusable = !opts.full && prevMemo?.key === memoKey && outputsIntact();
 if (reusable) {
   console.error('\n[run] stages reused (fragment unchanged) — skipping downstream recompute; --full forces');
   banner = prevMemo.banner || bannerFromGraph(); // pre-banner memos: one parse, this run only
+  // build-report (which opens the report on a fresh run) is skipped here, so open it directly.
+  if (opts.open) openFile(join(ws, 'report.html'));
 } else {
   // RETENTION R1: hold the PREVIOUS map's metrics BEFORE cluster overwrites graph.json — the
   // re-map summary then leads with what changed since, instead of repeating the first run.
@@ -369,7 +372,7 @@ if (opts.json) {
       } catch { /* the ask must never break the pipeline */ }
     } else {
       // First use leads with the agent's edit/check loop; the map supports it.
-      const openCmd = process.platform === 'win32' ? 'start ""' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+      const openCmd = openHint();
       console.log(`[run] next:`);
       console.log(`[run]   1. connect your agent: claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp (other clients: https://codeweb-hq.github.io/codeweb/start.html#other-clients)`);
       console.log(`[run]   2. BEFORE edits: codeweb_refresh {baseline:true}, then codeweb_explain / codeweb_dependents for the symbol`);
