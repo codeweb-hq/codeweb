@@ -209,3 +209,49 @@ test('report ships light+print themes, focus-visible parity, ARIA tab wiring, an
   assert.ok(html.includes('id="live"'), 'dedicated live region replaces whole-panel aria-live');
   assert.ok(!/id="detail" aria-live/.test(html), 'detail panel no longer over-announces');
 });
+
+// SEC-17 (T1.7): numeric graph fields are coerced at embed time, and the report ships a CSP whose
+// script hash matches the one inline script, so a planted graph.json cannot execute markup.
+test('t1_7 SEC-17: report.html coerces numeric fields and ships a hash-pinned Content-Security-Policy', async () => {
+  const { createHash } = await import('node:crypto');
+  const dir = tmpDir('codeweb-report-csp-');
+  try {
+    const payload = "1<img src=x onerror=document.title='XSS'>";
+    const graph = {
+      meta: { target: 'acme', mode: 'internal', engine: 'regex', languages: ['javascript'], symbols: 2 },
+      nodes: [
+        { id: 'a.js:foo', label: 'foo', kind: 'function', file: 'a.js', line: payload, loc: payload, domain: 'core' },
+        { id: 'a.js:bar', label: 'bar', kind: 'function', file: 'a.js', line: '12', loc: 4, domain: 'core' },
+      ],
+      edges: [{ from: 'a.js:foo', to: 'a.js:bar', weight: payload }],
+      domains: [{ name: 'core', nodes: 2, summary: '' }],
+      overlaps: [{ kind: 'duplicate-logic', title: 't', nodes: ['a.js:foo', 'a.js:bar'], bodySim: payload }],
+    };
+    const graphPath = join(dir, 'graph.json');
+    writeFileSync(graphPath, JSON.stringify(graph));
+    const r = runNode(script('build-report.mjs'), [graphPath, '--no-md']);
+    assert.equal(r.status, 0, r.stderr);
+    const html = readFileSync(join(dir, 'report.html'), 'utf8');
+
+    const embed = parseEmbed(html);
+    const [foo, bar] = embed.nodes;
+    assert.equal(foo.line, undefined, 'a non-numeric line is dropped, not embedded');
+    assert.equal(foo.loc, undefined, 'a non-numeric loc is dropped, not embedded');
+    assert.equal(bar.line, 12, 'a numeric string becomes a number');
+    assert.equal(embed.edges[0].weight, undefined);
+    assert.equal(embed.overlaps[0].bodySim, undefined);
+    assert.ok(!html.includes('onerror'), 'the payload never reaches the report');
+
+    const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+    assert.ok(csp, 'report.html contains a Content-Security-Policy meta tag');
+    assert.ok(html.indexOf(csp[0]) < html.indexOf('<script'), 'the CSP precedes every script');
+    assert.match(csp[1], /default-src 'none'/);
+    assert.doesNotMatch(csp[1], /script-src[^;]*'unsafe-inline'/, 'inline script is allowed by hash only');
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    assert.equal(scripts.length, 1, 'one executable inline script');
+    const hash = createHash('sha256').update(scripts[0], 'utf8').digest('base64');
+    assert.ok(csp[1].includes(`'sha256-${hash}'`), `the CSP pins the inline script's hash: ${csp[1]}`);
+  } finally {
+    cleanup(dir);
+  }
+});

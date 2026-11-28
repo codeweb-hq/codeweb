@@ -121,7 +121,7 @@ try {
       const repositoryUrl = process.env.GITHUB_REPOSITORY
         ? `${process.env.GITHUB_SERVER_URL || 'https://github.com'}/${process.env.GITHUB_REPOSITORY}` : null;
       const source = {
-        repositoryUrl, ref: linkedRef,
+        repositoryUrl, ref: linkedRef, commit: process.env.CODEWEB_HEAD_SHA, // T1.7: PR head, named in the comment
         target: relative(repo, resolve(repo, opts.target)).split('\\').join('/'),
       };
   // CHARTER R5: the upgrade line rides a pass only — never a regression or an inconclusive run.

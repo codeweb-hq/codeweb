@@ -12,6 +12,9 @@ notes so validated results, papers, and new tools never get lost in commit histo
 ### Fixed
 - The MCP registry publish no longer loses a release to one transient error. `mcp-registry.yml` retries `mcp-publisher publish` 10 times, 30 s apart, and stops early with a clear error when the npm version's `mcpName` does not match `server.json`. It runs a pinned `mcp-publisher` (v1.8.21) only after its sha256 matches, because the job holds `id-token: write`. The post-publish check now passes only when the registry marks `server.json`'s own name and version as latest.
 - `server.json` declares the 2025-12-11 schema. The current `mcp-publisher` rejects the 2025-07-09 schema it named before.
+- Gate PR comment: each target now gets its own sticky comment, so monorepo matrix legs no longer overwrite each other. The action edits only a comment that `github-actions[bot]` wrote for that target, reads every page of comments, and replaces the old review with a "did not complete" notice when the gate stops early. The header names the target and the PR head commit.
+- Gate PR comment: rename IDs and every other source-derived field are escaped. An ID containing backticks can no longer break out of its code span. `@mentions`, `#123` references, `$` math and bare links in file or symbol names stay inert, and bidi control characters are removed. Comments still start with the old `<!-- codeweb-gate -->` marker, so older Action versions keep finding them, and the first run after upgrading takes over the old comment.
+- `report.html` embeds only real numbers for line, size, edge weight and similarity, and ships a Content-Security-Policy that allows only the report's own inline script by hash.
 
 ## [0.16.1] - 2026-10-31
 

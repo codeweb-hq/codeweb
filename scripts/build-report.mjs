@@ -12,6 +12,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { writeSidecars } from './lib/sidecars.mjs'; // finding #25: THE map-time sidecar trio writer (refresh reuses it)
 import { atomicWrite, loadGraph, parseArgs } from './lib/cli.mjs';
 import { findingBuckets, bucketsLine } from './lib/graph-ops.mjs'; // ACTIVATION A4: one triple, same numbers on every surface
@@ -89,8 +90,18 @@ const template = readFileSync(templatePath, 'utf8');
 // read bodies — graph.json on disk (written above) keeps it; the template renders meta.target,
 // never meta.root. Strip it from the embedded copy without mutating the on-disk graph.
 const embed = { ...graph, meta: { ...graph.meta } };
+// SEC-17: the template concatenates these numbers into HTML without esc(), so a planted
+// graph.json with `"line": "1<img onerror=…>"` used to execute. Embed only real numbers.
+const numeric = (obj, keys) => {
+  for (const k of keys) {
+    if (!(k in obj)) continue;
+    const x = typeof obj[k] === 'number' ? obj[k] : typeof obj[k] === 'string' && obj[k].trim() ? Number(obj[k]) : NaN;
+    if (Number.isFinite(x)) obj[k] = x; else delete obj[k];
+  }
+  return obj;
+};
 const decisionContext = findingContext(graph);
-embed.overlaps = graph.overlaps.map(finding => ({ ...finding, decision: findingDecision(finding, decisionContext) }));
+embed.overlaps = graph.overlaps.map(finding => numeric({ ...finding, decision: findingDecision(finding, decisionContext) }, ['bodySim']));
 embed.findingState = findingState(graph);
 delete embed.meta.root;
 // finding 5: generatedAt and the per-file/dir mtime stamps are dead weight the template never
@@ -110,12 +121,12 @@ delete embed.meta.dirs;
 embed.nodes = graph.nodes.map((n) => {
   const m = { ...n };
   delete m.t3; delete m.signature; delete m.complexity; delete m.maxDepth;
-  return m;
+  return numeric(m, ['line', 'loc']);
 });
 embed.edges = graph.edges.map((e) => {
   const m = { ...e };
   delete m.kind;
-  return m;
+  return numeric(m, ['weight']);
 });
 
 // Escape "<" so the JSON can live inside a <script type="application/json"> tag without ever
@@ -132,7 +143,14 @@ const ogDesc = `${(graph.nodes || []).length} symbols · ${(graph.edges || []).l
 // RETENTION R10: the report names the version that built it (deterministic per install — the
 // byte-identity property is version-stable), so a shared report self-identifies being behind.
 const PKG_VERSION = (() => { try { return JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version; } catch { return '0.0.0'; } })();
+// SEC-17: a CSP that still lets the self-contained report work: inline styles, data: images, and
+// only the template's own inline script(s), pinned by hash. Data never runs, even if a future
+// template change forgets esc(). The graph JSON tag is not executable, so it needs no hash.
+const scriptHashes = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .map((m) => `'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+const csp = `default-src 'none'; script-src ${scriptHashes.join(' ')}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`;
 const html = template
+  .replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">`)
   .replace('<title>codeweb — system map</title>',
     `<title>${escAttr(ogTitle)}</title>\n<meta property="og:title" content="${escAttr(ogTitle)}">\n<meta property="og:description" content="${escAttr(ogDesc)}">\n<meta name="description" content="${escAttr(ogDesc)}">\n<meta property="og:type" content="website">\n<meta name="generator" content="codeweb v${escAttr(PKG_VERSION)}">`)
   .replace('__GRAPH_DATA__', () => json)
