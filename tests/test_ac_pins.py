@@ -73,7 +73,8 @@ class TestAcPins(unittest.TestCase):
         self.assertIn("sh scripts/check --prove-red", vitals)
         check = GATE
         self.assertIn("--prove-red", check)
-        self.assertIn("test_canary_prove_red", check)
+        self.assertIn("baseline red", check)
+        self.assertIn("5/5 stages proven", check)
         settings = json.loads((ROOT / ".claude" / "settings.json")
                               .read_text(encoding="utf-8"))
         self.assertIn("hook-check", json.dumps(settings["hooks"]["PostToolUse"]))

@@ -8,9 +8,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -213,6 +215,98 @@ class TestGateStages(unittest.TestCase):
     def test_check_workflow_installs_the_optional_tier(self):
         wf = (ROOT / ".github/workflows/check.yml").read_text(encoding="utf-8")
         self.assertIn("npm ci", wf.split("sh scripts/check")[0])
+
+
+class TestProveRed(unittest.TestCase):
+    """QA-06: prove-red asserts a green baseline, then proves each stage can
+    fail at that stage, and never leaves a canary behind."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = GateFixture(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _snapshot(self):
+        return {rel: (self.repo.root / rel).read_bytes() for rel in self.repo.files()}
+
+    def test_clean_tree_proves_all_five_stages(self):
+        before = self._snapshot()
+        proc = self.repo.gate("--prove-red")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("PROVE-RED OK", out)
+        self.assertIn("5/5 stages proven", out)
+        self.assertEqual(self._snapshot(), before, "a canary was left behind")
+
+    def test_red_baseline_is_reported_not_proven(self):
+        self.repo.append("SPEC.md", "\n- **AC-99** — broken line no check\n")
+        before = self._snapshot()
+        proc = self.repo.gate("--prove-red")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertIn("baseline red", out)
+        self.assertNotIn("PROVE-RED OK", out)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_a_stage_that_cannot_fail_is_caught(self):
+        self.repo.write("scripts/spec_lint.py", "print('OK  SPEC.md: fine')\n")
+        before = self._snapshot()
+        proc = self.repo.gate("--prove-red")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertIn("stage 1 cannot fail", out)
+        self.assertNotIn("PROVE-RED OK", out)
+        self.assertEqual(self._snapshot(), before)
+
+    def test_a_canary_caught_at_the_wrong_stage_is_caught(self):
+        # Spec lint fails whenever the Python canary exists: the stage 2
+        # canary turns the gate red, but at stage 1, which proves nothing
+        # about the harness tests.
+        shutil.copy2(ROOT / "scripts" / "spec_lint.py",
+                     self.repo.root / "scripts" / "spec_lint_real.py")
+        self.repo.write("scripts/spec_lint.py",
+                        "import os, runpy, sys\n"
+                        "if os.path.exists('tests/test_canary_prove_red.py'):\n"
+                        "    sys.exit(1)\n"
+                        "runpy.run_path('scripts/spec_lint_real.py', run_name='__main__')\n")
+        proc = self.repo.gate("--prove-red")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertIn("stage 2 canary turned the gate red at stage 1", out)
+
+    def test_a_stage_failing_for_another_reason_is_caught(self):
+        # Consistency fails whenever docs/ changes, but never prints the
+        # stale file: red at the right stage, not on the canary.
+        self.repo.write("scripts/check-consistency.mjs",
+                        "import { readFileSync } from 'node:fs';\n"
+                        "process.exit(readFileSync('docs/index.html', 'utf8')"
+                        f" === {json.dumps(GateFixture.SITE)} ? 0 : 1);\n")
+        proc = self.repo.gate("--prove-red")
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 1, out)
+        self.assertIn("stage 4 went red, but not on its canary", out)
+
+    def test_an_interrupted_run_leaves_no_canary(self):
+        before = self._snapshot()
+        proc = subprocess.Popen(["sh", str(self.repo.root / "scripts" / "check"),
+                                 "--prove-red"], cwd=self.repo.root,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdin=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + 120
+            planted = lambda: any("canary" in f for f in self.repo.files())
+            while not planted() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertIsNone(proc.poll(), "prove-red ended before planting a canary")
+            proc.send_signal(signal.SIGTERM)
+            proc.wait(timeout=120)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(self._snapshot(), before, "a canary survived the interrupt")
 
 
 class TestProtectHook(unittest.TestCase):

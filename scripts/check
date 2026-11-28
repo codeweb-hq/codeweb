@@ -22,10 +22,36 @@ set -e
 cd "$(dirname "$0")/.."
 
 if [ "$1" = "--prove-red" ]; then
-  # Plant a failing canary test, assert the gate goes red, clean up.
-  # A gate that cannot fail is not a gate.
-  canary=tests/test_canary_prove_red.py
-  cat > "$canary" <<'EOF'
+  # A gate that cannot fail is not a gate (QA-06, ADR-0002). The unmodified
+  # gate must be green first, or a red canary proves nothing. Then one canary
+  # per stage must turn the gate red AT THAT STAGE (the last "== n/5" banner)
+  # and on that canary (its marker is in the output). Canaries are removed
+  # on any exit, including an interrupt.
+  pr=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-prove-red.XXXXXX")
+  log="$pr/gate.log"
+  py_canary=tests/test_canary_prove_red.py
+  node_canary=tests/zz-canary-prove-red.test.mjs
+  eval_canary=evals/cases/zz-canary-prove-red.json
+  site_canary=docs/index.html
+  cp SPEC.md "$pr/SPEC.md"
+  if [ -f "$site_canary" ]; then cp "$site_canary" "$pr/site"; fi
+  restore() {
+    rm -f "$py_canary" "$node_canary" "$eval_canary"
+    if ! cmp -s "$pr/SPEC.md" SPEC.md; then cp "$pr/SPEC.md" SPEC.md; fi
+    if [ -f "$pr/site" ] && ! cmp -s "$pr/site" "$site_canary"; then
+      cp "$pr/site" "$site_canary"
+    fi
+  }
+  trap 'restore; rm -rf "$pr"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  stage_of() { sed -n 's/^== \([0-9]\)\/5 .*/\1/p' "$log" | tail -n 1; }
+  marker() { if [ "$1" = 4 ]; then echo "stale: $site_canary"; else echo "prove-red canary"; fi; }
+  plant() {
+    case $1 in
+      1) printf '\n- **AC-9999** — prove-red canary: this line has no check | status: built\n' >> SPEC.md ;;
+      2) cat > "$py_canary" <<'EOF'
 import unittest
 
 
@@ -33,13 +59,55 @@ class TestCanaryProveRed(unittest.TestCase):
     def test_canary_must_fail(self):
         self.fail("prove-red canary: the gate must catch this")
 EOF
-  if sh scripts/check >/dev/null 2>&1; then
-    rm -f "$canary"
-    echo "PROVE-RED FAILED: the gate passed with a failing test planted — the harness is broken" >&2
+         ;;
+      3) cat > "$node_canary" <<'EOF'
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+test('prove-red canary', () => {
+  assert.fail('prove-red canary: the gate must catch this');
+});
+EOF
+         ;;
+      4) if [ ! -f "$pr/site" ]; then
+           echo "PROVE-RED FAILED: $site_canary is missing, so the site-freshness canary cannot be planted" >&2
+           exit 1
+         fi
+         printf '<!-- prove-red canary -->\n' >> "$site_canary" ;;
+      5) cat > "$eval_canary" <<'EOF'
+{"id": "prove-red canary", "command": "echo prove-red", "expect_equals": "the gate must catch this"}
+EOF
+         ;;
+    esac
+  }
+
+  if ! sh scripts/check >"$log" 2>&1; then
+    echo "PROVE-RED FAILED: baseline red — the unmodified gate fails at stage $(stage_of)/5, so a red canary would prove nothing. Make the gate green first:" >&2
+    tail -n 20 "$log" >&2
     exit 1
   fi
-  rm -f "$canary"
-  echo "PROVE-RED OK: the gate goes red when a test fails"
+  echo "  baseline: the unmodified gate is green"
+  for stage in 1 2 3 4 5; do
+    plant "$stage"
+    if sh scripts/check >"$log" 2>&1; then
+      echo "PROVE-RED FAILED: the gate passed with the stage $stage canary planted — stage $stage cannot fail" >&2
+      exit 1
+    fi
+    restore
+    reached=$(stage_of)
+    if [ "$reached" != "$stage" ]; then
+      echo "PROVE-RED FAILED: the stage $stage canary turned the gate red at stage ${reached:-?} instead, so stage $stage is unproven:" >&2
+      tail -n 20 "$log" >&2
+      exit 1
+    fi
+    if ! grep -qF "$(marker "$stage")" "$log"; then
+      echo "PROVE-RED FAILED: stage $stage went red, but not on its canary ('$(marker "$stage")' is not in its output):" >&2
+      tail -n 20 "$log" >&2
+      exit 1
+    fi
+    echo "  stage $stage/5 proven: its canary turned the gate red at stage $stage"
+  done
+  echo "PROVE-RED OK: 5/5 stages proven — the baseline is green and each stage's canary turns the gate red at that stage"
   exit 0
 fi
 

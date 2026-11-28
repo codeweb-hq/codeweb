@@ -31,7 +31,7 @@ load-bearing here is therefore a command that exits non-zero.
 
 | Path | What it is |
 |---|---|
-| `scripts/check` | the one gate: spec lint → tests → evals. `--prove-red` plants a failing canary and asserts the gate goes red |
+| `scripts/check` | the one gate: spec lint → tests → consistency → evals. `--prove-red` requires a green baseline, then plants one canary per stage and asserts each turns the gate red at that stage |
 | `scripts/spec_lint.py` | deterministic spec linter: required sections, the AC grammar, built-ACs-have-tests, dependencies-have-ADRs |
 | `scripts/hook-protect` | Claude Code PreToolUse hook — blocks Edit/Write/MultiEdit/NotebookEdit and Bash writes to the harness layer (exit 2), case-insensitively and through symlinks; its docstring lists what a text check cannot catch |
 | `scripts/hook-check` | Claude Code PostToolUse hook — runs the gate after every file edit, blocks on red (exit 2) |
