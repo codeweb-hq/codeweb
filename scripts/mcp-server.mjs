@@ -32,7 +32,7 @@ import { buildCards } from './lib/explain-core.mjs'; // finding 20: explain's ca
 import { buildContextPack } from './lib/context-core.mjs'; // finding 20: context-pack's assembler, in-process
 import { qualifyInformation } from './lib/analysis-completeness.mjs';
 import { bump, attachActivity, receiptPayload } from './lib/stats.mjs';
-import { sourceReader, editDistance } from './lib/cli.mjs';
+import { sourceReader, editDistance, graphNotFound } from './lib/cli.mjs';
 import { BANDS, BODY_LINE_CAP } from './lib/shingles.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './lib/evidence-args.mjs';
 import { TOOL_SPECS, QUERY_TOOL_SPECS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
@@ -129,7 +129,7 @@ function autoRefresh(absGraph) {
     if (Date.now() - last < 15_000) return; // one attempt per 15s per graph
     refreshAttempt.set(absGraph, Date.now());
     // id:null -> not client-cancellable; onSettle bumps the receipt on success. 60s kill headroom.
-    enqueueChild(null, { kind: 'writer', key, tool: 'codeweb_refresh', bin: scriptOf('refresh.mjs'), argv: [absGraph], stdio: 'ignore', timeoutMs: 60_000,
+    enqueueChild(null, { kind: 'writer', key, tool: 'codeweb_refresh', bin: scriptOf('refresh.mjs'), argv: ['--', absGraph], stdio: 'ignore', timeoutMs: 60_000,
       onSettle: ({ code }) => { if (code === 0) { try { bump(absGraph, 'autoRefreshes'); } catch { /* receipt only */ } } } });
   } catch { /* stale-but-annotated beats broken */ }
 }
@@ -138,7 +138,8 @@ function autoRefresh(absGraph) {
 // need: required args (validated). opt: optional args (schema only). budget: {arg, flag, value} —
 // when the caller passes neither that arg nor full:true, `flag value` is injected (default top-N).
 // D1: that INTERFACE data lives in lib/tool-specs.mjs — one declaration, both transports. What
-// stays here is BEHAVIOR per tool: argv(a) (CLI argv AFTER the graph path), valid(a), input(a)
+// stays here is BEHAVIOR per tool: argv(a) (CLI FLAGS only — every caller value rides as a flag
+// value), pos(a) (positionals after the graph; childArgv puts them behind `--`), valid(a), input(a)
 // (child stdin), queueFrom(a), and the human description — each entry is a function of its spec,
 // so budget numbers in the prose template from budget.value and can never drift from the
 // injected default. bin resolves from the spec's script name; kind tools default to query.mjs.
@@ -158,20 +159,21 @@ const TOOL_BEHAVIOR = {
     description: `Uncalled and unexported symbols (dead-code candidates). Budgeted: top ${s.budget.value} by default; prefer codeweb_deadcode for a confidence-tiered plan.` }),
   codeweb_tests: () => ({ argv: (a) => ['--tests', a.symbol],
     description: 'The tests that exercise a symbol (test-edge in-neighbors). Run the right subset after editing a symbol.' }),
-  codeweb_diff: () => ({ queueFrom: (a) => a.after, argv: (a) => [a.before, a.after],
+  codeweb_diff: () => ({ queueFrom: (a) => a.after, argv: () => [], pos: (a) => [a.before, a.after],
     description: 'Structural delta + regression verdict between two graph.json snapshots (before vs after an edit): nodes/edges/cycles/overlaps/orphans added & removed, coupling delta, and ok:false with reasons on a regression. The CI gate\'s exact semantics (verdict.check: orphan-gate): a new cycle, a new confirmed duplication, or a NON-EXPORTED symbol newly losing every in-edge — exported ones are listed in verdict, flagged exempt. Call AFTER an edit to gate it. Both args are optional: `after` defaults to the discovered graph, `before` defaults to "prev" (the graph.prev.json that codeweb_refresh {snapshot:true} saves) — so refresh {snapshot:true} then diff {} completes the legacy loop. Prefer before:"baseline", refresh:true after capturing a pre-edit baseline: one queued action refreshes and compares; skipped analysis checks are labeled.' }),
-  codeweb_explain: () => ({ argv: (a) => [a.symbol],
+  codeweb_explain: () => ({ argv: () => [], pos: (a) => [a.symbol],
     description: '"Tell me about X before I touch it" in ONE ~1KB card: identity, role, signature, complexity, fan-in/out, tests, blast radius + domains, top-5 callers/callees, and any duplication/pattern findings it belongs to. Start here; drill down with impact/context/callers.' }),
   codeweb_brief: () => ({ argv: () => [],
     description: 'The day-one page for a mapped repo (~2KB): domains with summaries, the most depended-on symbols, entry points, test layout, and known issues (duplications/cycles/orphans). Call FIRST in a new session instead of exploring; then codeweb_find/explain to go deeper.' }),
-  codeweb_find: () => ({ argv: (a) => [a.query],
+  codeweb_find: () => ({ argv: () => [], pos: (a) => [a.query],
     description: 'Concept search when you do NOT know the symbol name: free text ("retry handling") -> ranked symbols (identifier/file/domain token match, stemmed, weighted by exports/role/fan-in). Deterministic, no embeddings. Start here when orienting; feed the top id to codeweb_explain.' }),
   // API F5: `full` used to ALSO flip caller rendering to whole bodies (--full-bodies) — two
   // meanings on one switch, so "all callers as windows" was unaskable. `bodies` owns the rendering
   // now; `full` is only the unabridged-list switch, like everywhere else.
   codeweb_context: (s) => ({
     valid: (a) => (a.bodies != null && a.bodies !== 'windows' && a.bodies !== 'full') ? `argument bodies must be "windows" or "full" (got ${JSON.stringify(a.bodies)})` : null,
-    argv: (a) => [a.symbol, ...(a.bodies === 'full' ? ['--full-bodies'] : []), ...(a.window != null ? ['--window', String(a.window)] : [])],
+    pos: (a) => [a.symbol],
+    argv: (a) => [...(a.bodies === 'full' ? ['--full-bodies'] : []), ...(a.window != null ? ['--window', String(a.window)] : [])],
     description: `Bounded edit window for a symbol in ONE call: its body, direct callers as CALL-SITE WINDOWS (±3 lines around each use — the lines that break if the contract changes), callees (location-only), and the impact set. Budgeted: ${s.budget.value} callers by default (full:true for the unabridged lists); bodies:"full" switches callers to whole caller bodies (large).` }),
   codeweb_refresh: () => ({
     valid: (a) => a.snapshot && a.baseline ? 'choose baseline:true BEFORE editing or snapshot:true AFTER editing, not both' : null,
@@ -367,7 +369,7 @@ function handleMap(id, args, meta) {
     reply(id, { content: [{ type: 'text', text: JSON.stringify({ ok: analysis?.status !== 'incomplete', ...(analysis ? { analysis } : {}), graph: graphPath, summary: `mapped ${target}: ${stats}`, artifacts: { report: join(out, 'report.html'), optimize: join(out, 'optimize.md') } }) }] });
   };
   // map is a WRITER keyed by resolve(out) — two maps on one out serialize; queued readers wait (I2).
-  enqueueChild(id, { kind: 'writer', key: out, tool: 'codeweb_map', bin: scriptOf('run.mjs'), argv: [target, '--out-dir', out], stdio: ['ignore', 'ignore', 'pipe'], timeoutMs: 300_000, onStderr, onSettle });
+  enqueueChild(id, { kind: 'writer', key: out, tool: 'codeweb_map', bin: scriptOf('run.mjs'), argv: ['--out-dir', out, '--', target], stdio: ['ignore', 'ignore', 'pipe'], timeoutMs: 300_000, onStderr, onSettle });
 }
 
 // THE spawned-tool reply shaper (shared by the generic tool path and the #33 diff spawn fallback):
@@ -429,7 +431,7 @@ function handleDiff(id, args, tool) {
   // between extraction and comparison. Validate/load the baseline in the child after waiting.
   if (args.refresh) return enqueueChild(id, {
     kind: 'writer', key: dirname(afterAbs), tool: tool.name, bin: tool.bin,
-    argv: [beforeArg === 'baseline' ? 'baseline' : beforeAbs, afterAbs, '--refresh', '--json'],
+    argv: ['--refresh', '--json', '--', beforeArg === 'baseline' ? 'baseline' : beforeAbs, afterAbs],
     stdio: ['ignore', 'pipe', 'pipe'], timeoutMs: SPAWN_TIMEOUT_MS, onSettle: spawnedToolReply(id, tool),
   });
   const key = dirname(afterAbs); // == queueKeyFor(diff) — the after-workspace
@@ -441,7 +443,7 @@ function handleDiff(id, args, tool) {
     // runs between this -- and enqueueChild's ++, so stdin-close cannot exit in the gap.
     inflight.delete(id);
     pendingAsync--;
-    enqueueChild(id, { kind: 'reader', key, tool: tool.name, bin: tool.bin, argv: [beforeAbs, afterAbs, '--json'], stdio: ['ignore', 'pipe', 'pipe'], timeoutMs: SPAWN_TIMEOUT_MS, onSettle: spawnedToolReply(id, tool) });
+    enqueueChild(id, { kind: 'reader', key, tool: tool.name, bin: tool.bin, argv: ['--json', '--', beforeAbs, afterAbs], stdio: ['ignore', 'pipe', 'pipe'], timeoutMs: SPAWN_TIMEOUT_MS, onSettle: spawnedToolReply(id, tool) });
   };
   const attempt = () => {
     if (entry.cancelled) { inflight.delete(id); asyncDone(); return; } // cancel while awaiting → suppress reply (I5)
@@ -464,6 +466,37 @@ function handleDiff(id, args, tool) {
     inflight.delete(id); asyncDone();
   };
   wsOf(key).writerTail.then(attempt, attempt); // I6: await the after-workspace writer tail first
+}
+
+// ---- child argv (MCP-01 / SEC-04) --------------------------------------------------------------
+// THE one builder for a spawned tool's argv. No caller-chosen string may become a child flag:
+// flags (each caller value only ever as a flag's VALUE) come first, then `--`, then positionals —
+// the graph as an ABSOLUTE path, then the tool's pos(a) (symbol/query). lib/cli.mjs parseArgs stops
+// flag parsing at `--`, so {graph:"--write"} or {symbol:"--help"} stay literal values.
+// evidence: the evidence-mode flags; those calls skip budget injection, and context's evidence
+// mode carries no rendering flags (context-pack validates them as explicit evidence inputs).
+function childArgv(tool, args, graphPath, { evidence = null } = {}) {
+  const flags = [], pos = [];
+  if (graphPath) {
+    // #11: annotate's CLI addresses the WORKSPACE (--dir beside the graph), not the graph file.
+    if (tool.dirFromGraph) flags.push('--dir', dirname(resolve(graphPath)));
+    else pos.push(resolve(graphPath));
+  }
+  if (tool.pos) pos.push(...tool.pos(args));
+  if (evidence) {
+    if (tool.name !== 'codeweb_context') flags.push(...tool.argv(args));
+    flags.push(...evidence);
+  } else {
+    flags.push(...tool.argv(args));
+    // budget injection: default top-N unless the caller set the budget arg explicitly or asked full
+    if (tool.budget) {
+      const explicit = args[tool.budget.arg];
+      if (explicit != null) flags.push(tool.budget.flag, String(explicit));
+      else if (!args.full) flags.push(tool.budget.flag, String(tool.budget.value));
+      if (args.offset != null && (tool.opt || []).includes('offset')) flags.push('--offset', String(args.offset));
+    }
+  }
+  return [...flags, '--json', '--', ...pos];
 }
 
 // ---- tools/call ------------------------------------------------------------------------------
@@ -529,7 +562,6 @@ function handleToolCall(id, params) {
   if (tool.map) return handleMap(id, args, params && params._meta);
   if (tool.name === 'codeweb_diff') return handleDiff(id, args, tool); // #33: in-process from cachedGraph, spawn fallback
 
-  const cliArgs = [];
   let graphPath = null;
   if (!tool.graphless) {
     graphPath = args.graph || discoverGraph();
@@ -539,17 +571,19 @@ function handleToolCall(id, params) {
       if (marker) return errResult(id, `this repo was previously found to have no natively-supported source (marker: ${marker}) — codeweb's extractor cannot map it. In Claude Code, the /codeweb command's AGENT FALLBACK maps it by reading. Delete the marker file to retry codeweb_map.`);
       return errResult(id, NO_GRAPH);
     }
-    // #11: annotate's CLI addresses the WORKSPACE (--dir beside the graph), not the graph file.
-    if (tool.dirFromGraph) cliArgs.push('--dir', dirname(resolve(graphPath)));
-    else cliArgs.push(graphPath);
+    // MCP-01: the graph is a PATH, never argv text. Resolve it and require an existing regular
+    // file before any fast path, receipt bump or child sees it: {graph:"--write"} is the file
+    // <cwd>/--write, which does not exist, so the call ends here with nothing written.
+    graphPath = resolve(graphPath);
+    let isFile = false;
+    try { isFile = statSync(graphPath).isFile(); } catch { /* absent */ }
+    if (!isFile) return errResult(id, graphNotFound(graphPath));
   }
 
   // Evidence modes deliberately precede ordinary cache guards, default budgets and auto-refresh.
   // Queue record writers explicitly without changing the ordinary context/review scheduling.
   if (evidenceMode) {
-    const argv = tool.name === 'codeweb_context'
-      ? [graphPath,args.symbol,...evidenceCliArgs(args),'--json']
-      : [graphPath,...tool.argv(args),...evidenceCliArgs(args),'--json'];
+    const argv = childArgv(tool, args, graphPath, { evidence: evidenceCliArgs(args) });
     return enqueueChild(id, {
       kind: tool.name === 'codeweb_context' && args.evidenceReceipt ? 'reader' : 'writer',
       key: queueKeyFor(tool,args,graphPath), tool:tool.name, bin:tool.bin, argv,
@@ -696,14 +730,6 @@ function handleToolCall(id, params) {
       return reply(id, { content: [{ type: 'text', text: JSON.stringify(receiptPayload(resolve(graphPath))) }] });
     } catch { /* fall through to the spawned artifact (identical graph-not-found errResult) */ }
   }
-  cliArgs.push(...tool.argv(args));
-  // budget injection: default top-N unless the caller set the budget arg explicitly or asked full
-  if (tool.budget) {
-    const explicit = args[tool.budget.arg];
-    if (explicit != null) cliArgs.push(tool.budget.flag, String(explicit));
-    else if (!args.full) cliArgs.push(tool.budget.flag, String(tool.budget.value));
-    if (args.offset != null && (tool.opt || []).includes('offset')) cliArgs.push('--offset', String(args.offset));
-  }
   const bin = tool.bin || QUERY;
   // AC-11: compute the call-time staleness verdict for spawned graph-consuming tools so the reply
   // shaper can annotate it (memoized per burst — staleOnce). refresh is the fix itself, stats is
@@ -721,7 +747,7 @@ function handleToolCall(id, params) {
   enqueueChild(id, {
     kind: WRITER_TOOLS.has(tool.name) ? 'writer' : 'reader',
     key: queueKeyFor(tool, args, graphPath),
-    tool: tool.name, bin, argv: [...cliArgs, '--json'],
+    tool: tool.name, bin, argv: childArgv(tool, args, graphPath),
     stdio: [tool.input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     input: tool.input ? (tool.input(args) || '') : undefined,
     timeoutMs: SPAWN_TIMEOUT_MS,
@@ -790,4 +816,4 @@ if (isMain) {
 }
 
 // Exported for unit tests (the server side-effects are gated behind isMain above).
-export { queueKeyFor, TOOLS };
+export { queueKeyFor, TOOLS, childArgv };

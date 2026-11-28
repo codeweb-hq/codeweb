@@ -89,7 +89,8 @@ export function createWorkspaceQueue({ trace, begin, end }) {
         if (!(entry && entry.cancelled)) spec.onSettle({ code, out, errBuf, timedOut }); // cancel suppresses the reply (I5)
         releaseAll(); resolve_();
       };
-      try { child = spawn(process.execPath, [spec.bin, ...spec.argv], { stdio: spec.stdio }); }
+      // SEC-04: CODEWEB_MCP=1 tells every child it runs under the MCP server (codemod refuses --write).
+      try { child = spawn(process.execPath, [spec.bin, ...spec.argv], { stdio: spec.stdio, env: { ...process.env, CODEWEB_MCP: '1' } }); }
       catch (e) { errBuf = (e && e.message) || 'spawn failed'; return finish(null); }
       if (entry) entry.kill = () => { try { child.kill('SIGKILL'); } catch { /* raced exit */ } };
       trace('start', { id, tool, ws: key, pid: child.pid });

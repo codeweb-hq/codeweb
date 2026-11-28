@@ -156,6 +156,10 @@ export function emitText(text, code = 0) {
   finish(code);
 }
 
+/** The one missing-graph message: the CLI dies with it, and the MCP server's pre-spawn graph
+ *  check (MCP-01) returns it verbatim so both transports say the same thing. */
+export const graphNotFound = (abs) => `graph not found: ${abs} — build it first (run /codeweb, or: node scripts/run.mjs <target> --out-dir <target>/.codeweb)`;
+
 /**
  * Resolve the graph path from an explicit arg, the CODEWEB_WS workspace, or — #5 — the nearest
  * `.codeweb/graph.json` above the cwd (the same walk-up the hooks and MCP server already use, via
@@ -181,7 +185,7 @@ export function loadGraph(pathArg, { usage = null } = {}) {
     ].join('\n'), 2);
   }
   const abs = resolve(graphPath);
-  if (!existsSync(abs)) die(`graph not found: ${abs} — build it first (run /codeweb, or: node scripts/run.mjs <target> --out-dir <target>/.codeweb)`, 2);
+  if (!existsSync(abs)) die(graphNotFound(abs), 2);
   let graph;
   try { graph = normalizeGraph(JSON.parse(readFileSync(abs, 'utf8'))); }
   catch (e) { die(`${e.code === 'INVALID_GRAPH' ? 'invalid graph' : 'invalid JSON'} in ${abs}: ${e.message}`, 2); }

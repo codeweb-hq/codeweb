@@ -34,6 +34,9 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
 });
 const { json, merge, into } = opts, doWrite = opts.write, opp = opts.opportunity;
 if (opp == null && merge == null) die(USAGE, 2);
+// SEC-04 defense in depth: the MCP server runs every child with CODEWEB_MCP=1 and serves codemod
+// as plan-only. Even if a future argv bug smuggles --write through, refuse before touching source.
+if (doWrite && process.env.CODEWEB_MCP === '1') die('codemod: --write is not available through MCP (plan-only there). Run codemod.mjs --write from a terminal to apply the plan.', 2);
 
 // API F7: codemod died on usage before loadGraph could discover — no walk-up. The graph
 // positional is optional now; THE one loader resolves arg -> CODEWEB_WS -> nearest .codeweb.
