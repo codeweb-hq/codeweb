@@ -254,6 +254,15 @@ const lstatOrNull = (p) => { try { return lstatSync(p); } catch { return null; }
 const linkRefusal = (p, what = 'it') => new Error(`refusing to write ${p}: ${what} is a symbolic link, and codeweb never writes through links (a cloned repo can commit one that points outside it). Remove the link and run again.`);
 
 /**
+ * The refusal sentence for a workspace path that is a symlink, or null when it is not one. Used by
+ * ensureWorkspace and by codeweb_map, whose `out` an agent chooses (so it gets the default rule).
+ */
+export function symlinkedWorkspaceProblem(ws) {
+  if (!lstatOrNull(ws)?.isSymbolicLink()) return null;
+  return `the workspace ${ws} is a symbolic link (to ${readlinkOrNull(ws)}). codeweb writes its map only into a real .codeweb directory inside the target, so it will not write through the link.`;
+}
+
+/**
  * Vet a map workspace before anything is written into it. Returns { ws, problem }: ws is the
  * directory to write into (null when refused), problem a sentence naming why.
  * Default case (the workspace is <target>/.codeweb): the entry must be a real directory, not a
@@ -275,7 +284,7 @@ export function ensureWorkspace(ws, { explicitOutDir = false, target = dirname(r
   }
   if (!st) return { ws: null, problem: `cannot create the workspace ${ws}` };
   if (st.isSymbolicLink()) {
-    if (!explicitOutDir) return { ws: null, problem: `the workspace ${ws} is a symbolic link (to ${readlinkOrNull(ws)}). codeweb writes its map only into a real .codeweb directory inside the target, so it will not write through the link. Remove it and map again, or pass --out-dir to choose a directory yourself.` };
+    if (!explicitOutDir) return { ws: null, problem: `${symlinkedWorkspaceProblem(ws)} Remove it and map again, or pass --out-dir to choose a directory yourself.` };
     let real = null;
     try { if (statSync(ws).isDirectory()) real = realpathOrNull(ws); } catch { /* dangling */ }
     if (!real) return { ws: null, problem: `the output directory ${ws} is a symbolic link that does not lead to a directory, so codeweb will not write through it.` };

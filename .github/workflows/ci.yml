@@ -26,6 +26,9 @@ jobs:
           #   9  tests/mcp-registry-workflow.test.mjs workflow steps run under bash/jq/sha256sum
           #   4  tests/security-root-confinement.test.mjs  /etc/hosts and POSIX symlink PoCs
           # Recount with `grep -n win32 tests/*.mjs` when a platform skip is added or removed.
+          # Not in that grep: the 14 symlink tests in tests/security-workspace-symlink.test.mjs skip
+          # only when its CAN_SYMLINK probe fails (no symlink rights). GitHub's runners allow
+          # symlinks, so they run and are not counted here; if the probe fails they trip this ceiling.
           - os: windows-latest
             skip_ceiling: 27
     runs-on: ${{ matrix.os }}

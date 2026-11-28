@@ -388,3 +388,31 @@ test('SEC-06: refresh and annotate refuse a symlinked workspace with one line, n
   }
   assert.deepEqual(snapshot(outside), before);
 });
+
+// The agent, not the user, chooses codeweb_map's `out`. An out naming a symlinked `.codeweb` gets the
+// default rule: refused, even when the link points at a directory inside the repo (which passes
+// T1.3's root confinement), so the map never lands in the link target.
+test('SEC-06: codeweb_map refuses an explicit out that names a symlinked .codeweb', LINKS, () => {
+  const repo = join(BASE, 'mcp-out', 'repo');
+  writeTree(repo, SRC);
+  mkdirSync(join(repo, 'elsewhere'));
+  writeFileSync(join(repo, 'elsewhere', 'keep.txt'), VICTIM);
+  symlinkSync(join(repo, 'elsewhere'), join(repo, '.codeweb'), 'dir');
+  const before = snapshot(join(repo, 'elsewhere'));
+
+  const msgs = [
+    { jsonrpc: '2.0', id: 0, method: 'initialize', params: {} },
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'codeweb_map', arguments: { target: repo, out: join(repo, '.codeweb') } } },
+  ];
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], {
+    cwd: repo, encoding: 'utf8', timeout: 120_000,
+    env: { ...process.env, CODEWEB_NO_AUTOREFRESH: '1', CODEWEB_ALLOW_PATHS: '' },
+    input: msgs.map((m) => JSON.stringify(m)).join('\n') + '\n',
+  });
+  const reply = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 1);
+  const text = (reply?.result?.content || []).map((c) => c.text).join('\n');
+
+  assert.equal(reply?.result?.isError, true, `expected a refusal, got: ${text.slice(0, 300)}`);
+  assert.match(text, /\.codeweb is a symbolic link/);
+  assert.deepEqual(snapshot(join(repo, 'elsewhere')), before, 'nothing landed in the link target');
+});

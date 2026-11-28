@@ -38,7 +38,7 @@ import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './l
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
-import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
+import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite, symlinkedWorkspaceProblem } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -367,6 +367,12 @@ function handleMap(id, args, meta) {
     return errResult(id, `target is not a directory: ${target}; point target at the containing code directory (for example: target: ".").`);
   }
   const out = resolve(args.out || join(target, '.codeweb'));
+  // SEC-06: the agent, not the user, chose `out`. One that names a symlinked .codeweb gets the
+  // default rule (refused) rather than the user-chosen --out-dir rule (followed).
+  if (args.out && basename(out) === '.codeweb') {
+    const linked = symlinkedWorkspaceProblem(out);
+    if (linked) return errResult(id, `${linked} Remove the link and map again, or pass out naming a real directory.`);
+  }
   const token = meta && meta.progressToken;
   const onStderr = (chunk) => {
     if (token === undefined || token === null) return;
