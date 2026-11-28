@@ -327,7 +327,9 @@ test('the doc pins are version-synced, so a release cannot leave them behind', (
 
 test('the ledger records gateReposExternal and surfaces WHY when it cannot', () => {
   const wf = read('.github/workflows/acquisition-ledger.yml');
-  assert.match(wf, /gateReposExternal/, 'the Teams demand signal is computed');
+  // T11.2 moved the row computation out of inline workflow JS into the tested buildLedgerRow.
+  assert.match(wf, /render-acquisition\.mjs row/, 'the workflow builds the row with the renderer');
+  assert.match(read('scripts/render-acquisition.mjs'), /gateReposExternal:/, 'the Teams demand signal is computed');
   assert.match(wf, /search\/code/, 'from public code search, per REVENUE §2');
   // The silent-null bug: `curl -sf … || echo '{}'` swallowed the status, so an unusable
   // credential looked identical to a genuine zero-adoption reading.

@@ -1,15 +1,24 @@
 #!/usr/bin/env node
-// Render completed daily npm downloads as a self-contained SVG for the README.
-// The input contains aggregate public counters only. It contains no user-level data.
+// Render completed daily npm downloads as a self-contained SVG, and build the weekly acquisition
+// ledger row plus the CHARTER "Market kill criteria" progress report from public payloads.
+// Every input is an aggregate public counter or a public search result. No user-level data.
+//
+//   node scripts/render-acquisition.mjs <npm-range.json> [output.svg]   render the chart
+//   node scripts/render-acquisition.mjs row --dir <dir> --repo <owner/name> [--ledger <file>]
+//   node scripts/render-acquisition.mjs check-measured [ledger]          exit 1 on a 2-week null
+//   node scripts/render-acquisition.mjs progress [ledger] [charter]      kill-criteria report
 
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const DEFAULT_OUTPUT = resolve(ROOT, 'assets', 'metrics', 'npm-downloads.svg');
+const DEFAULT_LEDGER = resolve(ROOT, 'bench', 'acquisition-ledger.jsonl');
+const DEFAULT_CHARTER = resolve(ROOT, 'CHARTER.md');
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86_400_000;
 
 function xml(value) {
   return String(value)
@@ -143,7 +152,235 @@ export function writeAcquisitionSvg(input, output = DEFAULT_OUTPUT) {
   return { output: resolve(output), days: rows.length };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = writeAcquisitionSvg(process.argv[2], process.argv[3]);
+// ---- The weekly ledger row (PRD-02, PRD-22) ---------------------------------------------------
+
+// The project's own names, current and pre-transfer. Search results from these are never external.
+const SELF_REPOS = ['codeweb-hq/codeweb', 'GhostlyGawd/codeweb'];
+// Paths where a reference to the package means someone configured it, rather than a directory
+// scraper or a README mentioning it: MCP client configs, Claude and Codex settings, a package
+// manifest, or a CI workflow.
+const CONFIG_PATH = /(^|\/)(\.?mcp\.json|claude_desktop_config\.json|package\.json)$|(^|\/)\.claude\/settings(\.local)?\.json$|(^|\/)\.codex\/config\.toml$|(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/;
+const STAFF_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+const NOT_A_REPORT_LABELS = new Set(['spam', 'invalid']);
+// The fields the market kill criteria and their sensors depend on. Two null weeks in a row fail
+// the ledger job: an unknown that stays unknown hides the only adoption signal the charter has.
+export const DEMAND_FIELDS = ['gateReposExternal', 'externalConfigRefs', 'externalIssueAuthors'];
+
+const answered = (search) => search != null && Number.isFinite(search.total_count);
+
+function externalRepoSet(search, { repository, pathFilter = null }) {
+  if (!answered(search)) return null;
+  const self = new Set([repository, ...SELF_REPOS].filter(Boolean).map((r) => r.toLowerCase()));
+  const repos = new Set();
+  for (const item of Array.isArray(search.items) ? search.items : []) {
+    const name = item?.repository?.full_name;
+    if (typeof name !== 'string' || self.has(name.toLowerCase())) continue;
+    if (pathFilter && !pathFilter.test(String(item.path || ''))) continue;
+    repos.add(name.toLowerCase());
+  }
+  return repos;
+}
+
+// True when the registry shows a version published inside the npm reporting window: those weeks
+// are dominated by mirrors and scanners pulling the new version, so they are not read as demand.
+function releaseInWindow(registry, start, end) {
+  const time = registry?.time;
+  if (!time || typeof time !== 'object' || !ISO_DAY.test(start) || !ISO_DAY.test(end)) return null;
+  return Object.entries(time).some(([version, at]) => version !== 'created' && version !== 'modified'
+    && typeof at === 'string' && at.slice(0, 10) >= start && at.slice(0, 10) <= end);
+}
+
+function countExternalIssueAuthors(search, maintainers) {
+  if (!answered(search)) return null;
+  const staff = new Set(maintainers.map((m) => m.toLowerCase()));
+  const authors = new Set();
+  for (const issue of Array.isArray(search.items) ? search.items : []) {
+    const login = issue?.user?.login;
+    if (typeof login !== 'string' || staff.has(login.toLowerCase())) continue;
+    if (issue.user.type === 'Bot' || login.endsWith('[bot]')) continue;
+    if (STAFF_ASSOCIATIONS.has(issue.author_association)) continue;
+    // Conservative on purpose: an issue closed as not planned, or labelled spam/invalid, does not
+    // count. A kill criterion that undercounts trips early; one that overcounts never trips.
+    if (issue.state_reason === 'not_planned') continue;
+    if ((issue.labels || []).some((l) => NOT_A_REPORT_LABELS.has(String(l?.name).toLowerCase()))) continue;
+    authors.add(login.toLowerCase());
+  }
+  return authors.size;
+}
+
+// Searches return one page of 100. The counts are exact below that and a lower bound above it,
+// which is the safe direction for thresholds of 25 and 5.
+export function buildLedgerRow({
+  at = new Date().toISOString().slice(0, 10),
+  repository,
+  maintainers = [],
+  npm = {},
+  repo = {},
+  registry = null,
+  gateSearch = null,
+  configSearch = null,
+  issueSearch = null,
+  openIssueSearch = null,
+} = {}) {
+  const downloads = Number.isFinite(npm?.downloads) ? npm.downloads : null;
+  const periodStart = npm?.start ?? null;
+  const periodEnd = npm?.end ?? null;
+  const releaseWeek = downloads == null ? null : releaseInWindow(registry, periodStart, periodEnd);
+  const gateRepos = externalRepoSet(gateSearch, { repository });
+  const configRepos = externalRepoSet(configSearch, { repository, pathFilter: CONFIG_PATH });
+  return {
+    at,
+    npmWeeklyDownloads: downloads,
+    npmPeriodStart: periodStart,
+    npmPeriodEnd: periodEnd,
+    npmReleaseWeek: releaseWeek,
+    npmNonReleaseWeek: releaseWeek === false ? downloads : null,
+    stars: repo?.stargazers_count ?? null,
+    forks: repo?.forks_count ?? null,
+    // repo.open_issues_count counts pull requests too; only an issues-only search is used.
+    openIssues: answered(openIssueSearch) ? openIssueSearch.total_count : null,
+    gateReposExternal: gateRepos ? gateRepos.size : null,
+    externalConfigRefs: gateRepos && configRepos ? new Set([...gateRepos, ...configRepos]).size : null,
+    externalIssueAuthors: countExternalIssueAuthors(issueSearch, maintainers),
+  };
+}
+
+export function readLedgerRows(text) {
+  const rows = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      const row = JSON.parse(line);
+      if (ISO_DAY.test(row?.at)) rows.push(row);
+    } catch {
+      // A torn workflow write must not hide the rows around it.
+    }
+  }
+  return rows.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+// The demand fields recorded as null in each of the last `weeks` rows. A row written before a
+// field existed lacks the key entirely and is not an unmeasured week of it.
+export function unmeasuredStreak(rows, { fields = DEMAND_FIELDS, weeks = 2 } = {}) {
+  const recent = rows.slice(-weeks);
+  if (recent.length < weeks) return [];
+  return fields.filter((field) => recent.every((row) => field in row && row[field] == null));
+}
+
+// ---- CHARTER "Market kill criteria" (R1, PRD-11) -----------------------------------------------
+
+export function readKillCriteria(charterText) {
+  const text = String(charterText);
+  const start = text.indexOf('## Market kill criteria');
+  if (start === -1) return null;
+  const next = text.indexOf('\n## ', start + 1);
+  const body = text.slice(start, next === -1 ? text.length : next);
+  const deadline = /\*\*Deadline: (\d{4}-\d{2}-\d{2})\.\*\*/.exec(body)?.[1];
+  const repos = /At least (\d+) external repos with the gate or MCP configured/.exec(body)?.[1];
+  const authors = /At least (\d+) external issue authors/.exec(body)?.[1];
+  if (!deadline || !repos || !authors) return null;
+  return { deadline, externalRepos: Number(repos), externalIssueAuthors: Number(authors) };
+}
+
+const latestMeasured = (rows, field) => {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    if (Number.isFinite(rows[i][field])) return { value: rows[i][field], at: rows[i].at };
+  }
+  return null;
+};
+
+export function killCriteriaProgress(rows, criteria, { today = new Date().toISOString().slice(0, 10), recent = 8 } = {}) {
+  const goals = [
+    { label: 'external repos configured', field: 'externalConfigRefs', target: criteria.externalRepos },
+    { label: 'external issue authors', field: 'externalIssueAuthors', target: criteria.externalIssueAuthors },
+  ].map((goal) => {
+    const latest = latestMeasured(rows, goal.field);
+    return { ...goal, latest, met: latest != null && latest.value >= goal.target };
+  });
+  const daysLeft = Math.round((Date.parse(criteria.deadline) - Date.parse(today)) / DAY_MS);
+  const allMet = goals.every((g) => g.met);
+  const status = allMet ? 'met' : daysLeft < 0 ? 'tripped' : 'running';
+  const lines = [
+    `Market kill criteria (CHARTER.md) · deadline ${criteria.deadline} · ${daysLeft >= 0 ? `${daysLeft} days left` : `passed ${-daysLeft} days ago`}`,
+    ...goals.map((g) => `  ${g.met ? 'met ' : 'open'}  ${g.label}: ${g.latest ? `${g.latest.value} / ${g.target} (as of ${g.latest.at})` : `not measured / ${g.target}`}`),
+    `  status: ${status === 'met' ? 'both thresholds met' : status === 'tripped' ? 'UNMET at the deadline: stop feature work and run the pivot review' : 'running'}`,
+    '',
+    `Last ${Math.min(recent, rows.length)} ledger rows (npm non-release-week downloads are the demand read; release weeks are mirror spikes):`,
+    '  at          npm/wk  non-release  configured  issue authors  gate repos',
+    ...rows.slice(-recent).map((r) => {
+      const cell = (v, w) => String(v ?? '—').padStart(w);
+      const npm = r.npmReleaseWeek === true ? `${r.npmWeeklyDownloads} (release week)` : '';
+      return `  ${r.at}  ${cell(r.npmWeeklyDownloads, 6)}  ${cell(r.npmNonReleaseWeek, 11)}  ${cell(r.externalConfigRefs, 10)}  ${cell(r.externalIssueAuthors, 13)}  ${cell(r.gateReposExternal, 10)}${npm ? `  ${npm}` : ''}`;
+    }),
+  ];
+  return { status, daysLeft, goals, text: lines.join('\n') };
+}
+
+// ---- CLI ---------------------------------------------------------------------------------------
+
+function readJson(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function flag(args, name, fallback = undefined) {
+  const i = args.indexOf(`--${name}`);
+  return i === -1 ? fallback : args[i + 1];
+}
+
+function appendRow(args) {
+  const dir = flag(args, 'dir');
+  const repository = flag(args, 'repo');
+  if (!dir || !repository) throw new Error('usage: render-acquisition.mjs row --dir <dir> --repo <owner/name> [--ledger <file>]');
+  const ledger = resolve(flag(args, 'ledger', DEFAULT_LEDGER));
+  const input = (name) => readJson(join(dir, `${name}.json`));
+  const row = buildLedgerRow({
+    repository,
+    maintainers: String(process.env.LEDGER_MAINTAINERS || '').split(',').map((s) => s.trim()).filter(Boolean),
+    npm: input('npm') || {},
+    repo: input('repo') || {},
+    registry: input('registry'),
+    gateSearch: input('gate'),
+    configSearch: input('config'),
+    issueSearch: input('issues'),
+    openIssueSearch: input('open-issues'),
+  });
+  appendFileSync(ledger, `${JSON.stringify(row)}\n`);
+  return row;
+}
+
+function cli(argv) {
+  const [command, ...args] = argv;
+  if (command === 'row') {
+    process.stdout.write(`appended: ${JSON.stringify(appendRow(args))}\n`);
+    return 0;
+  }
+  if (command === 'check-measured') {
+    const stale = unmeasuredStreak(readLedgerRows(readFileSync(resolve(args[0] || DEFAULT_LEDGER), 'utf8')));
+    if (!stale.length) return 0;
+    process.stdout.write(`::error::${stale.join(', ')} recorded as null two weeks running. These feed the CHARTER market kill criteria; set the CODE_SEARCH_TOKEN secret (OPERATOR-ACTIONS.md §8) or fix the failing search.\n`);
+    return 1;
+  }
+  if (command === 'progress') {
+    const rows = readLedgerRows(readFileSync(resolve(args[0] || DEFAULT_LEDGER), 'utf8'));
+    const criteria = readKillCriteria(readFileSync(resolve(args[1] || DEFAULT_CHARTER), 'utf8'));
+    if (!criteria) throw new Error('CHARTER.md has no parseable "Market kill criteria" section');
+    const report = killCriteriaProgress(rows, criteria);
+    process.stdout.write(`${report.text}\n`);
+    if (report.status === 'tripped') {
+      process.stdout.write(`::error::Market kill criteria unmet at ${criteria.deadline}. Feature work stops; run the pivot review (CHARTER.md).\n`);
+      return 1;
+    }
+    return 0;
+  }
+  const result = writeAcquisitionSvg(command, args[0]);
   process.stdout.write(`render-acquisition: wrote ${result.output} from ${result.days} completed day(s)\n`);
+  return 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = cli(process.argv.slice(2));
 }

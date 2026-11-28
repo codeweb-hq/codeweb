@@ -37,3 +37,10 @@ jobs:
         run: sh scripts/check --prove-red
       - name: Bench budgets hold (SPEC kill criterion sensor)
         run: npm run bench:all -- --gate
+      # T11.2 (PRD-11, PRD-02): progress against CHARTER.md's dated "Market kill criteria", read
+      # from the acquisition ledger the 06:00 run just appended to, plus its last eight rows.
+      # always(): a red gate must not hide the market read. Fails once the deadline passes with
+      # either threshold unmet, which is the trip the charter asks for.
+      - name: Market kill criteria progress
+        if: always()
+        run: node scripts/render-acquisition.mjs progress

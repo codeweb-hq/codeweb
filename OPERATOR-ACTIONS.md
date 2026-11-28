@@ -283,6 +283,13 @@ Update 2026-09-02: the built-in token now answers this search — the dispatch a
 `CODE_SEARCH_TOKEN` is therefore no longer required to keep the series measured, though it stays
 the documented fallback if the built-in token starts refusing the query again.
 
+Update 2026-11-28 (T11.2): the same token now also feeds `externalConfigRefs`, one of the two
+numbers in `CHARTER.md`'s "Market kill criteria". The rows of 2026-11-16 and 2026-11-23 recorded
+`gateReposExternal: null` again.
+
+The ledger job now fails when any demand field is null two weeks running. If the next run goes
+red on that step, set `CODE_SEARCH_TOKEN` as above.
+
 ## 9. Directory submissions that need your login (2026-09-02)
 
 Three distribution targets cannot be completed without an account, and one is closed for good:
