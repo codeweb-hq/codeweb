@@ -29,6 +29,10 @@ codeweb does not write through a symbolic link in its `.codeweb` workspace. A ma
 The CI gate does not append its `--history` file through a symlink or a hard link. `--serve`
 refuses a request whose real path is outside the served directory.
 
+`--serve` also refuses (403) a request whose `Host` header is not `127.0.0.1`, `localhost` or
+`[::1]` with the bound port, so a web page cannot read the workspace by pointing its own hostname
+at 127.0.0.1 (DNS rebinding).
+
 codeweb does not:
 
 - execute target code
