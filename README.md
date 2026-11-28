@@ -103,9 +103,10 @@ installing anything.
 
 **Pin the Action to a release tag**, not a moving branch: a floating ref can change your gate's
 verdict semantics under you. The Action runs the codeweb code from that same tag, so one pin fixes
-the engine too. The
-workflow YAML, the monorepo matrix form, and every input live in
+the engine too. The workflow YAML, the monorepo matrix form, and every input live in
 [`docs/ci-gate.md`](docs/ci-gate.md).
+
+Action releases up to v0.16.1 still clone codeweb `main` unless you also set `codeweb-ref` to the same tag.
 
 Want the gate hosted — no workflow YAML, cached base graphs, and history across every repo in the
 org? That is the planned scope of [codeweb Teams](https://codeweb-hq.github.io/codeweb/pricing.html), the paid half of

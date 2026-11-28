@@ -64,7 +64,7 @@ runs:
           echo "codeweb gate: using the job's Node $(node --version)"
           echo "ready=true" >> "$GITHUB_OUTPUT"
         else
-          echo "::notice::codeweb gate needs Node 22 or newer and the job has none, so the Action installs Node 22. Later steps in this job also see Node 22. To keep your own version, set up Node 22+ before the gate or run the gate in its own job."
+          echo "::notice::codeweb gate needs Node 22 or newer, and the job's Node is missing or older than 22, so the Action installs Node 22. Later steps in this job also see Node 22. To keep your own version, set up Node 22+ before the gate or run the gate in its own job."
           echo "ready=false" >> "$GITHUB_OUTPUT"
         fi
     - name: Set up Node
@@ -79,22 +79,28 @@ runs:
       # `uses:` line, so the engine sits three levels above this action's directory. Running it from
       # there means `uses: …@<tag or sha>` pins the code that runs, with no clone of a moving branch.
       # The root goes out as a step output: inside a nested `uses:` step (github-script below),
-      # GITHUB_ACTION_PATH names that action's directory, not this one.
-      # codeweb-ref stays as an explicit override. LNG-F3b: `git clone --branch <sha>` fails, so a
+      # GITHUB_ACTION_PATH names that action's directory, not this one. No `cd && pwd`: under Git
+      # Bash on Windows that turns D:\a\... into /d/a/..., which Node in github-script cannot import.
+      # codeweb-ref stays as an explicit override, validated before it is echoed or reaches git (a
+      # leading `-` would be read as a git option). LNG-F3b: `git clone --branch <sha>` fails, so a
       # sha falls back to a full clone + checkout. Env-passed, never inline-interpolated.
       env:
         CODEWEB_REF: ${{ inputs.codeweb-ref }}
       run: |
         if [ -n "$CODEWEB_REF" ]; then
-          echo "::warning::codeweb-ref is set, so the gate runs codeweb cloned at that ref instead of the code pinned by this Action's uses: ref. Remove codeweb-ref and pin the Action to a release tag or commit sha instead."
-          echo "Cloning codeweb at $CODEWEB_REF"
+          case "$CODEWEB_REF" in
+            -*|*[!A-Za-z0-9._/-]*)
+              echo "::error::codeweb-ref must be a branch, tag, or commit sha made of letters, digits, '.', '_', '/' and '-', and must not start with '-'."
+              exit 1 ;;
+          esac
+          echo "::warning::codeweb-ref is set to $CODEWEB_REF, so the gate runs codeweb cloned at that ref instead of the code pinned by this Action's uses: ref. Remove codeweb-ref and pin the Action to a release tag or commit sha instead."
           root="$RUNNER_TEMP/codeweb"
           if ! git clone --depth 1 --branch "$CODEWEB_REF" https://github.com/codeweb-hq/codeweb.git "$root" 2>/dev/null; then
             git clone https://github.com/codeweb-hq/codeweb.git "$root"
             git -C "$root" checkout --quiet "$CODEWEB_REF"
           fi
         else
-          root=$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)
+          root="$GITHUB_ACTION_PATH/../../.."
           if [ ! -f "$root/scripts/ci-gate.mjs" ]; then
             echo "::error::codeweb gate could not find scripts/ci-gate.mjs next to the Action (looked in $root)."
             exit 1

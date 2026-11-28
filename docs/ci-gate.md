@@ -53,6 +53,9 @@ moving ref can change your gate's verdict semantics under you.
 That one pin covers everything. The runner downloads the codeweb repository at the ref in your
 `uses:` line, and the Action runs the gate from that download. It clones nothing at run time.
 
+Action releases up to v0.16.1 still clone codeweb `main` unless you also set `codeweb-ref` to the same tag.
+On those releases, add that input with the tag you pin.
+
 `codeweb-ref` is a deprecated override. Leave it unset. If you set it to a branch, tag, or commit
 sha, the Action clones codeweb at that ref and runs that code instead, and the job log shows a
 warning, because the Action pin no longer covers the code that runs.

@@ -222,6 +222,52 @@ test('t5_2 T1.7: the comment script loads gate-sticky from the Action checkout a
   }
 });
 
+test('t5_2 SEC-07: codeweb-ref is validated before it is echoed or reaches git', bashTest, () => {
+  const dir = tmpDir('codeweb-action-badref-');
+  try {
+    for (const ref of ['--upload-pack=touch /tmp/pwned', 'v1;id', 'v1 v2', '-v1', 'main\n::error::x']) {
+      const gitLog = join(dir, 'git.log');
+      const bin = fakeBin(dir, { git: `echo "git $*" >> "${gitLog}"; exit 0` });
+      const r = runStep('Locate codeweb', dir, {
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_ACTION_PATH: join(PLUGIN_ROOT, '.github', 'actions', 'codeweb-gate'),
+        RUNNER_TEMP: dir,
+        CODEWEB_REF: ref,
+      });
+      assert.notEqual(r.status, 0, `${JSON.stringify(ref)} must be rejected`);
+      assert.match(r.stdout, /::error::codeweb-ref must be/, `${JSON.stringify(ref)}: names the rule`);
+      assert.equal(existsSync(gitLog), false, `${JSON.stringify(ref)}: git never runs`);
+      assert.ok(!r.stdout.includes(ref), `${JSON.stringify(ref)}: a rejected ref is never echoed`);
+    }
+  } finally { cleanup(dir); }
+});
+
+test('t5_2: the engine root keeps the runner\'s native path (no pwd), so Windows github-script can import from it', () => {
+  const run = stepRun('Locate codeweb');
+  assert.match(run, /root="\$GITHUB_ACTION_PATH\/\.\.\/\.\.\/\.\."/);
+  assert.doesNotMatch(run, /\bpwd\b/, 'pwd turns D:\\a\\… into /d/a/… under Git Bash, which Node cannot import from');
+});
+
+// v0.16.1 and earlier Action releases still default codeweb-ref to main and clone it. The docs
+// pin v0.16.1 and go live at merge, before the release that ships the pinned-checkout Action, so
+// they carry a caveat until then. Once package.json moves past 0.16.1, the caveat must go.
+const CAVEAT = /Action releases up to v0\.16\.1 still clone codeweb `main` unless you also set `codeweb-ref` to the same tag/;
+const pastLastCloningRelease = (() => {
+  const [a, b, c] = VERSION.split(/[.-]/).map(Number);
+  return a > 0 || b > 16 || (b === 16 && c > 1);
+})();
+
+test('t5_2: docs carry the v0.16.1 cloning caveat until the release that ships this Action, then drop it', () => {
+  for (const file of ['docs/ci-gate.md', 'README.md']) {
+    const has = CAVEAT.test(read(file));
+    if (pastLastCloningRelease) {
+      assert.equal(has, false, `${file}: ${TAG} ships the pinned-checkout Action, so remove the v0.16.1 cloning caveat`);
+    } else {
+      assert.equal(has, true, `${file}: while the docs pin ${TAG}, warn that it still clones main without codeweb-ref`);
+    }
+  }
+});
+
 // ---- the consumer's Node version is left alone (OPS-35) ----------------------------------------
 
 test('t5_2 OPS-35: setup-node runs only when the job has no Node >= 22', bashTest, () => {
@@ -234,7 +280,7 @@ test('t5_2 OPS-35: setup-node runs only when the job has no Node >= 22', bashTes
       const r = runStep('Check Node', dir, { PATH: bin });
       assert.equal(r.status, 0, `${major}: ${r.stdout}${r.stderr}`);
       assert.equal(r.outputs.ready, ready, `Node ${major ?? 'missing'} → ready=${ready}`);
-      if (ready === 'false') assert.match(r.stdout, /::notice::/, 'installing Node 22 is announced, since later steps will see it');
+      if (ready === 'false') assert.match(r.stdout, /::notice::.*the job's Node is missing or older than 22/, 'installing Node 22 is announced, since later steps will see it');
     }
   } finally { cleanup(dir); }
   const setup = stepBlock('Set up Node');
