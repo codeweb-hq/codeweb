@@ -11,6 +11,7 @@ and the README's numbers.
 |---|---|
 | `run-all.mjs` | Re-runs every deterministic harness and re-derives every number (`node bench/run-all.mjs`) |
 | `all.mjs` | The standing budget gate behind the published promises (`npm run bench:all -- --gate` to publish new timings, `-- --check` to enforce them without rewriting the receipt) |
+| `tests/` | Wall-clock timing and scaling tests (`npm run test:bench`, run by the CI bench job). They measure milliseconds, so they stay out of `npm test`, which gates every edit and commit |
 | `experiments/` | The instruments: oracle A/B, determinism, detection accuracy, edit safety, performance, the efficiency pilot, the agent A/Bs, and the replay benchmark (`replay-mine.mjs` → `replay-ab.workflow.js` → `replay-analyze.mjs`) |
 | `results/` | Frozen outputs, committed verbatim — including the nulls and one discarded pilot (`replay-ab-pilot.json`, kept with its flaws documented) |
 | `lib/` | Shared oracles + statistics used by the harnesses (self-contained; no runtime deps) |

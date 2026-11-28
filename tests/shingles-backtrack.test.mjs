@@ -8,13 +8,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tokenize, shingles, jaccard } from '../scripts/lib/shingles.mjs';
 
-test('unterminated quotes tokenize in linear time, not exponential', () => {
+// QA-07: no wall-clock budget. The old pattern on this input backtracks exponentially, i.e. it
+// never returns at all; the linear one returns in milliseconds. Completing is the assertion, and
+// the test timeout (four orders of magnitude above the linear cost) turns a regression into a red
+// test instead of a hung suite.
+test('unterminated quotes tokenize in linear time, not exponential', { timeout: 60000 }, () => {
   const evil = "const x = 1;\nit's prose with no closing quote " + 'alpha beta gamma '.repeat(5000);
-  const t0 = performance.now();
   const toks = tokenize(evil);
-  const ms = performance.now() - t0;
   assert.ok(toks.length > 10000, 'the tail still tokenizes');
-  assert.ok(ms < 2000, `linear-time: took ${Math.round(ms)}ms`);
 });
 
 test('string collapsing semantics are unchanged', () => {
