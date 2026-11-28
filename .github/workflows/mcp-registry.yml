@@ -6,6 +6,9 @@
 # GITHUB_TOKEN-created events never trigger other workflows (the same recursion guard the
 # release runbook documents for tags). workflow_run is exempt — it fires on the release
 # workflow's completion regardless of token, and the job gates on its success.
+#
+# tests/mcp-registry-workflow.test.mjs runs every `run:` block below with stub binaries; keep the
+# step names and the MCP_PUBLISHER_* keys in step with it.
 name: mcp-registry
 on:
   workflow_run:
@@ -21,34 +24,80 @@ jobs:
     # workflow_run fires on completion regardless of outcome — only republish after a
     # successful release (manual dispatch always runs).
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    env:
+      # The job holds id-token: write, so the publisher binary is pinned and checksum-verified
+      # before it runs (OPS-24, SEC-09). To bump: take the mcp-publisher_linux_amd64.tar.gz line
+      # from that release's registry_<version>_checksums.txt, then run `mcp-publisher validate`
+      # locally (a new publisher can require a newer server.json $schema).
+      MCP_PUBLISHER_VERSION: v1.8.21
+      MCP_PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Install mcp-publisher
         run: |
-          set -euo pipefail
-          OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-          for ARCH in "$(uname -m)" amd64; do
-            URL="https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_${OS}_${ARCH}.tar.gz"
-            if curl -sfL "$URL" | tar xz mcp-publisher 2>/dev/null; then break; fi
-          done
-          test -x mcp-publisher
+          TARBALL=mcp-publisher_linux_amd64.tar.gz
+          curl -sfL --retry 3 -o "$RUNNER_TEMP/$TARBALL" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${TARBALL}"
+          echo "${MCP_PUBLISHER_SHA256}  $RUNNER_TEMP/$TARBALL" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$TARBALL" mcp-publisher
           ./mcp-publisher --version
+      - name: Validate server.json
+        # Schema errors are permanent; catch them here instead of burning the publish retries.
+        run: ./mcp-publisher validate
       - name: Wait for the npm version to be visible
         # The registry validates the npm package before accepting server.json. Right after a release
         # npm can answer 404 for the new version for a minute or two (the 2026-10-02 run failed on this).
         run: |
           V="$(jq -r .version server.json)"; N="$(jq -r '.packages[0].identifier' server.json)"
+          NAME="$(jq -r .name server.json)"
           for _ in $(seq 30); do
-            npm view "$N@$V" version >/dev/null 2>&1 && { echo "$N@$V is visible on npm"; exit 0; }
+            if npm view "$N@$V" version >/dev/null 2>&1; then
+              echo "$N@$V is visible on npm"
+              # The registry checks the package's mcpName against server.json's name. A mismatch
+              # never heals by retrying, so stop here with the reason.
+              GOT="$(npm view "$N@$V" mcpName 2>/dev/null || true)"
+              if [ "$GOT" != "$NAME" ]; then
+                echo "::error::$N@$V has mcpName '$GOT' but server.json is '$NAME'; release a version that carries it"
+                exit 1
+              fi
+              exit 0
+            fi
             sleep 20
           done
           echo "::error::$N@$V not visible on npm after 10 minutes"; exit 1
-      - name: Login (GitHub OIDC)
-        run: ./mcp-publisher login github-oidc
       - name: Publish server.json
-        run: ./mcp-publisher publish
-      - name: Verify the listing
+        # 10 attempts, 30 s apart: the 0.16.0 publish was lost to one transient 400. Log in on every
+        # attempt because the registry token from the OIDC exchange is short-lived.
         run: |
-          sleep 10
-          curl -sf 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb' | tee /tmp/reg.json
-          grep -q '"codeweb"\|/codeweb' /tmp/reg.json
+          for attempt in $(seq 10); do
+            if ./mcp-publisher login github-oidc && ./mcp-publisher publish; then
+              echo "published on attempt $attempt"; exit 0
+            fi
+            if [ "$attempt" -lt 10 ]; then
+              echo "::warning::publish attempt $attempt/10 failed; retrying in 30 s"
+              sleep 30
+            fi
+          done
+          echo "::error::mcp-publisher publish failed 10 times"; exit 1
+      - name: Verify the listing
+        # Pass only when the registry marks server.json's own name@version as latest, so a stale
+        # entry under the old io.github.GhostlyGawd name cannot satisfy the check.
+        run: |
+          NAME="$(jq -r .name server.json)"; V="$(jq -r .version server.json)"
+          for _ in $(seq 6); do
+            sleep 10
+            if curl -sf 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb' > "$RUNNER_TEMP/reg.json" \
+              && jq -e --arg n "$NAME" --arg v "$V" \
+                '[.servers[] | select(.server.name == $n and .server.version == $v
+                   and ._meta["io.modelcontextprotocol.registry/official"].isLatest == true)] | length > 0' \
+                "$RUNNER_TEMP/reg.json" > /dev/null; then
+              echo "$NAME@$V is the latest registry listing"; exit 0
+            fi
+          done
+          echo "::error::the registry does not list $NAME@$V as latest"
+          jq -c '.servers[]? | [.server.name, .server.version, ._meta["io.modelcontextprotocol.registry/official"].isLatest]' \
+            "$RUNNER_TEMP/reg.json" || true
+          exit 1
