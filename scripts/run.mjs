@@ -22,7 +22,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { SCAN_CACHE_NAME, parseArgs, rejectExtra, parsePort, PORT_RANGE_HINT } from './lib/cli.mjs';
-import { ensureWorkspace, safeWrite, workspaceIsLocal } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
+import { ensureWorkspace, safeWrite, workspaceIsLocal, originKeyStatus } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
 import { recordMap } from './lib/stats.mjs';                   // RETENTION §4: firstMapAt/lastMapAt/mapCount
@@ -336,6 +336,16 @@ if (!partial) try {
 } catch { /* sidecar is best-effort */ }
 
 if (opts.coverage) run('coverage', S('scripts/coverage.mjs'), [join(ws, 'graph.json'), resolve(opts.coverage)], false); // #13
+
+// SEC-02: the hooks and the MCP server serve this map only if this machine vouched for it. When
+// vouching failed (no writable home for the key), say so once: otherwise their "run codeweb_map"
+// notice would send the agent back here in a loop. A key others can read is worth one line too.
+{
+  const { problem, warning } = originKeyStatus({ create: true });
+  if (problem || !workspaceIsLocal(join(ws, 'graph.json'))) {
+    console.error(`[run] warning: ${problem || 'codeweb could not record that this machine built the map'}; the hooks and the MCP server will not use this map until it can (see SECURITY.md).`);
+  } else if (warning) console.error(`[run] warning: ${warning}.`);
+}
 
 // CLI.md 5.1/6.1: everything from here down is the RESULT — it prints on stdout so pipes and
 // `2>/dev/null` both work. --json replaces the whole text block with ONE machine-readable line

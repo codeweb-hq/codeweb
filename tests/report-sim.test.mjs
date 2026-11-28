@@ -5,6 +5,7 @@
 // deterministic function of its seed (seeded/no-random, insertion-order iteration, slice-independent
 // arithmetic) — the physics changes for #35 are tuned against the lab, but determinism is a wall.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSyntheticW, loadGStepChunk, runToSettle } from '../bench/experiments/report-sim-lab.mjs';

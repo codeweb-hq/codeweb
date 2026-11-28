@@ -4,6 +4,7 @@
 
 import { callersOf, calleesOf, testersOf, impactOf, fanInOf } from './graph-ops.mjs';
 import { callerReliance, relianceLine } from './reliance.mjs';
+import { agentText } from './trust.mjs';
 import { coverageNote } from './coverage.mjs'; // #13: measured-execution facts on the card
 
 /** Build the bounded explain card for each id. Identical to what `explain.mjs` always emitted. */
@@ -41,7 +42,9 @@ export function buildCards(graph, index, reader, ids) {
       topCallees: topBy(callees, 5),
       tests: tests.slice(0, 3),
       findings,
-      summary: `${n.kind} ${n.label} (${n.role || 'product'}, ${n.domain}) — ${callers.length} caller(s), ${tests.length} test(s), blast ${blast.length} across ${blastDomains.length} domain(s)${findings.length ? `; in ${findings.length} finding(s)` : ''}${relianceLine(reliance) ? `; ${relianceLine(reliance)}` : ''}${caveat ? `; ⚠ ${caveat}` : ''}${n.covered === false && graph.meta?.coverage ? '; ⚠ NOT covered by the recorded test run' : ''}`,
+      // SEC-02/SEC-03: the summary is one line of codeweb's own words around repository names; the
+      // names are escaped and quoted the way the brief renders them.
+      summary: `${agentText(n.kind)} ${agentText(n.label)} (${agentText(n.role || 'product')}, ${agentText(n.domain)}) — ${callers.length} caller(s), ${tests.length} test(s), blast ${blast.length} across ${blastDomains.length} domain(s)${findings.length ? `; in ${findings.length} finding(s)` : ''}${relianceLine(reliance) ? `; ${relianceLine(reliance)}` : ''}${caveat ? `; ⚠ ${caveat}` : ''}${n.covered === false && graph.meta?.coverage ? '; ⚠ NOT covered by the recorded test run' : ''}`,
     };
   });
 }

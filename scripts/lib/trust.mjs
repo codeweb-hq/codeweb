@@ -28,7 +28,7 @@
 // sentence) for "refused". The write-side helpers (safeWrite, safeRemove, atomicWrite) throw an
 // Error naming the refused path, so a caller's existing best-effort catch keeps working.
 
-import { realpathSync, readFileSync, lstatSync, readlinkSync, readdirSync, mkdirSync, statSync, writeFileSync, renameSync, rmSync, openSync, fstatSync, writeSync, closeSync, constants } from 'node:fs';
+import { realpathSync, readFileSync, lstatSync, readlinkSync, readdirSync, mkdirSync, statSync, writeFileSync, renameSync, rmSync, openSync, fstatSync, writeSync, closeSync, linkSync, constants } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -432,30 +432,79 @@ export function foreignGraphProblem(graphPath) {
 }
 
 /**
- * The per-user HMAC key (32 bytes), or null when there is none and `create` is false, or when it
- * cannot be read or created (a read-only home: maps still build, they just are not vouched for).
- * A key that is a symlink or not 64 hex characters is refused rather than repaired.
+ * The per-user HMAC key and what is wrong with it. Returns { key, path, problem, warning }:
+ * key — 32 bytes, or null; problem — a sentence naming why there is no usable key (null when
+ * there is one, or when there is none yet and `create` is false); warning — a sentence about a
+ * usable key that others could read or that another user owns.
+ * Creation is race-free across processes: the secret is written whole to a private temp file in
+ * ~/.codeweb, then hard-linked to `key`. EEXIST means another process won; its key is read. A
+ * file system without hard links falls back to an exclusive create, and readers retry briefly
+ * while the winner finishes writing. A key that is a symlink or not 64 hex characters is refused
+ * rather than repaired.
  */
-export function originKey({ home = homedir(), create = false } = {}) {
-  if (!home) return null;
-  const dir = join(home, '.codeweb');
-  const p = join(dir, 'key');
+export function originKeyStatus({ home = homedir(), create = false } = {}) {
+  const dir = home ? join(home, '.codeweb') : null;
+  const p = dir ? join(dir, 'key') : null;
+  if (!p) return { key: null, path: null, problem: 'there is no home directory to keep the key in', warning: null };
   const read = () => {
     const st = lstatOrNull(p);
-    if (!st || !st.isFile()) return null;
+    if (!st) return { state: 'absent' };
+    if (!st.isFile()) return { state: 'bad', why: `${p} is not a regular file` };
     const text = readFileSync(p, 'utf8').trim();
-    return KEY_RE.test(text) ? Buffer.from(text, 'hex') : null;
+    if (!KEY_RE.test(text)) return { state: 'bad', why: `${p} does not hold a 64-character hex key; delete it and codeweb makes a new one` };
+    const mine = typeof process.getuid !== 'function' || st.uid === process.getuid();
+    const open = process.platform !== 'win32' && (st.mode & 0o077) !== 0;
+    const warning = !mine ? `${p} is owned by another user` : open ? `${p} is readable by other users; run chmod 600 on it` : null;
+    return { state: 'ok', key: Buffer.from(text, 'hex'), warning };
   };
-  try { const k = read(); if (k || !create || lstatOrNull(p)) return k; } catch { return null; }
+  const settle = (r) => (r.state === 'ok' ? { key: r.key, path: p, problem: null, warning: r.warning }
+    : { key: null, path: p, problem: r.state === 'bad' ? r.why : (create ? `codeweb could not create ${p}` : null), warning: null });
+  // A key another process is still writing (the no-hard-link fallback) reads as 'bad' briefly.
+  const readSettled = () => {
+    let r;
+    for (let i = 0; i < 20; i++) {
+      try { r = read(); } catch (e) { r = { state: 'bad', why: `cannot read ${p}: ${e.code || e.message}` }; }
+      if (r.state !== 'bad' || !create) return r;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+    return r;
+  };
+  let r = readSettled();
+  if (r.state !== 'absent' || !create) return settle(r);
+  const tmp = join(dir, `key.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(p, randomBytes(32).toString('hex') + '\n', { flag: 'wx', mode: 0o600 }); // wx: never follows or replaces
-  } catch (e) { if (e.code !== 'EEXIST') return null; }
-  try { return read(); } catch { return null; }
+    writeFileSync(tmp, randomBytes(32).toString('hex') + '\n', { flag: 'wx', mode: 0o600 });
+    try { linkSync(tmp, p); }
+    catch (e) {
+      if (e.code === 'EEXIST') { /* another process won the race: use its key */ }
+      else if (['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV'].includes(e.code)) {
+        try { writeFileSync(p, readFileSync(tmp), { flag: 'wx', mode: 0o600 }); } catch (e2) { if (e2.code !== 'EEXIST') throw e2; }
+      } else throw e;
+    }
+  } catch (e) {
+    return { key: null, path: p, problem: `codeweb could not create its key at ${p} (${e.code || e.message})`, warning: null };
+  } finally { try { rmSync(tmp, { force: true }); } catch { /* best-effort */ } }
+  return settle(readSettled());
+}
+
+/** The per-user HMAC key (32 bytes), or null (see originKeyStatus). */
+export function originKey(opts) {
+  return originKeyStatus(opts).key;
+}
+
+/**
+ * The sentence a hook or the MCP server shows when codeweb cannot keep a key at all (an
+ * unwritable home), so a map can never be vouched for: calling it foreign would send the agent
+ * to codeweb_map in a loop. Creates the key when it can. null when a key exists or was created.
+ */
+export function keyUnavailableProblem(opts) {
+  const { problem } = originKeyStatus({ ...opts, create: true });
+  return problem ? `${problem}, so it cannot tell a map built on this machine from one that came with the repository, and it ignores .codeweb/ until the key can be written.` : null;
 }
 
 const macOf = (key, name, bytes) => createHmac('sha256', key).update(`codeweb-origin-v1\0${name}\0`).update(bytes).digest('hex');
-const statMacOf = (key, name, st, mac) => createHmac('sha256', key).update(`codeweb-origin-stat-v1\0${name}\0${st.size}\0${st.mtimeMs}\0${st.ino}\0${st.dev}\0${mac}`).digest('hex');
+const statMacOf = (key, name, st, mac) => createHmac('sha256', key).update(`codeweb-origin-stat-v2\0${name}\0${st.size}\0${st.mtimeMs}\0${st.ctimeMs}\0${st.ino}\0${st.dev}\0${mac}`).digest('hex');
 const sameHex = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 function readOrigin(ws) {
@@ -526,13 +575,20 @@ export function stampOrigin(ws, name, opts) {
 
 /** The default cap, in characters, for one repo-derived value in agent context. */
 export const AGENT_TEXT_MAX = 120;
-// C0 and C1 controls, DEL, line and paragraph separators, bidi embeddings/overrides/isolates and
-// marks, zero-width and invisible format characters, and the BOM: anything that can start a new
-// line, reorder what the reader sees, or hide text.
-const UNSAFE_CHAR = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu;
+// Every control (Cc), format (Cf), line-separator (Zl) and paragraph-separator (Zp) character,
+// plus variation selectors and the Mongolian free variation selectors: anything that can start a
+// new line, reorder what a reader sees, or carry text a human cannot see while a model reads it
+// (Unicode tag characters U+E0000-E007F are format characters; variation selectors are not).
+const UNSAFE_CHAR = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u{E0000}-\u{E007F}\u{FE00}-\u{FE0F}\u{E0100}-\u{E01EF}᠋-᠏]/gu;
 // A name or path made only of these needs no quotes: it cannot hide a boundary.
 const PLAIN_NAME = /^[\p{L}\p{N}_.\/@:+\-#$~,=()<>[\]{}!*&%^|']+$/u;
-const escapeChar = (c) => (c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t' : `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`);
+const escapeChar = (c) => {
+  if (c === '\n') return '\\n';
+  if (c === '\r') return '\\r';
+  if (c === '\t') return '\\t';
+  const cp = c.codePointAt(0);
+  return cp > 0xffff ? `\\u{${cp.toString(16)}}` : `\\u${cp.toString(16).padStart(4, '0')}`;
+};
 
 /**
  * Render one repo-derived value (a file name, symbol label, domain summary, map target...) for
@@ -551,7 +607,7 @@ export function agentText(value, { max = AGENT_TEXT_MAX, quote = 'auto' } = {}) 
   s = s.replace(UNSAFE_CHAR, escapeChar);
   const chars = [...s];
   if (chars.length > max) {
-    s = chars.slice(0, Math.max(0, max - 1)).join('').replace(/\\(u[0-9a-f]{0,3})?$/, '') + '…';
+    s = chars.slice(0, Math.max(0, max - 1)).join('').replace(/\\(u(\{[0-9a-f]*|[0-9a-f]{0,3}))?$/, '') + '…';
   }
   return q ? `"${s}"` : s;
 }

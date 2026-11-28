@@ -59,6 +59,10 @@ If `.origin` is missing or does not match, the hooks print one line asking you t
 and show nothing from the map. The MCP tools return the same request as an error. A `.codeweb/` you
 copy from another machine also gets this notice; run `codeweb_map` once to rebuild it there.
 
+If codeweb cannot write its key, for example because your home directory is read-only, a map
+prints one warning. The hooks and the MCP server then name the key problem instead of asking for
+a rebuild.
+
 The hooks and the MCP server look for `.codeweb/` from the working directory up to the repository
 root, the nearest folder that holds `.git`. Outside a repository they climb only through folders
 you own, and they never use `~/.codeweb` from a folder below your home directory.

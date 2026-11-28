@@ -30,7 +30,39 @@ function isoWeekNow() {
 
 /** Read the ledger beside a graph.json, or null. Never throws. */
 export function readStats(graphPath) {
-  try { return JSON.parse(readFileSync(statsPathOf(graphPath), 'utf8')); } catch { return null; }
+  try { return cleanLedger(JSON.parse(readFileSync(statsPathOf(graphPath), 'utf8'))); } catch { return null; }
+}
+
+// SEC-02: stats.json is local by contract, but `git add -f` can commit one, so what is read is
+// typed before anything renders it: months and weeks keyed by their date forms, counter names
+// that are plain identifiers, counts that are finite non-negative numbers, timestamps in ISO
+// form. Anything else is dropped (the writers read the raw file and keep what they find).
+const MONTH_KEY = /^\d{4}-\d{2}$/;
+const WEEK_KEY = /^\d{4}-W\d{2}$/;
+const COUNTER_KEY = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const isCount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function cleanLedger(s) {
+  if (!isPlain(s)) return null;
+  const out = {};
+  if (typeof s.since === 'string' && MONTH_KEY.test(s.since)) out.since = s.since;
+  out.months = {};
+  if (isPlain(s.months)) {
+    for (const [m, counters] of Object.entries(s.months)) {
+      if (!MONTH_KEY.test(m) || !isPlain(counters)) continue;
+      const c = {};
+      for (const [k, v] of Object.entries(counters)) if (COUNTER_KEY.test(k) && isCount(v)) c[k] = v;
+      out.months[m] = c;
+    }
+  }
+  if (isPlain(s.weeks)) {
+    out.weeks = {};
+    for (const [w, v] of Object.entries(s.weeks)) if (WEEK_KEY.test(w) && isCount(v)) out.weeks[w] = v;
+  }
+  for (const k of ['firstMapAt', 'lastMapAt', 'lastSessionAt', 'lastSponsorAskAt']) if (typeof s[k] === 'string' && ISO_TIME.test(s[k])) out[k] = s[k];
+  if (isCount(s.mapCount)) out.mapCount = s.mapCount;
+  return out;
 }
 
 /**

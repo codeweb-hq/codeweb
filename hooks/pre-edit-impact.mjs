@@ -24,7 +24,7 @@ import { buildIndex, callersOf } from '../scripts/lib/graph-ops.mjs';
 import { hookFileInScope, readHookGraph, hookIssue, formatHookIssue } from '../scripts/lib/hook-evidence.mjs';
 import { loadStaleStamps } from '../scripts/lib/stale-stamps.mjs'; // RETENTION R3: per-file freshness for the card
 import { loadStamped } from '../scripts/lib/sidecar-stamp.mjs'; // D3a: THE stamp rule, one reader
-import { workspaceIsLocal, agentText, FOREIGN_NOTICE } from '../scripts/lib/trust.mjs'; // SEC-02: only a map this machine built; SEC-03: repo strings escaped
+import { workspaceIsLocal, agentText, FOREIGN_NOTICE, keyUnavailableProblem } from '../scripts/lib/trust.mjs'; // SEC-02: only a map this machine built; SEC-03: repo strings escaped
 
 // Spec P (docs/specs/fastpath-decision.md): two data sources, ONE format path. The sidecar
 // (index-lite.json, written at map time) serves in ~10ms; the graph path (13.5MB parse + explain
@@ -170,7 +170,7 @@ export async function preview(raw) {
   const t = findTarget(fp);
   if (!t) return null;
   // SEC-02: a foreign .codeweb/ (committed or copied) gets the rebuild notice and nothing from it.
-  if (!workspaceIsLocal(t.baseline)) return FOREIGN_NOTICE;
+  if (!workspaceIsLocal(t.baseline)) { const k = keyUnavailableProblem(); return k ? `[codeweb] ${k}` : FOREIGN_NOTICE; }
   if (!hookFileInScope(fp, t)) return null;
   const rel = relative(t.root, resolve(fp)).replace(/\\/g, '/');
   const edit = input.tool_input;

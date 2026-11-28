@@ -319,12 +319,17 @@ export function walkBoundary(startDir, { home = homedir(), uid = process.getuid?
   return last;
 }
 
-export function nearestWorkspace(startDir, filename = 'graph.json') {
-  let dir = resolve(startDir);
-  const stop = walkBoundary(dir);
+export function nearestWorkspace(startDir, filename = 'graph.json', { home = homedir() } = {}) {
+  const start = resolve(startDir);
+  const h = home ? resolve(home) : null;
+  let dir = start;
+  const stop = walkBoundary(dir, { home });
   for (let i = 0; i < 40; i++) {
     const path = join(dir, '.codeweb', filename);
-    if (existsSync(path)) return { root: dir, path };
+    // ~/.codeweb is codeweb's own state directory (key, stamps). It is a workspace only when the
+    // walk starts at home: a home directory under git (dotfiles) is a repository root, and its
+    // .codeweb must not apply to every project below it.
+    if ((dir !== h || dir === start) && existsSync(path)) return { root: dir, path };
     const parent = dirname(dir);
     if (dir === stop || parent === dir) break;
     dir = parent;

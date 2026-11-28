@@ -5,7 +5,7 @@
 // no mocks: what ships is exactly what's tested.
 
 import { spawnSync, execFile } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -14,6 +14,27 @@ import { stampOrigin } from '../scripts/lib/trust.mjs';
 // T6.2: the MCP server takes its project from CLAUDE_PROJECT_DIR before its cwd. The gate also runs inside Claude Code hooks, where CLAUDE_PROJECT_DIR is the checkout, and
 // every child would inherit it. Tests that need a project variable pass it explicitly.
 delete process.env.CLAUDE_PROJECT_DIR;
+
+// SEC-02 (T1.6 R7): ~/.codeweb holds the per-user key that vouches for maps, so a test run must
+// never touch the developer's real one, and parallel test files must share ONE home (each file's
+// maps and hooks have to agree on the key). Every test file imports this module, which points
+// HOME and USERPROFILE at a temp directory shared by the whole run: named after the test runner's
+// pid (each file's parent), a SIBLING of the fixture temp dirs, never a parent of them, so the
+// workspace walk's home rule never applies to fixtures. Child processes inherit it through
+// process.env. CODEWEB_TEST_HOME overrides the location.
+export const TEST_HOME = (() => {
+  const want = process.env.CODEWEB_TEST_HOME || join(tmpdir(), `codeweb-test-home-${process.ppid}`);
+  let home = want;
+  try {
+    mkdirSync(want, { recursive: true, mode: 0o700 });
+    const st = statSync(want);
+    if (!st.isDirectory() || (typeof process.getuid === 'function' && st.uid !== process.getuid())) home = mkdtempSync(join(tmpdir(), 'codeweb-test-home-'));
+  } catch { home = mkdtempSync(join(tmpdir(), 'codeweb-test-home-')); }
+  process.env.CODEWEB_TEST_HOME = home;
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  return home;
+})();
 
 export const TESTS_DIR = dirname(fileURLToPath(import.meta.url));
 export const PLUGIN_ROOT = resolve(TESTS_DIR, '..');

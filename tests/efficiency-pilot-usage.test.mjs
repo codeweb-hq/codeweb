@@ -5,6 +5,7 @@
 // a synthetic Workflow journal + transcript fixture so the whole join+aggregate path is exercised
 // without any real agents or the (session-local, uncommitted) production transcripts.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs'

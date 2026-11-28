@@ -17,7 +17,7 @@ import { checkStaleness, SRC_RE, nearestWorkspace, sameFile } from '../scripts/l
 import { loadStaleStamps } from '../scripts/lib/stale-stamps.mjs'; // R3: stamps without the graph parse
 import { readHistory } from '../scripts/lib/history.mjs';          // R1/R8: the progression line
 import { loadNarration } from '../scripts/lib/narration.mjs';      // AI-IDEAS 3: agent-written notes, labeled
-import { trustGraphRoot, workspaceIsLocal, agentText, FOREIGN_NOTICE } from '../scripts/lib/trust.mjs'; // MCP-06/SEC-01: stamps are swept only under a trusted root; SEC-02: only a map this machine built is served
+import { trustGraphRoot, workspaceIsLocal, agentText, FOREIGN_NOTICE, keyUnavailableProblem } from '../scripts/lib/trust.mjs'; // MCP-06/SEC-01: stamps are swept only under a trusted root; SEC-02: only a map this machine built is served
 
 const findGraph = (startDir) => nearestWorkspace(startDir)?.path ?? null;
 
@@ -53,7 +53,7 @@ export function preview(raw) {
   // SEC-02: a .codeweb/ this machine did not build (one committed to the repository, or copied in)
   // is attacker-writable text. Say so in one line and render nothing from it: no brief, no
   // sidecar, no narration, no history.
-  if (!workspaceIsLocal(graphPath)) return FOREIGN_NOTICE;
+  if (!workspaceIsLocal(graphPath)) { const k = keyUnavailableProblem(); return k ? `[codeweb] ${k}` : FOREIGN_NOTICE; }
   // finding 23: the brief is a pure function of the graph — the report stage pre-rendered it, so
   // the common path is stat + one small read instead of parse + index of the whole graph (97ms on
   // this repo, 310-328ms at 17k nodes). Stamp mismatch (graph rebuilt since) -> the parse path.

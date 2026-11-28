@@ -38,7 +38,7 @@ import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './l
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
-import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite, symlinkedWorkspaceProblem, workspaceIsLocal, foreignGraphProblem } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
+import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite, symlinkedWorkspaceProblem, workspaceIsLocal, foreignGraphProblem, keyUnavailableProblem } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
 import { projectDefault, rootPaths, installDirProblem, unknownProjectProblem, adoptionProblem, adoptedConflictProblem, broadProjectProblem } from './lib/mcp-project.mjs'; // T6.2/PLG-02: the session's project
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
@@ -104,7 +104,7 @@ function confinePathArgs(tool, args) {
 // committed or copied .codeweb/ is refused by name with the one next step (codeweb_map), so the
 // agent remaps instead of reading planted text or failing without a reason. The operator's
 // CODEWEB_WS graph is configuration, not discovery, and keeps the CLI rule.
-const foreignProblemOf = (abs) => (operatorGraph(abs) || workspaceIsLocal(abs) ? null : foreignGraphProblem(abs));
+const foreignProblemOf = (abs) => (operatorGraph(abs) || workspaceIsLocal(abs) ? null : keyUnavailableProblem() || foreignGraphProblem(abs));
 // A cached graph's refused meta.root, or null (an unreadable graph reports through each tool's own path).
 const rootProblemOf = (abs) => { try { return cachedGraph(abs).rootProblem || null; } catch { return null; } };
 
