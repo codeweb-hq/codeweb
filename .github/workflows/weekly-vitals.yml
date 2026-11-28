@@ -17,12 +17,17 @@ on:
   workflow_run:
     workflows: ['acquisition ledger']
     types: [completed]
+  # Backstop: if the ledger run is dropped, disabled or renamed, vitals still run every week,
+  # which is the point of VER-F1. Two runs on a Monday are harmless.
+  schedule:
+    - cron: '0 12 * * 1'
   workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
   vitals:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

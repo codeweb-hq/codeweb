@@ -403,3 +403,37 @@ test('fetchLedgerSources spaces the searches, routes tokens, and never sends a c
     'open issues come from an issues-only search');
   assert.ok(calls.some((c) => /registry\.npmjs\.org/.test(c.url)), 'publish dates come from the public registry document');
 });
+
+test('fetchJson retries a 403 that names a secondary rate limit only in its body', async () => {
+  const { impl, calls } = fakeFetch([
+    { status: 403, body: { message: 'You have exceeded a secondary rate limit. Please wait a few minutes.' } },
+    { status: 200, body: { total_count: 0, items: [] } },
+  ]);
+  const slept = [];
+  const warnings = [];
+  const r = await fetchJson('https://api.github.com/search/code?q=x', {
+    label: 'gate adoption search', fetchImpl: impl, sleep: async (ms) => { slept.push(ms); }, warn: (w) => warnings.push(w),
+  });
+  assert.equal(r.status, 200);
+  assert.equal(calls.length, 2, 'retried once');
+  assert.equal(slept.length, 1);
+  assert.deepEqual(warnings, []);
+});
+
+test('fetchJson gives every request an abort signal so a hung request cannot stall the job', async () => {
+  let signal;
+  const impl = async (url, init = {}) => {
+    signal = init.signal;
+    return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{}' };
+  };
+  await fetchJson('https://registry.npmjs.org/x', { fetchImpl: impl, warn: () => {} });
+  assert.ok(signal instanceof AbortSignal, 'fetch receives an AbortSignal');
+});
+
+test('ledger and vitals jobs carry timeouts, and vitals keep a weekly cron backstop', () => {
+  const ledger = readFileSync(join(PLUGIN_ROOT, '.github', 'workflows', 'acquisition-ledger.yml'), 'utf8');
+  const vitals = readFileSync(join(PLUGIN_ROOT, '.github', 'workflows', 'weekly-vitals.yml'), 'utf8');
+  assert.match(ledger, /snapshot:\s*\n\s*runs-on: ubuntu-latest\s*\n(\s*#[^\n]*\n)*\s*timeout-minutes: \d+/);
+  assert.match(vitals, /timeout-minutes: \d+/);
+  assert.match(vitals, /schedule:\s*\n\s*- cron:/, 'vitals still run if the ledger workflow is dropped or renamed');
+});

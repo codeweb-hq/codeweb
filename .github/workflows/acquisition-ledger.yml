@@ -13,6 +13,9 @@ permissions:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
+    # Worst case from bounded retries is ~29 min (7 requests x 2 capped waits + search spacing);
+    # each request also aborts after 30 s. 40 caps a hung run well below GitHub's 6 h default.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Append this week's public counters

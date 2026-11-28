@@ -330,10 +330,13 @@ export const SEARCH_SPACING_MS = 10_000;
 const sleepFor = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const printWarning = (line) => process.stdout.write(`${line}\n`);
 
-function rateLimited(res) {
+// GitHub's secondary rate limit can answer 403 with no Retry-After and remaining > 0, naming the
+// limit only in the body, so a 403 body is read and matched as well.
+async function rateLimited(res) {
   if (res.status === 429) return true;
-  return res.status === 403
-    && (res.headers.get('retry-after') != null || res.headers.get('x-ratelimit-remaining') === '0');
+  if (res.status !== 403) return false;
+  if (res.headers.get('retry-after') != null || res.headers.get('x-ratelimit-remaining') === '0') return true;
+  try { return /rate limit/i.test(await res.text()); } catch { return false; }
 }
 
 function rateLimitWait(res, now = Date.now()) {
@@ -357,12 +360,13 @@ export async function fetchJson(url, {
   fetchImpl = fetch,
   sleep = sleepFor,
   warn = printWarning,
+  timeoutMs = 30_000,
 } = {}) {
   const unmeasured = '— recorded as null (not measured, NOT zero)';
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     let res;
     try {
-      res = await fetchImpl(url, { headers });
+      res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
     } catch (err) {
       warn(`::warning::${label} unavailable (network error: ${err?.message || err}) ${unmeasured}.`);
       return { status: 0, body: null };
@@ -375,7 +379,7 @@ export async function fetchJson(url, {
         return { status: 200, body: null };
       }
     }
-    if (rateLimited(res)) {
+    if (await rateLimited(res)) {
       if (attempt < attempts) {
         await sleep(rateLimitWait(res));
         continue;
