@@ -175,9 +175,19 @@ test('R01/R04: valid empty, supported-zero and legacy maps stay distinct from ma
     assert.match(empty.summary, /deletion safety not established/);
     assert.equal(empty.analysis.sourceAvailable, false);
     assert.match(rpc('codeweb_impact', f.graph, { symbol: 'alpha' }).content[0].text, /EMPTY/);
+    // CLI-19 (T7.1): JSON with neither nodes nor meta is not a map; the CLI refuses it (exit 2)
+    // instead of answering "0 findings". The MCP side already answers it as an error (EMPTY).
+    writeFileSync(f.graph, JSON.stringify({}));
+    for (const args of [[f.graph, f.graph, '--json'], [f.graph, '--json']]) {
+      const refused = cli(args.length === 3 ? 'diff.mjs' : 'deadcode.mjs', args);
+      assert.equal(refused.status, 2, refused.stdout);
+      assert.match(refused.stderr, /not a codeweb graph/);
+      assert.equal(refused.stdout, '');
+    }
+    assert.equal(rpc('codeweb_impact', f.graph, { symbol: 'alpha' }).isError, true);
     // Pre-existing sparse graphs omit collection fields entirely. That legacy
     // default differs from an explicitly malformed/null node collection.
-    for (const sparse of [{}, { meta: { target: 'legacy-sparse' } }]) {
+    for (const sparse of [{ meta: { target: 'legacy-sparse' } }]) {
       writeFileSync(f.graph, JSON.stringify(sparse));
       const diff = cli('diff.mjs', [f.graph, f.graph, '--json']);
       assert.equal(diff.status, 0, diff.stderr);

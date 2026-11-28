@@ -19,7 +19,7 @@ import { resolve } from 'node:path';
 import { normalizeGraph, resolveSymbol, suggestSymbols, applyEdit, structuralRegressions, gateVerdict } from './lib/graph-ops.mjs';
 
 const USAGE = 'usage: simulate-edit.mjs <graph.json> (--delete <sym> | --merge <s1,s2,..> [--into <id>] | --move <sym> --to <file>) [--json]';
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -37,6 +37,7 @@ const { json, merge, into, move, to } = opts, del = opts.delete;
 if ([del, merge, move].filter((x) => x != null).length !== 1) die(USAGE, 2);
 if (move != null && to == null) die('move requires --to <file>', 2);
 
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 // FORMS F1: a miss must NEVER be an empty stdout — this is the tool the INSTRUCTIONS prescribe
@@ -92,7 +93,7 @@ console.log(`simulate-edit: ${opName} ${target.join(', ')}${intoOut ? ` -> ${int
 console.log(`projected: ${projected.ok ? 'PASS — no new cycles; no surviving symbol loses its last caller' : 'BLOCK — new cycle or a symbol losing its last caller (details below)'}`);
 if (newCycles.length) console.log(`  new file cycle(s): ${newCycles.map((c) => c.join(' -> ')).join(' | ')}`);
 if (lostCallers.length) console.log(`  symbol(s) left with no callers: ${lostCallers.join(', ')}`);
-console.log('  (checks cycles + lost callers — stricter than the diff.mjs/CI gate, which exempts exported symbols; duplication delta needs the full pipeline.)');
+console.log('  (checks cycles + lost callers — stricter than codeweb diff and the CI gate, which exempts exported symbols; duplication delta needs the full pipeline.)');
 finish();
 }
 }

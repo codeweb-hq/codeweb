@@ -25,7 +25,7 @@ const DEADCODE_LEGACY = process.env.CODEWEB_DEADCODE_LEGACY === '1';
 // FORMS F10: the usage names EVERY real flag — the parser rejects unknown flags loudly, so a
 // flag missing from --help was undiscoverable except by reading source.
 const USAGE = 'usage: deadcode.mjs <graph.json> [--limit N] [--all] [--show-suppressed] [--annotations <dir>] [--json]   (or set CODEWEB_WS)';
-import { die, emitJson, finish, capList, loadGraph, manifestEntryFiles, parseArgs, sourceReader, checkStaleness } from './lib/cli.mjs';
+import { die, emitJson, finish, capList, loadGraph, manifestEntryFiles, parseArgs, sourceReader, checkStaleness, rejectExtra } from './lib/cli.mjs';
 import { incompleteAnalysis } from './lib/analysis-completeness.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
@@ -40,6 +40,7 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   },
 });
 const { json, limit, all } = opts, showSuppressed = opts['show-suppressed'], annDir = opts.annotations;
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const index = buildIndex(graph);
@@ -173,6 +174,6 @@ for (const o of payload.review) console.log(`  ${o.id}  — ${o.reason}`);
 if (payload.moreReview) console.log(`  … +${payload.moreReview.remaining} more`);
 if (!review.length) console.log('  (none)');
 // MICROCOPY A5: the false-positive door, visible where the false positive is staring at you.
-console.log(`\nfalse positive? suppress it: node scripts/annotate.mjs --suppress <fingerprint> --note "why"  (fingerprints: --json)`);
+console.log(`\nfalse positive? suppress it: codeweb annotate --suppress <fingerprint> --note "why"  (fingerprints: --json)`);
 finish();
 }

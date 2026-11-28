@@ -96,7 +96,7 @@ test('GV-SIMULATE-TEXT: simulate speaks for its own check, not the gate (COPY.md
     const pass = runNode(script('simulate-edit.mjs'), [gp, '--delete', 'b.js:helper']);
     assert.equal(pass.status, 0);
     assert.match(pass.stdout, /projected: PASS — no new cycles; no surviving symbol loses its last caller/);
-    assert.match(pass.stdout, /stricter than the diff\.mjs\/CI gate, which exempts exported symbols/);
+    assert.match(pass.stdout, /stricter than codeweb diff and the CI gate, which exempts exported symbols/);
     assert.ok(!/the gate would (accept|reject)/.test(pass.stdout), 'the borrowed-verdict phrasing is retired');
 
     const block = runNode(script('simulate-edit.mjs'), [gp, '--delete', 'a.js:main']);

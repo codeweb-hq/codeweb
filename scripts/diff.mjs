@@ -29,7 +29,7 @@ import { existsSync, realpathSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { die, emitJson, finish, sign, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, sign, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { diffGraphs } from './lib/diff-core.mjs';
 import { normalizeGraph } from './lib/graph-ops.mjs';
 
@@ -42,11 +42,12 @@ const { opts: { json, refresh, 'on-incomplete': onIncomplete }, pos: paths } = p
   flags: { json: { type: 'bool', default: false }, refresh: { type: 'bool', default: false }, 'on-incomplete': { type: 'string', default: 'warn' } },
 });
 if (paths.length < 2) die(USAGE, 2);
+rejectExtra(paths.slice(2), USAGE); // CLI-20: exactly two graphs
 if (!['warn', 'fail'].includes(onIncomplete)) die(`--on-incomplete must be warn or fail (got "${onIncomplete}")\n${USAGE}`, 2);
 
 const beforeArg = paths[0];
 if (['baseline', 'prev'].includes(beforeArg)) paths[0] = join(dirname(resolve(paths[1])), `graph.${beforeArg}.json`);
-if (beforeArg === 'baseline' && !existsSync(paths[0])) die('no pre-edit baseline — run refresh.mjs <graph.json> --baseline BEFORE editing (MCP: codeweb_refresh {baseline:true}); edited source cannot reconstruct a lost baseline', 2);
+if (beforeArg === 'baseline' && !existsSync(paths[0])) die('no pre-edit baseline — run codeweb refresh <graph.json> --baseline BEFORE editing (MCP: codeweb_refresh {baseline:true}); edited source cannot reconstruct a lost baseline', 2);
 // Load BEFORE any mutation. Failure must not replace the live graph or the baseline.
 let before;
 let verification;

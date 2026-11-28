@@ -24,7 +24,7 @@ process.stdout.on('error', (e) => { if (e && e.code === 'EPIPE') process.exit(0)
 
 /** stderr + immediate exit. Only for SMALL diagnostic messages (they fit the pipe buffer). */
 export function die(msg, code = 2) {
-  console.error(msg);
+  console.error(speakUsage(msg)); // CLI-08: a usage line in any error names the command the user typed
   process.exit(code);
 }
 
@@ -67,11 +67,16 @@ const nearestFlag = (name, flags) => {
   return bestD <= 2 || (best && best.startsWith(name)) ? best : null;
 };
 // Usage strings name the script file; when invoked through a bin wrapper (codeweb-query,
-// codeweb-diff), say the name the user actually typed.
-const speakUsage = (usage) => {
-  const invoked = basename(process.argv[1] || '');
-  return invoked.startsWith('codeweb') ? String(usage).replace(/^usage: \S+\.mjs/, `usage: ${invoked.replace(/\.mjs$/, '')}`) : usage;
-};
+// codeweb-diff), say the name the user actually typed. CLI-08: under `codeweb <subcommand>` the
+// package entry records the subcommand, so `codeweb gate --help` says `usage: codeweb gate …`
+// rather than a bare `codeweb …` that would map a directory if copied.
+let subcommand = null;
+export function setSubcommand(name) { subcommand = name; }
+export function speakUsage(usage) {
+  const invoked = subcommand ? `codeweb ${subcommand}` : basename(process.argv[1] || '').replace(/\.mjs$/, '');
+  if (!invoked.startsWith('codeweb')) return usage;
+  return String(usage).replace(/^usage: \S+\.mjs/gm, `usage: ${invoked}`);
+}
 
 export function parseArgs(argv, spec) {
   const flags = spec.flags || {};
@@ -141,7 +146,39 @@ export function emitText(text, code = 0) {
 
 /** The one missing-graph message: the CLI dies with it, and the MCP server's pre-spawn graph
  *  check (MCP-01) returns it verbatim so both transports say the same thing. */
-export const graphNotFound = (abs) => `graph not found: ${abs} — build it first (run /codeweb, or: node scripts/run.mjs <target> --out-dir <target>/.codeweb)`;
+export const graphNotFound = (abs) => `graph not found: ${abs} — build it first (run /codeweb, or: ${npxCommand()} <target>)`;
+
+// A codeweb graph names its nodes or carries meta. Legacy maps may omit edges, meta, or (sparse
+// maps) every collection but meta, so those stay readable (AC-35 R01/R04); `{}`, a package.json
+// or any other JSON with neither is not a map.
+const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isGraphShaped = (g) => isPlainObject(g) && (Array.isArray(g.nodes) || isPlainObject(g.meta));
+
+/**
+ * CLI-20: one positional grammar for graph tools. The leading graph argument is optional: pos[0]
+ * is the graph only when more positionals follow than the tool's own operands need AND (for a tool
+ * with operands) it names one: ends in .json, or is an existing file. Otherwise loadGraph walks up.
+ * `operands` is how many positionals the tool needs after the graph (find takes words: Infinity).
+ * Anything past graph + operands dies (exit 2) instead of being silently ignored.
+ * Returns { graph: string|null, rest: string[] }.
+ */
+export function splitGraphArg(pos, { operands = 0, usage = '' } = {}) {
+  const namesGraph = (p) => /\.json$/i.test(p) || (() => { try { return statSync(p).isFile(); } catch { return false; } })();
+  const minOperands = operands === Infinity ? 1 : operands;
+  // A graph-only tool takes its one positional as the graph as given, so a typo still reads
+  // "graph not found: <path>" rather than "unexpected argument".
+  const hasGraph = pos.length > minOperands && (operands === 0 || namesGraph(pos[0]));
+  const graph = hasGraph ? pos[0] : null;
+  const rest = hasGraph ? pos.slice(1) : pos;
+  if (rest.length > operands) rejectExtra(rest.slice(operands), usage);
+  return { graph, rest };
+}
+
+/** CLI-20: die (exit 2) when a tool got more positionals than it takes. */
+export function rejectExtra(extra, usage = '') {
+  if (!extra.length) return;
+  die(`unexpected argument${extra.length > 1 ? 's' : ''}: ${extra.join(' ')}${usage ? `\n${usage}` : ''}`, 2);
+}
 
 // CLI-28: the incomplete-analysis notice prints once per process (review/diff load two or three
 // graphs). run.mjs sets CODEWEB_QUIET_ANALYSIS=1 for its stages and prints the notice once itself;
@@ -176,9 +213,17 @@ export function loadGraph(pathArg, { usage = null, trustRoot = true, analysisNot
   }
   const abs = resolve(graphPath);
   if (!existsSync(abs)) die(graphNotFound(abs), 2);
+  let raw;
+  try { raw = JSON.parse(readFileSync(abs, 'utf8')); }
+  catch (e) { die(`invalid JSON in ${abs}: ${e.message}`, 2); }
+  // CLI-19: normalizeGraph fills missing collections for legacy maps, so `{}` or a package.json
+  // used to answer "0 findings", exit 0. Refuse JSON that is not a map at all. The shape is read
+  // before normalizeGraph fills it in; a malformed map still reports "invalid graph" first.
+  const shaped = isGraphShaped(raw);
   let graph;
-  try { graph = normalizeGraph(JSON.parse(readFileSync(abs, 'utf8'))); }
-  catch (e) { die(`${e.code === 'INVALID_GRAPH' ? 'invalid graph' : 'invalid JSON'} in ${abs}: ${e.message}`, 2); }
+  try { graph = normalizeGraph(raw); }
+  catch (e) { die(`invalid graph in ${abs}: ${e.message}`, 2); }
+  if (!shaped) die(`not a codeweb graph: ${abs} (expected nodes, edges and meta)`, 2);
   if (graph.meta?.analysis?.status === 'incomplete' && analysisNotice && !analysisNoticed && process.env.CODEWEB_QUIET_ANALYSIS !== '1') {
     analysisNoticed = true;
     console.error('[codeweb] analysis incomplete — inspect graph.meta.analysis.diagnostics; calls near those locations may be missing; gates block only when a diagnostic touches the change.');

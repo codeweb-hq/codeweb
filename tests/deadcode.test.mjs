@@ -99,7 +99,7 @@ test('DC-COPY: text heading hedges up front and shows the suppress door', () => 
     const out = runNode(DC, [graphPath]).stdout;
     assert.match(out, /delete candidates \(no caller, not exported, no test — extraction can miss dynamic calls; cross-check before deleting\):/);
     assert.ok(!/safe to delete/.test(out), 'the old safety-asserting heading is retired');
-    assert.match(out, /false positive\? suppress it: node scripts\/annotate\.mjs --suppress/);
+    assert.match(out, /false positive\? suppress it: codeweb annotate --suppress/);
   } finally { cleanup(dir); }
 });
 

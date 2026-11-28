@@ -12,7 +12,7 @@ import { readingOrder, scopeIdsOf } from './lib/reading-order.mjs';
 import { budgetOf } from './lib/tool-specs.mjs'; // BKL-L3: the manifest is the one budget truth
 
 const USAGE = 'usage: reading-order.mjs <graph.json> [--scope domain|file|symbol <value>] [--budget N] [--json]';
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs); --scope is the one two-token flag ('pair').
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -32,6 +32,7 @@ const scopeKind = opts.scope ? opts.scope[0] : 'all', scopeValue = opts.scope ? 
 if (opts.scope && !['domain', 'file', 'symbol'].includes(scopeKind)) {
   die(`unknown --scope kind "${scopeKind}" (valid: domain | file | symbol)\n${USAGE}`, 2);
 }
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const scope = { kind: scopeKind, value: scopeValue };

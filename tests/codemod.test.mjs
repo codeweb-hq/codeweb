@@ -293,7 +293,7 @@ test('CM-COPY: plan text owns its check, hedges the rewires, and is honest about
   try {
     const out = runNode(CODEMOD, [graphPath, '--merge', ids.join(','), '--into', ids[0]]).stdout;
     assert.match(out, /projected: (PASS — no new cycles; no surviving symbol loses its last caller|BLOCK — \d+ new cycle\(s\), \d+ lost caller\(s\))/);
-    assert.match(out, /stricter than the diff\.mjs\/CI gate on exports; does not count duplication/);
+    assert.match(out, /stricter than codeweb diff and the CI gate on exports; does not count duplication/);
     assert.match(out, /caller\/importer site\(s\) to re-check/);
     assert.match(out, /it never ADDS an import/);
     assert.match(out, /undo is git's job/);

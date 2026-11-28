@@ -127,7 +127,7 @@ export function renderBrief(b) {
     };
     const life = line(b.activity.lifetime || b.activity.counters || {});
     const month = line(b.activity.counters || {});
-    if (life) L.push(`codeweb here${b.activity.since ? ` since ${b.activity.since}` : ''}: ${life}${month && month !== life ? ` (this month: ${month})` : ''} (full receipt: scripts/stats.mjs)`);
+    if (life) L.push(`codeweb here${b.activity.since ? ` since ${b.activity.since}` : ''}: ${life}${month && month !== life ? ` (this month: ${month})` : ''} (full receipt: codeweb stats)`);
   }
   // RETENTION R3: the nudge fires on CHANGE, not on a calendar — the job is refresh-on-change.
   // The 7-day age note stays as the fallback for an untouched-repo map that merely aged.

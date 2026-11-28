@@ -25,7 +25,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SPARK = '▁▂▃▄▅▆▇█';
 
 const USAGE = 'usage: trend.mjs (--history <history.jsonl> | --git <repo> [--last N] [--focus <subdir>] | <a.json> <b.json> ... [--labels a,b,...]) [--json]';
-import { parseArgs } from './lib/cli.mjs';
+import { die, parseArgs } from './lib/cli.mjs';
 import { execGit, addWorktree } from './lib/external-tools.mjs';
 
 // ---- pure metrics ----
@@ -165,8 +165,7 @@ if (opts.history) {
     return { label, ...metrics(g) };
   });
 } else {
-  console.error(USAGE);
-  process.exit(2);
+  die(USAGE, 2); // CLI-08: die speaks the usage as `codeweb trend`
 }
 if (!rows.length) { console.error('[codeweb] no snapshots to chart'); process.exit(1); }
 console.log(renderTrend(rows, { json: opts.json }));

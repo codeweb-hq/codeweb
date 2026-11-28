@@ -16,8 +16,8 @@ import { buildIndex, resolveSymbol, suggestSymbols } from './lib/graph-ops.mjs';
 import { buildContextPack } from './lib/context-core.mjs'; // finding 20: one payload assembler, two transports (CLI + MCP fast path)
 import { qualifyInformation } from './lib/analysis-completeness.mjs';
 
-const USAGE = 'usage: context-pack.mjs <graph.json> <symbol> [--window N] [--full-bodies] [--limit N] [--capture-evidence --task ID | --receipt ID --task ID --section NAME [--result ID] [--offset N]] [--json]   (or set CODEWEB_WS)';
-import { die, emitJson, finish, loadGraph, sourceReader, parseArgs } from './lib/cli.mjs';
+const USAGE = 'usage: context-pack.mjs [graph.json] <symbol> [--window N] [--full-bodies] [--limit N] [--capture-evidence --task ID | --receipt ID --task ID --section NAME [--result ID] [--offset N]] [--json]   (or set CODEWEB_WS)';
+import { die, emitJson, finish, loadGraph, sourceReader, parseArgs, splitGraphArg } from './lib/cli.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceArgsFromCli } from './lib/evidence-args.mjs';
 import { bump } from './lib/stats.mjs'; // #10: CLI queries count toward the receipt too
 
@@ -34,10 +34,10 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   },
 });
 const { json, limit } = opts, windowN = Math.max(0, opts.window), fullBodies = opts['full-bodies'];
-let graphPath, symbol;
-if (pos.length >= 2) { graphPath = pos[0]; symbol = pos[1]; }
-else if (pos.length === 1) { graphPath = null; symbol = pos[0]; } // #5: loadGraph discovers (env or nearest .codeweb)
-else die(USAGE, 2);
+// CLI-20: the shared grammar — `[graph.json] <symbol>`; without a graph, loadGraph discovers it
+// (#5: env or nearest .codeweb); extras exit 2.
+const { graph: graphPath, rest: [symbol] } = splitGraphArg(pos, { operands: 1, usage: USAGE });
+if (!symbol) die(USAGE, 2);
 
 const evidenceArgs = evidenceArgsFromCli(opts);
 if (hasEvidenceArguments(evidenceArgs)) {
@@ -66,7 +66,7 @@ if (!ids.length) {
     if (suggestions.length) payload.suggestions = suggestions;
     emitJson(qualifyInformation(payload, graph), 1);
   } else {
-    die(`symbol not found: ${symbol}${suggestions.length ? ` — near matches: ${suggestions.join(', ')}` : ''} (concept search: find.mjs "<free text>")`, 1);
+    die(`symbol not found: ${symbol}${suggestions.length ? ` — near matches: ${suggestions.join(', ')}` : ''} (concept search: codeweb find "<free text>")`, 1);
   }
 } else {
 

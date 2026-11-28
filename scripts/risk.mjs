@@ -16,7 +16,7 @@ import { churnFromGit } from './lib/churn.mjs'; // finding 27: ONE bounded, HEAD
 import { qualifyInformation } from './lib/analysis-completeness.mjs';
 
 const USAGE = 'usage: risk.mjs <graph.json> [--changed <file,...>] [--limit N] [--offset N] [--churn <map.json> | --git] [--all] [--json]'; // F10: --limit was real but hidden
-import { die, emitJson, finish, capList, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, capList, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -32,6 +32,7 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   },
 });
 const { json, limit, offset, changed, all } = opts, churnPath = opts.churn, useGit = opts.git;
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 // churn map: file -> commit count

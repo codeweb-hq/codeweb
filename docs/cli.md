@@ -7,7 +7,7 @@ wins and this file has a bug — please report it.
 
 | bin | what it runs | typical call |
 |---|---|---|
-| `codeweb` | map, setup, diagnostics, review, or PR gate | `codeweb .` — map the current repo into `./.codeweb/` |
+| `codeweb` | map a repo, or run any command (`codeweb help` lists them) | `codeweb .` — map the current repo into `./.codeweb/` |
 | `codeweb-mcp` | the MCP stdio server (28 read-only tools) | `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp` |
 | `codeweb-query` | graph queries (`scripts/query.mjs`) | `codeweb-query --impact <symbol>` from a mapped repo |
 | `codeweb-diff` | the regression gate (`scripts/diff.mjs`) | `codeweb-diff before.json after.json` — exit 1 on a regression |
@@ -52,6 +52,22 @@ notice at most once per run.
 Run these commands through an installed `codeweb` bin or replace `codeweb` with `npx -y @ghostlygawd/codeweb@0.16.0`.
 Each subcommand supports `--help`.
 
+`codeweb help` lists every command. `codeweb help <command>` and `codeweb <command> --help` print
+that command's usage. `codeweb --version` (also `-v` or `version`) prints the package version.
+`codeweb-mcp --help` and `codeweb-mcp --version` print and exit without starting the server.
+
+Besides the commands below, every graph tool runs as `codeweb <tool>`: `query`, `explain`, `find`,
+`context-pack`, `diff`, `refresh`, `brief`, `stats`, `optimize`, `deadcode`, `hotspots`, `risk`,
+`campaign`, `reading-order`, `break-cycles`, `simulate-edit`, `codemod`, `find-similar`,
+`placement`, `fitness`, `annotate`, `coverage`, `trend`, `serve`, and `mcp` (the MCP server).
+
+A graph tool's first argument is an optional graph path. Without one, the tool uses `CODEWEB_WS`
+or the nearest `.codeweb/` above the current directory. `explain`, `context-pack`, and `find` read
+their first word as a graph only when it ends in `.json` or names an existing file.
+
+A tool given more arguments than it takes exits 2 and names the extra ones. A JSON file with
+neither `nodes` nor `meta` is not a map: tools exit 2 with `not a codeweb graph`.
+
 | Command | Required input | Result |
 |---|---|---|
 | `codeweb setup --client cursor` | `claude`, `cursor`, `windsurf`, `gemini`, or `codex` | Prints one client recipe without changing configuration; `--json` returns the recipe and steps |
@@ -79,7 +95,7 @@ Blocking is the default. See [the gate guide](ci-gate.md) for Action inputs and 
 
 ### Directories with a reserved name
 
-Bare `setup`, `doctor`, `review`, and `gate` select subcommands. To map a directory with one of these names, use an explicit path or the `--` delimiter:
+A bare command name (any name `codeweb help` lists, plus `help` and `version`) selects that command. To map a directory with one of these names, use an explicit path or the `--` delimiter:
 
 ```sh
 codeweb ./review

@@ -21,7 +21,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { SCAN_CACHE_NAME, parseArgs } from './lib/cli.mjs';
+import { SCAN_CACHE_NAME, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { ensureWorkspace, safeWrite } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
@@ -57,11 +57,12 @@ const USAGE = `usage: run.mjs [<SRC>] [--target <label>] [--out-dir <dir>] [--op
                    optimize+report) — the trend fast path; never writes the stage memo
   --coverage <p>   annotate the graph with a coverage report (lcov or c8 JSON) after mapping
 
-Package commands:
+Commands (codeweb help lists all of them; each answers --help):
   codeweb setup --client <client>  print a project setup recipe
   codeweb doctor                  check local setup and graph state
   codeweb review <graph>           review a change; add --help for options
   codeweb gate --base <ref>        check structural changes against a git ref
+  codeweb explain <symbol>         one symbol's callers and callees, from a mapped repo
   codeweb -- review               map a directory named review (or use ./review)`;
 // finding 24: THE flag loop (lib/cli.mjs parseArgs). This file pioneered the unknown-flag
 // rejection (#5: `--help` once became the target path); the shared loop carries that policy now.
@@ -80,6 +81,8 @@ const { opts: flags, pos } = parseArgs(process.argv.slice(2), {
     json: { type: 'bool', default: false },          // CLI.md 5.1: the flagship's machine mode
   },
 });
+// CLI-20: codeweb maps one directory; a second path is a mistake, never silently dropped.
+rejectExtra(pos.slice(1), USAGE);
 // AC-24: diagnostics exits before target validation, mkdir, extraction, or history writes.
 if (flags.doctor) {
   const { runDoctor } = await import('./doctor.mjs');
@@ -373,7 +376,7 @@ if (opts.json) {
     } catch { /* receipt must never break the pipeline */ }
     if (receipt) {
       // Returning user (the hooks/MCP have accrued activity here): receipt instead of onboarding.
-      console.log(`[run]   codeweb here so far: ${receipt} (full receipt: scripts/stats.mjs)`);
+      console.log(`[run]   codeweb here so far: ${receipt} (full receipt: codeweb stats)`);
       if (!opts.open) console.log(`[run]   open ${join(ws, 'report.html')} in your browser (or re-run with --open)`);
       // REVENUE §3.2: the ONE in-product ask, at the receipt high point only — local counters,
       // 30-day throttle, never on first contact, never on agent/failure surfaces (--json included:
