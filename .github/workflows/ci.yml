@@ -141,11 +141,6 @@ jobs:
           set -o pipefail
           node --test --test-reporter=tap tests/bench.test.mjs 2>&1 | tee "$RUNNER_TEMP/bench-test.log"
           grep -E "^ok [0-9]+ - bench: compiler-graded mode" "$RUNNER_TEMP/bench-test.log" | grep -v "# SKIP" | grep -q .
-      # QA-07/OPS-21: wall-clock timing and scaling tests live in bench/tests/, not in the default
-      # suite that gates every edit, commit and PR leg. They run here, on one leg, with best-of-N
-      # estimators; tests/no-wall-clock.test.mjs keeps new ones out of tests/.
-      - name: Timing and scaling tests
-        run: npm run test:bench
 
   # QA-01: the shipped pipeline on real code. Every product test uses synthetic fixtures small enough
   # to extract completely; this job runs extraction, a self-diff and a no-op ci-gate over the six

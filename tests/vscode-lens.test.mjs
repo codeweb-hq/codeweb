@@ -70,6 +70,61 @@ test('lens-core: blastOf uses the pointer-index walk, not shift()/spread-merge (
   assert.ok(/for \(let i = 0; i < queue\.length; i\+\+\)/.test(blast), 'blastOf uses the index-pointer queue');
 });
 
+// finding #38 budget, counted instead of timed (QA-07). The full-file lens pass must do work in
+// proportion to the symbols it lenses. This used to be a best-of-9 wall-clock ratio (2N pass over
+// N pass <= 3.3x); it flaked under load, failed main CI on windows (run 41212609298) and flaked on
+// Node 26 even unloaded. Here every lookup and every set element the pass touches in the lens
+// index is counted, so the ratio is exact and load cannot move it. The queue.shift() and
+// spread-merge regressions do not change these counts; the shape test above pins those.
+function countingIndex(index) {
+  const ops = { n: 0 };
+  class CountingSet extends Set {
+    [Symbol.iterator]() { const it = super[Symbol.iterator](); return { next: () => { ops.n++; return it.next(); }, [Symbol.iterator]() { return this; } }; }
+  }
+  class CountingMap extends Map {
+    get(k) { ops.n++; return super.get(k); }
+    has(k) { ops.n++; return super.has(k); }
+  }
+  const wrap = (m) => new CountingMap([...m].map(([k, v]) => [k, new CountingSet(v)]));
+  return { ix: { ...index, callIn: wrap(index.callIn), inheritIn: wrap(index.inheritIn), blastMemo: new Map() }, ops };
+}
+// Bounded-depth call chains (16 symbols per chain), so per-symbol blast is bounded and linear
+// total work is the target. N is a multiple of 16, so a linear pass does exactly 2x the work at 2N.
+const segmentedGraph = (N, SEG = 16) => {
+  const nodes = [], edges = [];
+  for (let i = 0; i < N; i++) {
+    nodes.push({ id: 'f' + i, label: 'f' + i, kind: 'function', file: 'big.js', line: i + 1 });
+    if (i % SEG !== 0) edges.push({ from: 'f' + i, to: 'f' + (i - 1), kind: 'call' });
+  }
+  return { meta: { root: '/r' }, nodes, edges };
+};
+
+test('lens-core: full-file pass work scales linearly (2N pass touches exactly 2x the index entries of the N pass) (#38)', () => {
+  const opsOf = (N) => {
+    const { ix, ops } = countingIndex(buildLensIndex(segmentedGraph(N)));
+    const lenses = lensesForFile(ix, 'big.js');
+    assert.equal(lenses.length, N, 'the pass lenses every symbol');
+    return ops.n;
+  };
+  const n = opsOf(16000), n2 = opsOf(32000);
+  assert.ok(n > 16000, `the counter sees the pass (${n} operations)`);
+  assert.equal(n2, 2 * n, `2N pass did ${n2} operations, ${(n2 / n).toFixed(3)}x the ${n} of the N pass (linear is exactly 2x)`);
+});
+
+// The counter must be able to see super-linear work, or the test above could never fail. A
+// deliberately quadratic pass over the same counted index (every symbol looks up every symbol)
+// must come out near 4x.
+test('lens-core: the operation counter sees a quadratic pass (#38 able-to-fail)', () => {
+  const opsOf = (N) => {
+    const { ix, ops } = countingIndex(buildLensIndex(segmentedGraph(N)));
+    const syms = ix.byFile.get('big.js');
+    for (const a of syms) for (const b of syms) ix.callIn.has(b.id + a.id);
+    return ops.n;
+  };
+  const ratio = opsOf(1600) / opsOf(800);
+  assert.ok(ratio > 3.3, `a quadratic pass must count about 4x at 2N, but counted ${ratio.toFixed(2)}x`);
+});
+
 // finding #38: blastMemo persists across refreshes. buildLensIndex(graph, prevIndex) carries the
 // memo entries whose blast provably cannot have moved (id ∉ forward-closure of the edge delta's
 // `to` seeds, and id still exists). The property: for randomized graph pairs — mutate 1–5 edges AND

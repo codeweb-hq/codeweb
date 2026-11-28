@@ -67,8 +67,9 @@ const graph = JSON.parse(readFileSync(join(ws, 'graph.json'), 'utf8'));
 // It was first a raw-ms floor on the baseline's wall time, then the same floor on wall time minus
 // a spawn median. Both read a slow moment as a big target: one preempted baseline sample on a
 // loaded machine turned a 3-symbol fixture "measurable", repo-scale budgets were applied to it,
-// and the contributor gate went red on jitter (QA-07, CLI-32). The self-map (~1.9k symbols) clears
-// the floor on every machine; a toy fixture clears it on none.
+// and the contributor gate went red on jitter (QA-07, CLI-32). The self-map clears the floor on
+// every machine (1,573 symbols in the committed receipt, 1,933 at this change); a toy fixture
+// (3 symbols in tests/bench-all.test.mjs) clears it on none.
 const MEASURABLE_MIN_SYMBOLS = 1000;
 // finding 13(a): per-stage wall times from run.mjs's own `[run] <stage> done in Xms` stderr lines,
 // each gated as a factor of the regex-extract baseline. The previous only-timing-gate measured the

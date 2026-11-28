@@ -18,10 +18,13 @@ npm test                          # = node --test "tests/**/*.test.mjs"
 node --test tests/overlap.test.mjs   # a single suite
 ```
 
-This suite asserts outcomes and deterministic counts, never elapsed time: it runs on every edit,
-commit and CI leg, usually on a busy machine. Timing and scaling tests live in `bench/tests/`
-(`npm run test:bench`, run by the CI bench job), and `no-wall-clock.test.mjs` fails if a clock
+This suite asserts outcomes and deterministic counts, never elapsed time. It runs on every edit,
+commit and CI leg, usually on a busy machine, and `no-wall-clock.test.mjs` fails if a clock
 measurement lands here.
+
+Count operations to check scaling (see the lens-core tests in `vscode-lens.test.mjs`). Catch a
+hang by running the input in a child process with a kill timeout. Put timing budgets in
+`bench/all.mjs`, which the CI bench job runs.
 
 Requires Node 22+ (uses the built-in `node:test` runner). Zero dependencies. All extractor runs
 force `--no-ctags` so symbol discovery is deterministic regardless of the host.
