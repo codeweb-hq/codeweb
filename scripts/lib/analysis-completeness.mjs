@@ -44,17 +44,18 @@ export function sameLineDeclarations(masked, file) {
 
 export function extractionAnalysis(parts) {
   const count = parts.reduce((n, p) => n + p.count, 0);
-  const files = {};
+  const files = new Map();
   for (const p of parts) {
     if (!p.count || !p.file || !p.index) continue;
-    (files[p.file] ||= []).push(...p.index);
+    if (!files.has(p.file)) files.set(p.file, []);
+    files.get(p.file).push(...p.index);
   }
-  for (const f of Object.keys(files)) files[f].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0));
+  for (const list of files.values()) list.sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0));
   return {
     status: count ? 'incomplete' : 'no-known-incompleteness',
     diagnosticCount: count,
     diagnostics: parts.flatMap((p) => p.diagnostics).slice(0, DIAGNOSTIC_CAP),
-    ...(count ? { files: Object.fromEntries(Object.keys(files).sort().map((f) => [f, files[f]])) } : {}),
+    ...(count ? { files: Object.fromEntries([...files.keys()].sort().map((f) => [f, files.get(f)])) } : {}),
   };
 }
 

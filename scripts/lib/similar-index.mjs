@@ -24,7 +24,7 @@ export const SIMILAR_VERSION = 2;
 /** Build the sidecar object: exact shingle sets for every non-test function/method body (finding #26:
  *  bodies capped at BODY_LINE_CAP so the stored sets equal the live readers' — sidecar ≡ live). */
 export function buildSimilarIndex(graph, stamp, reader) {
-  const nodes = {};
+  const nodes = Object.create(null);
   for (const n of graph.nodes || []) {
     if (n.kind !== 'function' && n.kind !== 'method') continue;
     if (isTestFile(n.file)) continue;

@@ -19,7 +19,7 @@ export function buildBrief(graph, index) {
   const nodes = graph.nodes || [];
   const product = nodes.filter((n) => n.role === 'product' && n.kind !== 'module');
   const files = new Set(nodes.map((n) => n.file));
-  const roles = {};
+  const roles = Object.create(null);
   for (const n of nodes) roles[n.role || 'product'] = (roles[n.role || 'product'] || 0) + 1;
 
   const loadBearing = product
@@ -37,7 +37,7 @@ export function buildBrief(graph, index) {
     .map((n) => ({ label: n.label, at: `${n.file}:${n.line}`, callsOut: outDegree(n.id) }));
 
   const testNodes = nodes.filter((n) => n.role === 'test');
-  const testDirs = {};
+  const testDirs = Object.create(null);
   for (const n of testNodes) {
     const d = n.file.includes('/') ? n.file.slice(0, n.file.lastIndexOf('/')) : '.';
     testDirs[d] = (testDirs[d] || 0) + 1;
@@ -91,7 +91,8 @@ export function renderBrief(b) {
     for (const d of b.domains) {
       // AI-IDEAS Idea 3: the narration sidecar's one-liner says what the area is FOR — always
       // provenance-labeled, and absent (or stale) it simply isn't here.
-      const note = b.narration?.domains?.[d.name];
+      const notes = b.narration?.domains; // own keys only: a `constructor` domain has no note
+      const note = notes && Object.hasOwn(notes, d.name) && typeof notes[d.name] === 'string' ? notes[d.name] : null;
       L.push(`  - ${d.name} (${d.nodes}): ${d.summary}${note ? ` — ${note} [agent-written]` : ''}`);
     }
   }

@@ -74,7 +74,7 @@ const groups = new Map();
 nodes.forEach((n, i) => { if (!groups.has(label[i])) groups.set(label[i], []); groups.get(label[i]).push(i); });
 const nameOf = new Map();
 for (const [lbl, idxs] of groups) {
-  const dc = {}; idxs.forEach((i) => { const d = dir2(nodes[i].file); dc[d] = (dc[d] || 0) + 1; });
+  const dc = Object.create(null); idxs.forEach((i) => { const d = dir2(nodes[i].file); dc[d] = (dc[d] || 0) + 1; });
   const domDir = Object.entries(dc).sort((a, b) => b[1] - a[1])[0][0];
   nameOf.set(lbl, pretty(domDir));
 }
@@ -90,7 +90,7 @@ const domains = [...byDomain.entries()].map(([name, idxs]) => {
     .sort((a, b) => (nodes[b].exports === true) - (nodes[a].exports === true) || indeg[b] - indeg[a])
     .slice(0, 5).map((i) => nodes[i].label).filter((l) => l !== '<module>');
   const files = new Set(idxs.map((i) => nodes[i].file)).size;
-  const roles = {};
+  const roles = Object.create(null);
   idxs.forEach((i) => { const r = nodes[i].role || 'product'; roles[r] = (roles[r] || 0) + 1; });
   const domRole = Object.entries(roles).sort((a, b) => b[1] - a[1])[0][0];
   const roleNote = domRole !== 'product' ? ` (mostly ${domRole} code)` : '';
