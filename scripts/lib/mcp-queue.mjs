@@ -30,7 +30,9 @@ import { dirname, join, resolve } from 'node:path';
 // internal autoRefresh + map; every other spawned tool and fast-path fallback spawn is a reader.
 export const WRITER_TOOLS = new Set(['codeweb_refresh', 'codeweb_annotate', 'codeweb_map']);
 
-// THE queue key: graph tools -> dir of graph.json; map -> resolve(out); keyed-graphless (diff) ->
+// THE queue key: graph tools -> dir of graph.json; map -> resolve(out), defaulting to <target>/.codeweb
+// (the server's handleMap passes its own resolved out, from the session's project, never this
+// process.cwd() fallback, which only serves direct callers); keyed-graphless (diff) ->
 // dir of queueFrom(args). All normalize to one workspace-dir identity (T-30.1). '(graphless)' is a
 // defensive fallback, unreachable today (only diff+map are graphless; diff has queueFrom, map is
 // keyed by out above) — a unit pins that. Pure, so tests import it without a server.

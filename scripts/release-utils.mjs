@@ -61,7 +61,7 @@ export const PROSE_FILES = [
   'docs/reference.md',
   'tests/README.md',
   '.claude-plugin/marketplace.json',
-  '.codex-plugin/plugin.json',
+  'plugin.json',
   'site/content/index.html',
   'site/content/product.html',
   'site/content/start.html',
@@ -164,7 +164,7 @@ export function syncTargets(version, count) {
       ],
     },
     {
-      file: '.codex-plugin/plugin.json',
+      file: 'plugin.json',
       subs: [
         [/("version":\s*")[^"]+(")/, `$1${version}$2`],
         [/(\d+)(\s+MCP tools)/, `${count}$2`],

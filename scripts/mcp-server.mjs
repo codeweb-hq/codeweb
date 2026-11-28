@@ -19,7 +19,7 @@
 
 import { createInterface } from 'node:readline';
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { dirname, join, resolve, basename } from 'node:path';
+import { dirname, join, resolve, basename, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGraph, resolveSymbol, suggestSymbols, findingBuckets, bucketsLine } from './lib/graph-ops.mjs';
 import { readHistory } from './lib/history.mjs'; // RETENTION R1/R8: the brief's progression tail
@@ -39,6 +39,7 @@ import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-spec
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
 import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite, symlinkedWorkspaceProblem } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
+import { projectDefault, rootPaths, installDirProblem, unknownProjectProblem, adoptionProblem, adoptedConflictProblem, broadProjectProblem } from './lib/mcp-project.mjs'; // T6.2/PLG-02: the session's project
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -57,18 +58,28 @@ const PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 const DEFAULT_PROTOCOL = '2025-06-18';
 const SPAWN_TIMEOUT_MS = 120_000; // a wedged child must not wedge the whole session
 
-// ---- allowed roots (MCP-09/SEC-11, MCP-06/SEC-01) ------------------------------------------------
-// Every path argument must resolve inside an allowed root: the client's declared roots when it
-// sent any (T6.2 wires roots/list; until then none are set), else the server cwd, plus
-// CODEWEB_ALLOW_PATHS. A cwd that is "/" or the home directory is not allowed implicitly. The same list confines the meta.root of a graph that sits outside a
-// .codeweb directory. The operator's CODEWEB_WS workspace is configuration, not an argument, so
-// its graph keeps the CLI rule.
-let clientRoots = null;
-const serverAllowedRoots = () => allowedRoots({ clientRoots });
+// ---- the project and the allowed roots (T6.2/PLG-02, MCP-09/SEC-11, MCP-06/SEC-01) --------------
+// The project (lib/mcp-project.mjs) is the client's first MCP root, else CLAUDE_PROJECT_DIR,
+// else the server cwd when it is outside codeweb's install directory. A
+// no-argument codeweb_map maps it, graph discovery walks up from it, and relative path arguments
+// resolve against it. Every path argument must resolve inside an allowed root: the client's
+// declared roots when it sent any, else the project default, plus CODEWEB_ALLOW_PATHS. A default
+// that is "/" or the home directory is not allowed implicitly. The same list confines the
+// meta.root of a graph that sits outside a .codeweb directory. The operator's CODEWEB_WS workspace
+// is configuration, not an argument, so its graph keeps the CLI rule.
+let clientRoots = null; // local paths from the client's latest roots/list answer
+let adoptedRoot = null; // realpath of the first explicit map target, when nothing else names a project
+const currentProject = () => projectDefault({ roots: clientRoots || [], adopted: adoptedRoot });
+// What the client itself declared (never the cwd guess): roots, else CLAUDE_PROJECT_DIR.
+const declaredDirs = () => (clientRoots && clientRoots.length ? clientRoots
+  : [process.env.CLAUDE_PROJECT_DIR].filter(Boolean));
+const serverAllowedRoots = () => allowedRoots({ clientRoots, cwd: currentProject().dir });
 const operatorGraph = (abs) => !!process.env.CODEWEB_WS && resolve(process.env.CODEWEB_WS, 'graph.json') === abs;
 useAllowedRoots((abs) => (operatorGraph(abs) ? null : serverAllowedRoots()));
-/** T6.2 hook: the roots a client declared (paths or file:// URIs); an empty list falls back to cwd. */
-function setClientRoots(list) { clientRoots = Array.isArray(list) ? list : null; }
+/** The roots a client declared (local paths or file:// URIs); an empty list falls back to the project default. */
+function setClientRoots(list) {
+  clientRoots = Array.isArray(list) ? list.map((r) => (String(r).startsWith('file:') ? rootPaths([{ uri: String(r) }])[0] : String(r))).filter(Boolean) : null;
+}
 // The path-shaped arguments (grep PROP for "Path to" / directories). codeweb_diff's before also
 // takes the keywords "prev" and "baseline", which name files beside `after`.
 const PATH_ARGS = ['graph', 'rules', 'before', 'after', 'target', 'out'];
@@ -76,13 +87,15 @@ const PATH_ARGS = ['graph', 'rules', 'before', 'after', 'target', 'out'];
 const ROOT_EXEMPT_TOOLS = new Set(['codeweb_stats', 'codeweb_annotate']);
 function confinePathArgs(tool, args) {
   const roots = serverAllowedRoots();
-  const broadCwd = clientRoots && clientRoots.length ? null : broadImplicitRoot();
+  const project = currentProject().dir;
+  const broadCwd = clientRoots && clientRoots.length ? null : (project ? broadImplicitRoot(project) : null);
+  const cwd = project || process.cwd();
   const out = { ...args };
   for (const k of PATH_ARGS) {
     if (out[k] == null) continue;
     if (k === 'before' && tool.name === 'codeweb_diff' && (out[k] === 'prev' || out[k] === 'baseline')) continue;
-    const c = confineToRoots(out[k], roots, { name: k, broadCwd });
-    if (c.problem) return { problem: c.problem };
+    const c = confineToRoots(out[k], roots, { cwd, name: k, broadCwd });
+    if (c.problem) return { problem: currentProject().source === 'adopted' ? adoptedConflictProblem(k, resolve(cwd, out[k]), adoptedRoot) : c.problem };
     out[k] = c.path;
   }
   return { args: out };
@@ -98,7 +111,8 @@ const INSTRUCTIONS = [
   'Before WRITING a new function call codeweb_find_similar (does this exist?) and codeweb_placement (where does it belong?).',
   'Before a refactor, codeweb_simulate pre-flights a delete/merge/move; after verifying a finding is wrong, codeweb_annotate suppresses it so it stops resurfacing.',
   'No symbol name yet? codeweb_find turns a concept ("retry backoff") into ranked starting symbols.',
-  '`graph` is optional — the server finds the nearest .codeweb/graph.json from cwd. No graph yet? codeweb_map builds one (~3s for 3k symbols).',
+  '`graph` is optional — the server finds the nearest .codeweb/graph.json above the project (your MCP root, else CLAUDE_PROJECT_DIR, else cwd). No graph yet? codeweb_map builds one (~3s for 3k symbols).',
+  'No MCP roots and no project directory (Codex)? Make the first call codeweb_map {target: "<absolute project path>"}: that directory becomes the session\'s project and the only allowed root.',
   // API F3: this line used to promise limit/offset paging on EVERY budgeted tool while several
   // silently dropped `offset` (an agent paging risk looped on page 0 forever). Offset is now
   // end-to-end on every list-ranked tool; the exceptions are named instead of implied.
@@ -276,7 +290,7 @@ const PROP = {
   evidenceResult: { type: 'string', pattern: '^[a-f0-9]{64}$', description: 'Immutable reconciliation result ID; requires parent receipt and section.' },
   evidenceSection: { type: 'string', enum: EVIDENCE_SECTIONS, description: 'Historical receipt page: callers/callees/impact/questions. Result page: added/removed/witnessChanged/questions.' },
   evidenceOffset: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: 'Historical evidence page offset; follow nextOffset, pages never imply current currency.' },
-  graph: { type: 'string', description: 'Path to graph.json. OPTIONAL — defaults to CODEWEB_WS or the nearest .codeweb/graph.json above cwd' },
+  graph: { type: 'string', description: 'Path to graph.json. OPTIONAL — defaults to CODEWEB_WS or the nearest .codeweb/graph.json above the project' },
   symbol: { type: 'string', description: 'A node id (file:label) or a bare label' },
   query: { type: 'string', description: 'Free-text concept ("retry backoff", "where is config parsed") — no symbol name needed' },
   before: { type: 'string', description: 'Path to the BEFORE graph.json snapshot. For codeweb_diff, "baseline" selects graph.baseline.json beside after; omitted defaults to "prev" (graph.prev.json, written by codeweb_refresh snapshot:true)' },
@@ -301,7 +315,7 @@ const PROP = {
   scope: { type: 'string', enum: ['domain', 'file', 'symbol'], description: 'Scope kind: domain | file | symbol' },
   value: { type: 'string', description: 'The scope value (domain name, file path, or symbol)' },
   budget: { type: 'integer', minimum: 0, description: 'Max steps/symbols to return' },
-  target: { type: 'string', description: 'Repo/subdir to map (default: the server cwd)' },
+  target: { type: 'string', description: 'Repo/subdir to map (default: the project: your first MCP root, else CLAUDE_PROJECT_DIR, else the server cwd)' },
   out: { type: 'string', description: 'Output workspace (default: <target>/.codeweb)' },
   all: { type: 'boolean', description: 'Include non-product roles (tests/fixtures/bench/generated) in the ranking; default is product scope with a counted exclusion' },
   delete: { type: 'string', description: 'Symbol id/label to hypothetically delete' },
@@ -361,7 +375,15 @@ const enqueueChild = (id, spec) => enqueueRaw(id, { ...spec, onSettle: (r) => {
 
 // ---- codeweb_map -----------------------------------------------------------------------------
 function handleMap(id, args, meta) {
-  const target = resolve(args.target || process.cwd());
+  // T6.2/PLG-02: no target means the session's project, never a cwd inside codeweb's install.
+  const { dir: project, source } = currentProject();
+  if (!args.target && !project) return errResult(id, rootsUnanswered() ? ROOTS_PENDING : unknownProjectProblem());
+  // A guessed or variable-supplied project that is "/" or home gets the refusal an explicit target gets.
+  if (!args.target && (source === 'cwd' || source === 'CLAUDE_PROJECT_DIR') && broadImplicitRoot(project)) return errResult(id, broadProjectProblem(project, source));
+  const target = resolve(args.target || project);
+  const declared = declaredDirs();
+  const selfMap = installDirProblem(target, { declared }) || (args.out ? installDirProblem(resolve(args.out), { declared, name: 'out' }) : null);
+  if (selfMap) return errResult(id, selfMap);
   if (!existsSync(target)) return errResult(id, `target not found: ${target}`); // sync validation stays PRE-enqueue
   if (!args.out && statSync(target).isFile()) {
     return errResult(id, `target is not a directory: ${target}; point target at the containing code directory (for example: target: ".").`);
@@ -475,7 +497,7 @@ function handleDiff(id, args, tool) {
   // AC-9: both args optional — the MCP-only loop closes here. `after` defaults to the discovered
   // graph; `before` defaults to "prev", the graph.prev.json snapshot codeweb_refresh
   // {snapshot:true} writes beside it. A missing snapshot gets an actionable remedy, not a wall.
-  const afterPath = args.after || discoverGraph();
+  const afterPath = args.after || discoverGraph(currentProject().dir);
   if (!afterPath) return errResult(id, NO_GRAPH);
   const afterAbs = resolve(afterPath);
   const beforeArg = args.before || 'prev';
@@ -614,6 +636,17 @@ function handleToolCall(id, params) {
   const problem = validateToolArgs(tool, args);
   if (problem) return errResult(id, problem);
   args = withoutNullOptionals(tool, args);
+  // T6.2 (lead ruling): with no roots, no CLAUDE_PROJECT_DIR and no usable cwd (Codex 0.172), the
+  // first codeweb_map with an explicit absolute target adopts it as the session's project, so the
+  // confinement below then treats it as a declared root. A target the operator already allows
+  // (CODEWEB_ALLOW_PATHS) needs no adoption.
+  if (tool.map && args.target != null && !currentProject().dir
+    && (typeof args.target !== 'string' || !isAbsolute(args.target) || confineToRoots(args.target, serverAllowedRoots()).problem)) {
+    if (rootsUnanswered()) return errResult(id, ROOTS_PENDING);
+    const adopt = adoptionProblem(args.target);
+    if (adopt.problem) return errResult(id, adopt.problem);
+    adoptedRoot = adopt.root;
+  }
   // MCP-09/SEC-11: every path argument resolves inside an allowed root before anything reads,
   // writes or spawns with it; the normalized absolute path replaces the caller's string.
   const confined = confinePathArgs(tool, args);
@@ -625,10 +658,12 @@ function handleToolCall(id, params) {
 
   let graphPath = null;
   if (!tool.graphless) {
-    graphPath = args.graph || discoverGraph();
+    const project = currentProject().dir;
+    graphPath = args.graph || discoverGraph(project);
     if (!graphPath) {
+      if (!project && !process.env.CODEWEB_WS) return errResult(id, rootsUnanswered() ? ROOTS_PENDING : unknownProjectProblem());
       // R11a: no graph AND a remembered unsupported-language failure -> route, don't re-wall.
-      const marker = discoverUnsupported();
+      const marker = discoverUnsupported(project);
       if (marker) return errResult(id, `this repo was previously found to have no natively-supported source (marker: ${marker}) — codeweb's extractor cannot map it. In Claude Code, the /codeweb command's AGENT FALLBACK maps it by reading. Delete the marker file to retry codeweb_map.`);
       return errResult(id, NO_GRAPH);
     }
@@ -855,6 +890,43 @@ function handleMessage(msg) {
 // MCP-23: a JSON-RPC 2.0 id is a string, a number or null (absent = notification).
 const validId = (msg) => msg !== null && typeof msg === 'object' && (msg.id === undefined || msg.id === null || typeof msg.id === 'string' || typeof msg.id === 'number');
 
+// ---- MCP roots (T6.2/PLG-02) -------------------------------------------------------------------
+const ROOTS_PENDING = "codeweb is waiting for the client's MCP roots (it asked with roots/list and has no answer yet), so it will not pick a project on its own. Retry this call in a moment.";
+// A client that advertises the `roots` capability is asked for roots/list after initialization and
+// again on each notifications/roots/list_changed. While an answer is outstanding, tools/call
+// requests wait (a client may call a tool before it answers), up to ROOTS_WAIT_MS; then they run
+// on whatever project is known. The answer to the LATEST request counts whenever it arrives, even
+// after the wait, and until it does no target is adopted (rootsUnanswered): the client's declared
+// boundary must not lose a race to the adoption fallback.
+const ROOTS_WAIT_MS = Number(process.env.CODEWEB_ROOTS_WAIT_MS) > 0 ? Number(process.env.CODEWEB_ROOTS_WAIT_MS) : 3000; // tunable for tests
+let clientListsRoots = false;
+let rootsSeq = 0;
+let latestRootsId = null; // id of the newest roots/list request; only its answer is used
+let rootsAnswered = true; // false from a request until the answer to the newest one arrives
+let holdTimer = null; // runs the held calls when the wait ends without an answer
+const heldCalls = []; // tools/call messages waiting for roots
+const rootsUnanswered = () => clientListsRoots && !rootsAnswered;
+function requestRoots() {
+  clearTimeout(holdTimer);
+  latestRootsId = `codeweb-roots-${++rootsSeq}`;
+  rootsAnswered = false;
+  holdTimer = setTimeout(releaseHeld, ROOTS_WAIT_MS);
+  send({ jsonrpc: '2.0', id: latestRootsId, method: 'roots/list' });
+}
+function releaseHeld() {
+  clearTimeout(holdTimer);
+  holdTimer = null;
+  for (const m of heldCalls.splice(0)) { handleMessage(m); asyncDone(); }
+}
+// A JSON-RPC response from the client (no method). Never answered; only our roots/list is expected.
+// An error answer counts as "no roots" (the fallbacks, including adoption, then apply).
+function handleResponse(msg) {
+  if (msg.id !== latestRootsId || rootsAnswered) return;
+  rootsAnswered = true;
+  if (!msg.error && msg.result && Array.isArray(msg.result.roots)) clientRoots = rootPaths(msg.result.roots);
+  releaseHeld();
+}
+
 function routeMessage(msg) {
   // #34 (T-34.2): non-object frames (number/string/bool/null, and a nested array via fan-out) are
   // Invalid Request, not a silent drop.
@@ -863,6 +935,7 @@ function routeMessage(msg) {
   // method, a string/number/null id. A bad id is answered with id null (it cannot be echoed).
   if (!validId(msg)) return fail(null, -32600, 'Invalid Request: id must be a string, number or null');
   if (msg.jsonrpc !== '2.0') return fail(msg.id ?? null, -32600, 'Invalid Request: jsonrpc must be "2.0"');
+  if (msg.method === undefined && msg.id != null && ('result' in msg || 'error' in msg)) return handleResponse(msg);
   if (typeof msg.method !== 'string') return fail(msg.id ?? null, -32600, 'Invalid Request: method must be a string');
   const { id, method, params } = msg;
   // #34 (T-34.1): cancellation is an id-less notification — handle it BEFORE the id-less drop. Kill
@@ -870,13 +943,20 @@ function routeMessage(msg) {
   // job still releases its slot / writersPending / asyncDone (I5). Unknown or already-settled
   // requestId → ignore (MCP: a server MAY ignore it).
   if (method === 'notifications/cancelled') {
+    const held = heldCalls.findIndex((m) => m.id === (params && params.requestId));
+    if (held >= 0) { heldCalls.splice(held, 1); asyncDone(); return; }
     const j = inflight.get(params && params.requestId);
     if (j) { j.cancelled = true; j.kill(); }
+    return;
+  }
+  if (method === 'notifications/initialized' || method === 'notifications/roots/list_changed') {
+    if (clientListsRoots) requestRoots();
     return;
   }
   if (id === undefined || id === null) return; // other JSON-RPC notifications: never responded to
   if (method === 'initialize') {
     const wanted = params && params.protocolVersion;
+    clientListsRoots = !!(params && params.capabilities && params.capabilities.roots);
     return reply(id, {
       protocolVersion: PROTOCOLS.has(wanted) ? wanted : DEFAULT_PROTOCOL,
       capabilities: { tools: {} },
@@ -886,7 +966,10 @@ function routeMessage(msg) {
   }
   if (method === 'ping') return reply(id, {});
   if (method === 'tools/list') return reply(id, { tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: inputSchemaOf(t) })) });
-  if (method === 'tools/call') return handleToolCall(id, params);
+  if (method === 'tools/call') {
+    if (holdTimer) { heldCalls.push(msg); pendingAsync++; return; } // pendingAsync: stdin close waits for it
+    return handleToolCall(id, params);
+  }
   return fail(id, -32601, `method not found: ${method}`);
 }
 

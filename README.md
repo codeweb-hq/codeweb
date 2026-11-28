@@ -236,9 +236,18 @@ codex plugin add codeweb@codeweb
 Reload Codex, then use `$codeweb` to inspect callers before an edit, compare existing
 implementations, or review a structural change. The plugin uses your existing tool permissions.
 
-The plugin/MCP workflow is verified with Codex CLI 0.159.2 and 0.160.0. If a client does not expose
-bundled tools, use the standalone MCP recipe below with the coding skill. Manage each configured
-entry when disabling or removing Codeweb. This workflow does not claim automatic hook delivery.
+Codex does not tell plugin servers which project is open, so the first call must name it:
+`codeweb_map` with `target: "<absolute project path>"`. That directory becomes the session's
+project, and later calls can omit `target` and `graph`. The bundled skill tells the agent to do this.
+
+Checked on Codex CLI 0.172.0 (2026-11-28), with the plugin installed from a local copy of the
+npm package: it installs, Codex starts its MCP server and lists both skills, and the server maps
+a project once it is given the absolute project path. A full agent session was not run.
+
+For no first-call step, use the standalone server instead: `npx -y @ghostlygawd/codeweb@0.16.0 setup
+--client codex` prints the `~/.codex/config.toml` entry, and that server starts in your project.
+Manage each configured entry when disabling or removing Codeweb. This workflow does not claim
+automatic hook delivery.
 
 **Choose your MCP client:** [The setup page](https://codeweb-hq.github.io/codeweb/start.html#other-clients)
 provides one recipe for Claude Code, Cursor, Windsurf, Gemini CLI, or Codex. Print a recipe

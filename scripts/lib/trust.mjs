@@ -8,7 +8,9 @@
 //    trusts it, because the user named it; the MCP server confines it to the allowed roots.
 //    Every source read then goes through confinedRead: no absolute paths, no `..`, no symlinks.
 // 2. MCP path arguments resolve inside an ALLOWED ROOT: the client's roots when it declared any,
-//    else the server cwd, plus CODEWEB_ALLOW_PATHS (path-delimiter separated) as the opt-in.
+//    else the server's project default (CLAUDE_PROJECT_DIR, a cwd outside its install directory, or
+//    the first adopted codeweb_map target; lib/mcp-project.mjs), plus CODEWEB_ALLOW_PATHS
+//    (path-delimiter separated) as the opt-in.
 //
 // 3. Writes never follow a symlink (SEC-06). Git preserves committed symlinks, so a cloned repo can
 //    plant `.codeweb -> ~/somewhere` or `.codeweb/history.jsonl -> ~/.bashrc`. ensureWorkspace
@@ -208,14 +210,15 @@ export function broadImplicitRoot(cwd = process.cwd(), { home = homedir() } = {}
 const warnedEntries = new Set();
 /**
  * The MCP server's allowed roots, realpath'd: the client's declared roots (paths or file:// URIs)
- * when there are any, else cwd; plus every absolute CODEWEB_ALLOW_PATHS entry that exists. A cwd
+ * when there are any, else cwd (the server passes its project default, or null for none); plus every absolute CODEWEB_ALLOW_PATHS entry that exists. A cwd
  * that is "/" or the home directory is NOT allowed implicitly (broadImplicitRoot): the user must
  * declare roots or opt in explicitly. A relative CODEWEB_ALLOW_PATHS entry is ignored with one
  * stderr note: it would resolve against whatever cwd the server happens to start in.
  */
 export function allowedRoots({ clientRoots = null, cwd = process.cwd(), env = process.env, home = homedir() } = {}) {
   const asPath = (r) => { try { return String(r).startsWith('file:') ? fileURLToPath(r) : String(r); } catch { return null; } };
-  const base = clientRoots && clientRoots.length ? clientRoots.map(asPath) : (broadImplicitRoot(cwd, { home }) ? [] : [cwd]);
+  // cwd null: no implicit root (the MCP server passes its project default, which may be unknown).
+  const base = clientRoots && clientRoots.length ? clientRoots.map(asPath) : (!cwd || broadImplicitRoot(cwd, { home }) ? [] : [cwd]);
   const extra = String(env.CODEWEB_ALLOW_PATHS || '').split(delimiter).filter(Boolean).filter((entry) => {
     if (isAbsolute(entry)) return true;
     if (!warnedEntries.has(entry)) {
