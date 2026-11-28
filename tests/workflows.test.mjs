@@ -213,6 +213,22 @@ test('ci.yml: the test job runs an os x node matrix', () => {
   assert.match(ci, /matrix:/);
 });
 
+// QA-25: macOS (the likely majority platform for Claude Code users) was never tested, and
+// setup-node '22' installs the newest 22.x, so the engines floor was an untested claim. The floor
+// leg's version is derived from package.json, so raising `engines` moves the leg with it.
+test('ci.yml: the test matrix covers macOS and the exact package.json engines floor', () => {
+  const t = job(ci, 'test');
+  const os = /^\s+os:\s*\[([^\]]*)\]/m.exec(t);
+  assert.ok(os, 'the matrix lists its operating systems inline');
+  assert.ok(os[1].split(',').map((s) => s.trim()).includes('macos-latest'), 'macos-latest is a matrix os');
+  const engines = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8')).engines.node;
+  const m = /^>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(engines);
+  assert.ok(m, `engines.node is a plain >= floor (got "${engines}")`);
+  const floor = `${m[1]}.${m[2] || 0}.${m[3] || 0}`;
+  assert.match(t, new RegExp(`- os: ubuntu-latest\\n\\s+node: '${floor.replace(/\./g, '\\.')}'`), `an ubuntu leg runs Node ${floor} exactly`);
+  assert.match(t, /- os: macos-latest\n\s+skip_ceiling: \d+/, 'the macOS leg names its own skip ceiling');
+});
+
 // Count-free on purpose: EVERY setup-node block in the CI workflows, present and future, must
 // enable the npm cache — a new block without it fails here without touching a count.
 test('every actions/setup-node block in the CI workflows enables the npm cache', () => {
@@ -294,6 +310,20 @@ test('ci.yml: the test job fails when a SPEC-cited test file executes 0 tests', 
   const t = job(ci, 'test');
   assert.match(t, /--test-reporter=\.\/tests\/_census-reporter\.mjs/);
   assert.match(t, /node tests\/_spec-census\.mjs "\$RUNNER_TEMP\/census\.json"/);
+});
+
+// QA-27: coverage of the shipped modules is measured with Node's built-in coverage (zero deps)
+// over the full suite, with the AST tier installed (without it ts-engine.mjs reads 39% lines),
+// and held to tests/coverage-floors.json.
+test('ci.yml: a coverage job measures the shipped modules and holds the committed floors', () => {
+  const c = job(ci, 'coverage');
+  assert.match(c, /npm ci\s*\n/, 'installs the optional AST tier');
+  assert.doesNotMatch(c, /--omit=optional/);
+  assert.match(c, /await import\('web-tree-sitter'\)/, 'proves the tier installed before measuring');
+  assert.match(c, /--experimental-test-coverage/);
+  assert.match(c, /--test-reporter=lcov --test-reporter-destination="\$RUNNER_TEMP\/lcov\.info"/);
+  assert.match(c, /"tests\/\*\*\/\*\.test\.mjs"/, 'the whole suite, not a subset');
+  assert.match(c, /node tests\/_coverage-floor\.mjs "\$RUNNER_TEMP\/lcov\.info"/);
 });
 
 test('ci.yml: the bench job installs a pinned typescript and proves the compiler-graded test ran', () => {

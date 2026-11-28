@@ -20,7 +20,7 @@ The ruleset applies to the default branch (`~DEFAULT_BRANCH`). It has four rules
 - `required_status_checks`. Three checks must pass on the PR head:
   - `check`, the `scripts/check` gate in `check.yml`;
   - `ci-required` in `ci.yml`, which fails unless every other `ci.yml` job succeeded (the test
-    matrix, `test-no-ast`, `bench`, `corpus-smoke` and `consistency`);
+    matrix, `test-no-ast`, `coverage`, `bench`, `corpus-smoke` and `consistency`);
   - `self-gate`, the structural self-gate in `codeweb-gate.yml`. It runs on every PR and passes at
     once when the PR changes nothing under `scripts/`.
     It is not named `gate` because `release.yml` has a `gate` job reported by the same app, and

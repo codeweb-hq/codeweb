@@ -41,6 +41,21 @@ test('census: a cited file with only skips, or absent from the run, counts as 0 
     ['tests/b.test.mjs', 'tests/c.test.mjs']);
 });
 
+// QA-21: the suite may run from another directory. A test file outside the cwd is keyed relative to
+// this repo's root, so the SPEC census (which reads repo-relative citations) still finds it.
+test('census: a run from another cwd keys the repo test files repo-relative', () => {
+  const dir = tmpDir('codeweb-census-cwd-');
+  try {
+    const out = join(dir, 'census.json');
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const r = spawnSync(process.execPath, ['--test', `--test-reporter=${REPORTER}`, `--test-reporter-destination=${out}`,
+      join(TESTS_DIR, 'hooks-config.test.mjs')], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(Object.keys(readJSON(out)), ['tests/hooks-config.test.mjs']);
+  } finally { cleanup(dir); }
+});
+
 test('census: reporter + check flag an all-skipped cited file end to end', () => {
   const dir = tmpDir('codeweb-census-');
   try {
