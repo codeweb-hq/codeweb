@@ -64,7 +64,7 @@ jobs:
       # green-skip the whole AST tier.
       - name: AST engine actually installed
         shell: bash
-        run: node -e "await import('web-tree-sitter')"
+        run: node --input-type=module -e "await import('web-tree-sitter')"
       # `node --test "tests/**/*.test.mjs"` needs Node 22 to expand the glob (Node 20 did not).
       # Skip ceiling 7 = the named runner census, 6, + 1 headroom. The census (one line per
       # expected skip; the golden suite left it in QA-09 when it moved to the synthetic target
@@ -121,7 +121,7 @@ jobs:
       - name: Premise — the engine must be absent here
         shell: bash
         run: |
-          if node -e "await import('web-tree-sitter')" 2>/dev/null; then echo "::error::engine present in omit-optional job"; exit 1; fi
+          if node --input-type=module -e "await import('web-tree-sitter')" 2>/dev/null; then echo "::error::engine present in omit-optional job"; exit 1; fi
       - name: Run tests (engine absent)
         shell: bash
         run: |
@@ -162,7 +162,7 @@ jobs:
       - name: Install (optional tree-sitter tier)
         run: npm ci
       - name: AST engine actually installed
-        run: node -e "await import('web-tree-sitter')"
+        run: node --input-type=module -e "await import('web-tree-sitter')"
       # The spec reporter prints Node's per-file coverage table in the log; lcov feeds the floors.
       - name: Run tests with coverage
         shell: bash
@@ -224,7 +224,7 @@ jobs:
         run: npm ci
       # The budgets were measured with the AST tier; without it the counts are not comparable.
       - name: AST engine actually installed
-        run: node -e "await import('web-tree-sitter')"
+        run: node --input-type=module -e "await import('web-tree-sitter')"
       # The manifest holds every pinned SHA, so its hash changes exactly when a pin does.
       - name: Restore corpus cache
         uses: actions/cache@v4

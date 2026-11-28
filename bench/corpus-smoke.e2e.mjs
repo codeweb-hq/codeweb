@@ -70,16 +70,20 @@ test('corpus-smoke: a clean pinned repo passes every assertion', { skip }, () =>
   } finally { cleanup(root); }
 });
 
-test('corpus-smoke: an incomplete repo fails on gate exits only when CORPUS_EXPECT_GATE_PASS=1', { skip }, () => {
+// SPEC AC-41 (T2.3): completeness is scoped to the change, so a no-op change on a repo with known
+// diagnostics passes; before, any diagnostic made self-diff and the gate exit 2. Strict mode
+// therefore passes here. The strict-mode FAIL path for a non-zero exit is unit-tested through
+// rowResult in tests/corpus-smoke.test.mjs.
+test('corpus-smoke: an incomplete repo passes a no-op change even when gate pass is expected', { skip }, () => {
   const { root } = corpus({ partial: INCOMPLETE });
   try {
     assert.equal(smoke(root, ['--write-budgets']).status, 0);
     const strict = smoke(root);
-    assert.equal(strict.status, 1, `self-diff/gate exit 2 must fail when gate pass is expected:\n${strict.stdout}${strict.stderr}`);
-    assert.match(strict.stdout, /\| partial \|.*\| 2 \| 2 \| FAIL \|/, strict.stdout);
+    assert.equal(strict.status, 0, `a no-op change must not block on pre-existing diagnostics:\n${strict.stdout}${strict.stderr}`);
+    assert.match(strict.stdout, /\| partial \|.*\| incomplete \|.*\| 0 \| 0 \| pass \|/, strict.stdout);
     const informative = smoke(root, [], { CORPUS_EXPECT_GATE_PASS: '0' });
     assert.equal(informative.status, 0, informative.stdout + informative.stderr);
-    assert.match(informative.stdout, /\| partial \|.*\| 2 \| 2 \| recorded \|/, informative.stdout);
+    assert.match(informative.stdout, /\| partial \|.*\| 0 \| 0 \| pass \|/, informative.stdout);
   } finally { cleanup(root); }
 });
 

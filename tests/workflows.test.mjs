@@ -333,3 +333,13 @@ test('ci.yml: the bench job installs a pinned typescript and proves the compiler
   assert.match(b, /# SKIP/, 'a skipped-but-printed TAP line must not count');
   assert.ok(!/npm install[^\n]*typescript/.test(job(ci, 'test')), 'typescript stays out of the product test matrix');
 });
+
+// PR #106's first CI run: Node 22.0.0 (the engines floor) rejects top-level await in a plain
+// `node -e` script, so the AST probe failed on that leg, and the omit-optional probe, which must
+// fail when the engine is absent, would fail for the wrong reason and pass vacuously.
+const probesNeedModuleEval = (yml) => yml.split('\n')
+  .filter((l) => /node\b[^\n]*-e\s+["']await import\(/.test(l) && !/--input-type=module/.test(l));
+test('ci.yml: every top-level-await probe runs as a module, so it works on Node 22.0.0', () => {
+  const ci = readFileSync(join(PLUGIN_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.deepEqual(probesNeedModuleEval(ci), [], 'use node --input-type=module -e for await');
+});
