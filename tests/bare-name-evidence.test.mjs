@@ -220,6 +220,34 @@ test('Rust: a crate\'s own name is `crate` for its tests and examples ([package]
   assert.ok(!hasEdge(frag.edges, 'crates/printer/examples/other.rs:other_main', 'crates/printer/src/lib.rs:emit_line'), 'the package name is not the lib name');
 });
 
+test('an import of the owner is not evidence for its method: Store imported, frobnicate() bare (ENG-03)', async () => {
+  const frag = await extract({
+    'a.js': 'export class Store {\n  frobnicate(x) { return x + 1; }\n}\n',
+    'c.js': "import * as store from './a.js';\nimport { Store } from './a.js';\nexport function viaGlobal(x) { return frobnicate(x) + new Store(); }\n",
+    'q.py': 'class Q:\n    def drain_all(self):\n        return 1\n',
+    'w.py': 'from .q import *\n\ndef worker():\n    return drain_all()\n',
+  });
+  assert.ok(!hasEdge(frag.edges, 'c.js:viaGlobal', 'a.js:Store.frobnicate'), 'a bare call needs a receiver to reach a method');
+  assert.ok(!hasEdge(frag.edges, 'w.py:worker', 'q.py:Q.drain_all'), 'a star import exposes Q, not Q.drain_all');
+});
+
+test('Go: a same-package bare call never reaches another type\'s method', async () => {
+  const frag = await extract({
+    'go.mod': 'module example.com/m\n',
+    'pkg/a.go': 'package pkg\n\ntype store struct{}\n\nfunc (s *store) resetAll() {}\n',
+    'pkg/b.go': 'package pkg\n\nfunc Run() { resetAll() }\n',
+  });
+  assert.ok(!hasEdge(frag.edges, 'pkg/b.go:Run', 'pkg/a.go:store.resetAll'));
+});
+
+test('.d.ts: a declaration file that imports a name still makes no call to it', async () => {
+  const frag = await extract({
+    'timing.js': 'export function reset() { return 0; }\n',
+    'types.d.ts': "import { reset } from './timing.js';\nexport interface Timing {\n  reset(): void;\n}\nexport declare const r: ReturnType<typeof reset>;\n",
+  });
+  assert.deepEqual(frag.edges.filter((e) => idFile(e.from) === 'types.d.ts' && e.kind !== 'import'), []);
+});
+
 test('Rust: renaming the crate in Cargo.toml invalidates cached edges', async () => {
   const dir = tmpDir('codeweb-crate-cache-');
   try {
