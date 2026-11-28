@@ -377,7 +377,7 @@ const enqueueChild = (id, spec) => enqueueRaw(id, { ...spec, onSettle: (r) => {
 function handleMap(id, args, meta) {
   // T6.2/PLG-02: no target means the session's project, never a cwd inside codeweb's install.
   const { dir: project, source } = currentProject();
-  if (!args.target && !project) return errResult(id, unknownProjectProblem());
+  if (!args.target && !project) return errResult(id, rootsUnanswered() ? ROOTS_PENDING : unknownProjectProblem());
   // A guessed or variable-supplied project that is "/" or home gets the refusal an explicit target gets.
   if (!args.target && (source === 'cwd' || source === 'CLAUDE_PROJECT_DIR') && broadImplicitRoot(project)) return errResult(id, broadProjectProblem(project, source));
   const target = resolve(args.target || project);
@@ -642,6 +642,7 @@ function handleToolCall(id, params) {
   // (CODEWEB_ALLOW_PATHS) needs no adoption.
   if (tool.map && args.target != null && !currentProject().dir
     && (typeof args.target !== 'string' || !isAbsolute(args.target) || confineToRoots(args.target, serverAllowedRoots()).problem)) {
+    if (rootsUnanswered()) return errResult(id, ROOTS_PENDING);
     const adopt = adoptionProblem(args.target);
     if (adopt.problem) return errResult(id, adopt.problem);
     adoptedRoot = adopt.root;
@@ -660,7 +661,7 @@ function handleToolCall(id, params) {
     const project = currentProject().dir;
     graphPath = args.graph || discoverGraph(project);
     if (!graphPath) {
-      if (!project && !process.env.CODEWEB_WS) return errResult(id, unknownProjectProblem());
+      if (!project && !process.env.CODEWEB_WS) return errResult(id, rootsUnanswered() ? ROOTS_PENDING : unknownProjectProblem());
       // R11a: no graph AND a remembered unsupported-language failure -> route, don't re-wall.
       const marker = discoverUnsupported(project);
       if (marker) return errResult(id, `this repo was previously found to have no natively-supported source (marker: ${marker}) — codeweb's extractor cannot map it. In Claude Code, the /codeweb command's AGENT FALLBACK maps it by reading. Delete the marker file to retry codeweb_map.`);
@@ -890,30 +891,40 @@ function handleMessage(msg) {
 const validId = (msg) => msg !== null && typeof msg === 'object' && (msg.id === undefined || msg.id === null || typeof msg.id === 'string' || typeof msg.id === 'number');
 
 // ---- MCP roots (T6.2/PLG-02) -------------------------------------------------------------------
+const ROOTS_PENDING = "codeweb is waiting for the client's MCP roots (it asked with roots/list and has no answer yet), so it will not pick a project on its own. Retry this call in a moment.";
 // A client that advertises the `roots` capability is asked for roots/list after initialization and
 // again on each notifications/roots/list_changed. While an answer is outstanding, tools/call
 // requests wait (a client may call a tool before it answers), up to ROOTS_WAIT_MS; then they run
-// on whatever project is known. Only the latest request's answer counts.
-const ROOTS_WAIT_MS = 3000;
+// on whatever project is known. The answer to the LATEST request counts whenever it arrives, even
+// after the wait, and until it does no target is adopted (rootsUnanswered): the client's declared
+// boundary must not lose a race to the adoption fallback.
+const ROOTS_WAIT_MS = Number(process.env.CODEWEB_ROOTS_WAIT_MS) > 0 ? Number(process.env.CODEWEB_ROOTS_WAIT_MS) : 3000; // tunable for tests
 let clientListsRoots = false;
 let rootsSeq = 0;
-let pendingRoots = null; // { id, timer } of the outstanding roots/list request
+let latestRootsId = null; // id of the newest roots/list request; only its answer is used
+let rootsAnswered = true; // false from a request until the answer to the newest one arrives
+let holdTimer = null; // runs the held calls when the wait ends without an answer
 const heldCalls = []; // tools/call messages waiting for roots
+const rootsUnanswered = () => clientListsRoots && !rootsAnswered;
 function requestRoots() {
-  if (pendingRoots) clearTimeout(pendingRoots.timer);
-  const id = `codeweb-roots-${++rootsSeq}`;
-  pendingRoots = { id, timer: setTimeout(() => settleRoots(null), ROOTS_WAIT_MS) };
-  send({ jsonrpc: '2.0', id, method: 'roots/list' });
+  clearTimeout(holdTimer);
+  latestRootsId = `codeweb-roots-${++rootsSeq}`;
+  rootsAnswered = false;
+  holdTimer = setTimeout(releaseHeld, ROOTS_WAIT_MS);
+  send({ jsonrpc: '2.0', id: latestRootsId, method: 'roots/list' });
 }
-function settleRoots(result) {
-  if (pendingRoots) clearTimeout(pendingRoots.timer);
-  pendingRoots = null;
-  if (result && Array.isArray(result.roots)) clientRoots = rootPaths(result.roots);
+function releaseHeld() {
+  clearTimeout(holdTimer);
+  holdTimer = null;
   for (const m of heldCalls.splice(0)) { handleMessage(m); asyncDone(); }
 }
 // A JSON-RPC response from the client (no method). Never answered; only our roots/list is expected.
+// An error answer counts as "no roots" (the fallbacks, including adoption, then apply).
 function handleResponse(msg) {
-  if (pendingRoots && msg.id === pendingRoots.id) settleRoots(msg.error ? null : msg.result);
+  if (msg.id !== latestRootsId || rootsAnswered) return;
+  rootsAnswered = true;
+  if (!msg.error && msg.result && Array.isArray(msg.result.roots)) clientRoots = rootPaths(msg.result.roots);
+  releaseHeld();
 }
 
 function routeMessage(msg) {
@@ -956,7 +967,7 @@ function routeMessage(msg) {
   if (method === 'ping') return reply(id, {});
   if (method === 'tools/list') return reply(id, { tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: inputSchemaOf(t) })) });
   if (method === 'tools/call') {
-    if (pendingRoots) { heldCalls.push(msg); pendingAsync++; return; } // pendingAsync: stdin close waits for it
+    if (holdTimer) { heldCalls.push(msg); pendingAsync++; return; } // pendingAsync: stdin close waits for it
     return handleToolCall(id, params);
   }
   return fail(id, -32601, `method not found: ${method}`);

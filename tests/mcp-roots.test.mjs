@@ -21,10 +21,11 @@ import { projectDefault, rootPaths, installDirProblem, adoptionProblem } from '.
 const SERVER = script('mcp-server.mjs');
 const HERMETIC = { CLAUDE_PROJECT_DIR: '', CODEWEB_ALLOW_PATHS: '', CODEWEB_WS: '' };
 
-// A long-lived client: `roots` is the list it answers roots/list with (mutable between calls).
-function fakeClient({ roots = null, env = {}, cwd = PLUGIN_ROOT } = {}) {
+// A long-lived client: `roots` is the list it answers roots/list with, `rootsDelayMs` how long it
+// takes to answer (both mutable between calls). `rootsAnswered` counts answers actually sent.
+function fakeClient({ roots = null, env = {}, cwd = PLUGIN_ROOT, rootsDelayMs = 0 } = {}) {
   const child = spawn(process.execPath, [SERVER], { cwd, env: { ...process.env, ...HERMETIC, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
-  const state = { roots, rootsRequests: 0 };
+  const state = { roots, rootsRequests: 0, rootsAnswered: 0, rootsDelayMs };
   const waiters = new Map();
   const replies = new Map();
   const send = (m) => child.stdin.write(JSON.stringify(m) + '\n');
@@ -32,7 +33,9 @@ function fakeClient({ roots = null, env = {}, cwd = PLUGIN_ROOT } = {}) {
     const m = JSON.parse(line);
     if (m.method === 'roots/list') { // a server -> client request
       state.rootsRequests++;
-      send({ jsonrpc: '2.0', id: m.id, result: { roots: (state.roots || []).map((p) => ({ uri: pathToFileURL(p).href, name: 'project' })) } });
+      const answer = { jsonrpc: '2.0', id: m.id, result: { roots: (state.roots || []).map((p) => ({ uri: pathToFileURL(p).href, name: 'project' })) } };
+      const deliver = () => { send(answer); state.rootsAnswered++; };
+      if (state.rootsDelayMs) setTimeout(deliver, state.rootsDelayMs); else deliver();
       return;
     }
     if (m.id === undefined || m.method) return; // progress notifications
@@ -272,4 +275,52 @@ test('codeweb_map {} refuses a project that came from cwd or CLAUDE_PROJECT_DIR 
     } finally { c.close(); }
   }
   cleanup(home);
+});
+
+// ---- late roots answers (verifier repro): the hold window is CODEWEB_ROOTS_WAIT_MS; an answer that
+// arrives after it still sets the client's roots, and nothing is adopted while it is outstanding. ----
+
+const until = async (pred, ms = 10000) => {
+  const end = Date.now() + ms;
+  while (!pred()) { if (Date.now() > end) throw new Error('condition not met in time'); await new Promise((r) => setTimeout(r, 20)); }
+};
+
+test('a roots answer later than the wait: no adoption meanwhile, and the late roots then govern the session', async () => {
+  const projB = gitProject('cw-late-b-');
+  const sibling = gitProject('cw-late-sibling-');
+  const c = fakeClient({ roots: [projB], rootsDelayMs: 800, env: { CODEWEB_ROOTS_WAIT_MS: '100' } });
+  try {
+    await c.init();
+    const early = await c.call(2, 'codeweb_map', { target: sibling });
+    assert.equal(early.result?.isError, true, textOf(early));
+    assert.match(textOf(early), /waiting for the client's MCP roots/, textOf(early));
+    assert.ok(!existsSync(join(sibling, '.codeweb')), 'the sibling was not adopted or mapped');
+    await until(() => c.state.rootsAnswered === 1);
+    const map = await c.call(3, 'codeweb_map', {});
+    assert.notEqual(map.result?.isError, true, textOf(map));
+    assert.ok(existsSync(join(projB, '.codeweb', 'graph.json')), `the late root was mapped: ${textOf(map)}`);
+    const outside = await c.call(4, 'codeweb_map', { target: sibling });
+    assert.equal(outside.result?.isError, true, `the declared boundary applies: ${textOf(outside)}`);
+    assert.ok(!existsSync(join(sibling, '.codeweb')));
+  } finally { c.close(); cleanup(projB); cleanup(sibling); }
+});
+
+test('a late roots answer after adoption replaces the adopted root', async () => {
+  const sibling = gitProject('cw-late-adopted-');
+  const projB = gitProject('cw-late-declared-');
+  const c = fakeClient({ roots: [], env: { CODEWEB_ROOTS_WAIT_MS: '100' } }); // capability, but no roots yet
+  try {
+    await c.init();
+    await until(() => c.state.rootsAnswered === 1);
+    assert.notEqual((await c.call(2, 'codeweb_map', { target: sibling })).result?.isError, true, 'an empty roots answer allows adoption');
+    c.state.roots = [projB];
+    c.state.rootsDelayMs = 800;
+    c.send({ jsonrpc: '2.0', method: 'notifications/roots/list_changed' });
+    await until(() => c.state.rootsAnswered === 2);
+    const map = await c.call(3, 'codeweb_map', {});
+    assert.notEqual(map.result?.isError, true, textOf(map));
+    assert.ok(existsSync(join(projB, '.codeweb', 'graph.json')), `the declared root replaced the adopted one: ${textOf(map)}`);
+    const old = await c.call(4, 'codeweb_callers', { symbol: 'b', graph: join(sibling, '.codeweb', 'graph.json') });
+    assert.equal(old.result?.isError, true, `the adopted root is no longer allowed: ${textOf(old)}`);
+  } finally { c.close(); cleanup(sibling); cleanup(projB); }
 });
