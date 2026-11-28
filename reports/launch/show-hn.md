@@ -113,11 +113,12 @@ it on the current engine is the next thing on my list.
 ```
 Everything that runs on one laptop against one repository is free forever, MIT - the map,
 the MCP tools, the hooks, the CI gate Action, every language. That is a ratified line in
-the repo's charter, not a phase. There is a hosted tier for teams that want the gate run
+the repo's charter, not a phase. A hosted tier is planned for teams that want the gate run
 for them across repositories, with a stated price intent of EUR 10 per active author per
-month, an active author being one who committed in the last 90 days. It is intent rather
-than a live offer, and a payment problem there degrades the hosted service without ever
-touching local tooling or your CI.
+month, an active author being one who committed in the last 90 days. It is not built or
+installable yet, the price is intent rather than a live offer, and the design is that a
+payment problem there would degrade the hosted service without ever touching local tooling
+or your CI.
 ```
 
 ## Answering discipline for the thread

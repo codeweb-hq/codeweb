@@ -39,7 +39,7 @@ using shipped bins from their own repository.
 ## Query the graph (for agents & humans)
 
 Once `graph.json` exists, `scripts/query.mjs` answers the structural questions agents need
-before they edit — read-only, deterministic, no LLM in the loop:
+before they edit — read-only and deterministic; no LLM answers the queries:
 
 ```
 node scripts/query.mjs <graph.json> --impact  <symbol>   # mapped call/inherit/reference consumers + domains

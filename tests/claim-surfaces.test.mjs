@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { PLUGIN_ROOT, runNode, tmpDir, cleanup, writeTree } from './helpers.mjs';
 import { PROSE_FILES, checkConsistency } from '../scripts/release-utils.mjs';
 import {
-  BARRED_CLAIMS, auditBarredClaims, auditPilotFraming, auditDemoCounts, readerText,
+  BARRED_CLAIMS, auditBarredClaims, auditPilotFraming, auditDemoCounts, readerText, claimSurfaces,
   auditReceiptValues, auditSpeedClaims, auditRoadmap, auditWithdrawnFeatures,
 } from '../scripts/lib/claim-surfaces.mjs';
 
@@ -345,6 +345,11 @@ test('T8.5: the README speed claims cite cold real-repo receipts by value (CLI-1
     [`${(scale.pipeline.cold.totalMs / 1000).toFixed(1)} s cold`, 'scale-typescript.json pipeline.cold.totalMs'],
     [`${Math.round(scale.postOptimization.pipeline.cold.totalMs / 1000)} s`, 'scale-typescript.json postOptimization cold'],
   ]) assert.ok(bullet.includes(said), `the README speed bullet must state "${said}" (${why}): ${bullet}`);
+  // The 32 s run is an earlier engine on a different host (supersededPreOptimization.note says the
+  // cross-version totals are from a different host), so the copy must not call it the same host.
+  assert.match(scale.supersededPreOptimization.note, /different host/, 'the receipt still records the host change');
+  assert.doesNotMatch(bullet, /same host/i, 'the 32 s run was not on the same host');
+  assert.match(bullet, /earlier engine version, measured on a different host/, 'and the copy says what it was');
   assert.doesNotMatch(bullet, /times as long/, 'no extrapolation from the startup-dominated fit');
 });
 
@@ -384,6 +389,21 @@ test('T8.5: "no LLM, same graph" is scoped to the native path, and the fallback 
   for (const s of [...p.philosophy, ...p.faq.map((f) => f.a)]) {
     if (/same repo always yields the same graph/i.test(s)) assert.match(s, /native/i, `"${s}" must scope determinism to the native path`);
   }
+  // Verifier (T8.5): every "no LLM" sentence on a public surface carries the native-language
+  // scope, because a map your agent writes for another language is LLM-made. A sentence about the
+  // checks, the gate verdict, MCP tools or queries is exempt only when it says nothing about the
+  // map: those never call a model, whatever made the graph.
+  const mapTalk = /analysis loop|mapping loop|pipeline|same graph|same map|same bytes|answers don.t drift|static analysis/i;
+  const neverModel = /\b(?:checks?|gate|verdict|MCP tools|tools|quer(?:y|ies))\b/i;
+  const unscoped = [];
+  for (const [rel, text] of claimSurfaces(PLUGIN_ROOT)) {
+    for (const s of text.split(/(?<=[.!?])\s+/)) {
+      if (!/\bno LLM\b/i.test(s) || /native/i.test(s)) continue;
+      if (!mapTalk.test(s) && neverModel.test(s)) continue;
+      unscoped.push(`${rel}: "${s.trim().slice(0, 140)}"`);
+    }
+  }
+  assert.deepEqual(unscoped, [], 'a "no LLM" sentence about mapping must be scoped to the native languages');
   for (const rel of ['site/content/index.html', 'site/content/product.html']) {
     assert.doesNotMatch(read(rel), /parse-free/i, `${rel} still says parse-free`);
     assert.doesNotMatch(read(rel), /without a heavyweight parser/i, `${rel}: tree-sitter parsers are default-on when installed`);

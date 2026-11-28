@@ -413,3 +413,39 @@ export function auditOldOrg(root) {
   }
   return problems;
 }
+
+// ---- CHARTER R5: Teams is described as planned (T0.5's sweep, shared since T8.5) ------------
+//
+// Moved here from tests/teams-claims.test.mjs so the launch drafts get the same sentence sweep as
+// the site. T8.5 adds existence claims about the hosted tier ("There is a hosted tier",
+// "degrades the hosted service"): a "price intent" in the same sentence does not make the
+// service exist, so those need a hedge about the service itself.
+
+/** Present-tense verbs that describe a running service doing something for you. */
+export const TEAMS_CAPABILITY = /\b(keeps|does|tracks|hosts|runs|gives|provides|stores|holds|aggregates|lets|offers|accepts|includes|delivers|shows|sends|posts|syncs|watches|now exists|is (?:live|available|open))\b/i;
+/** Words that make the same sentence a statement of intent rather than a claim. */
+export const TEAMS_HEDGE = /\b(planned|plans?|intended|intends|intent|will|would|in development|not yet|not a live offer|still being built)\b/i;
+// An existence claim about the hosted tier, and the narrower hedge it needs ("intent" is about the
+// price, not about whether the service exists).
+const HOSTED_EXISTS = /\bthere (?:is|are) (?:a |an )?hosted\b|\bhosted (?:tier|service) (?:is (?:live|available|open|running)|exists)\b|\b(?:degrades|serves|bills) the hosted\b/i;
+const HOSTED_HEDGE = /\b(planned|plans?|will|would|in development|not yet|not built|not installable|still being built)\b/i;
+
+/** Readable text of a surface: markup, comments, and URLs removed, split into sentences. */
+export function teamsSentences(text) {
+  return text
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\]\([^)]*\)/g, ']')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .split(/(?<=[.!?])\s+|\n\s*\n/)
+    .map((s) => s.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+/** Sentences that describe Teams, or the hosted tier, as running today. */
+export function unhedgedTeamsClaims(text) {
+  return teamsSentences(text).filter((s) =>
+    (/\bTeams\b/.test(s) && TEAMS_CAPABILITY.test(s) && !TEAMS_HEDGE.test(s))
+    || (HOSTED_EXISTS.test(s) && !HOSTED_HEDGE.test(s)));
+}

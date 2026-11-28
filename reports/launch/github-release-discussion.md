@@ -41,11 +41,11 @@ verified against the pinned runtime, regex-tier fallback so the AST tier stays o
 
 **The free/paid line is published, not implied.** Anything that runs on one laptop against
 one repository is free forever under MIT — the map, the 28 MCP tools, the hooks, the gate
-Action, every language, now and later. There is a hosted tier for teams that want the gate
-run for them across repositories; its price intent is EUR 10 per active author per month,
-an active author being one who committed in the trailing 90 days. Intent, not a live offer.
-A billing problem there is designed to degrade the hosted service without ever touching
-local tooling or your CI.
+Action, every language, now and later. A hosted tier is planned for teams that want the
+gate run for them across repositories; it is not installable yet. Its price intent is EUR 10
+per active author per month, an active author being one who committed in the trailing
+90 days. Intent, not a live offer. A billing problem there would degrade the hosted service
+without ever touching local tooling or your CI.
 
 **Four benchmark instruments repaired.** Every failure was in the measuring tool, not the
 product, and each reproduced at pre-release HEAD. No published number moved as a result.

@@ -18,7 +18,8 @@ import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { PLUGIN_ROOT, readJSON } from './helpers.mjs';
-import { BARRED_CLAIMS } from '../scripts/lib/claim-surfaces.mjs';
+import { BARRED_CLAIMS, unhedgedTeamsClaims } from '../scripts/lib/claim-surfaces.mjs';
+import { TEAMS_PUBLIC } from '../scripts/lib/product-copy.mjs';
 
 const read = (p) => readFileSync(join(PLUGIN_ROOT, p), 'utf8');
 const bench = (p) => readJSON(join(PLUGIN_ROOT, p));
@@ -297,6 +298,21 @@ test('no draft states a charter-barred claim', () => {
       assert.doesNotMatch(body, re, `${DRAFT_DIR}/${f} — ${why}`);
     }
   }
+});
+
+test('no draft describes Teams as live (CHARTER R5)', { skip: TEAMS_PUBLIC ? 'Teams is public' : false }, () => {
+  // R5: no surface uses present-tense capability verbs for a service a stranger cannot install.
+  // The posted announcement said "There is a hosted tier for teams", and OPERATOR-ACTIONS asks the
+  // account holder to re-post this text, so the drafts get the same sweep as the site (T0.5),
+  // which now also catches existence claims about the hosted tier.
+  for (const f of DRAFTS) {
+    const hits = unhedgedTeamsClaims(textOf(draft(f)));
+    assert.deepEqual(hits, [], `${DRAFT_DIR}/${f} describes Teams as live — R5: describe it as planned`);
+  }
+  for (const s of [
+    'There is a hosted tier for teams that want the gate run for them across repositories; its price intent is EUR 10 per active author per month.',
+    'A billing problem there degrades the hosted service without ever touching local tooling.',
+  ]) assert.equal(unhedgedTeamsClaims(s).length, 1, `the sweep catches "${s.slice(0, 50)}…"`);
 });
 
 test('no draft names a rival product beside a number', () => {
