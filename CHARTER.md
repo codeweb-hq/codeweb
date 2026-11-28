@@ -174,6 +174,10 @@ stop-and-ask step for this program only. Each is dated and attributed to the del
 - **R5. Teams is described as planned.** No surface uses present-tense capability verbs for a
   service a stranger cannot install, no production page links a development app, and no upgrade
   line appears on a gate verdict other than a pass. The boundary and the price intent stand.
+  Sponsor links count as asks, not attribution: they answer `CODEWEB_NO_PROMO`, the report footer may
+  carry one, and the gate footer drops its sponsor link on any verdict other than a pass, because a
+  failing or inconclusive gate is an error path. Attribution ("Mapped by codeweb" and the link home)
+  stays unconditional.
 - **R6. Account actions wait for the account holder.** npm trusted publishing, branch rulesets,
   private vulnerability reporting, the old Pages redirect, closing PRs and the history rewrite need
   credentials this session lacks. They are prepared as code and listed in `OPERATOR-ACTIONS.md`.
