@@ -17,6 +17,7 @@
 import { realpathSync, readFileSync, lstatSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, delimiter } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
 
 /** realpath, or null when the path does not exist or cannot be resolved. */
 export function realpathOrNull(p) {
@@ -121,21 +122,27 @@ export function workspaceRootOf(graphPath) {
 
 /**
  * Decide whether a graph's meta.root may be used for source reads.
- * Returns { root, problem }: root is the recorded meta.root when accepted (null when absent or
- * not on disk, which reads nothing anyway); problem is a sentence naming the mismatch, or null.
+ * Returns { root, problem }. root is the ONLY value a reader may use: the recorded meta.root once
+ * it is verified (an absolute path whose realpath lies inside the trusted root), else null.
+ * problem is a sentence naming why a recorded root was refused, or null. A root that is absent or
+ * not on disk gives root null with no problem: it reads nothing, and the MCP server keeps serving
+ * structural answers from it (missing source is not an attack). A relative or non-string root is
+ * refused outright: relative paths would resolve against whatever cwd the reader has.
  * allowedRoots: the MCP server's allowed roots. Given, a graph outside a .codeweb directory must
  * keep its meta.root inside one of them; omitted (the CLI), such a graph is trusted.
  */
 export function checkGraphRoot(graphPath, graph, { allowedRoots = null } = {}) {
   const recorded = graph?.meta?.root;
   if (recorded == null || recorded === '') return { root: null, problem: null };
-  if (typeof recorded !== 'string') return { root: null, problem: 'graph meta.root is not a path; source bodies are not read. Rebuild the map with codeweb_map (or /codeweb).' };
+  const rebuild = 'Rebuild the map with codeweb_map (or /codeweb).';
+  if (typeof recorded !== 'string') return { root: null, problem: `graph meta.root is not a path, so codeweb will not read source through it. ${rebuild}` };
+  if (!isAbsolute(recorded)) return { root: null, problem: `graph meta.root (${recorded}) is a relative path, so codeweb will not read source through it: a map records the absolute directory it describes. ${rebuild}` };
   const realRecorded = realpathOrNull(recorded);
-  if (!realRecorded || !isAbsolute(recorded)) return { root: null, problem: null };
+  if (!realRecorded) return { root: null, problem: null };
   const ws = workspaceRootOf(graphPath);
   if (ws) {
     if (isInside(ws, realRecorded)) return { root: recorded, problem: null };
-    return { root: null, problem: `graph meta.root (${recorded}) is outside the workspace this graph belongs to (${ws}). A graph at <dir>/.codeweb/graph.json may only describe <dir> or a directory inside it, so codeweb will not read source through it. Rebuild the map with codeweb_map (or /codeweb).` };
+    return { root: null, problem: `graph meta.root (${recorded}) is outside the workspace this graph belongs to (${ws}). A graph at <dir>/.codeweb/graph.json may only describe <dir> or a directory inside it, so codeweb will not read source through it. ${rebuild}` };
   }
   if (!allowedRoots) return { root: recorded, problem: null };
   if (allowedRoots.some((r) => isInside(r, realRecorded))) return { root: recorded, problem: null };
@@ -143,41 +150,65 @@ export function checkGraphRoot(graphPath, graph, { allowedRoots = null } = {}) {
 }
 
 /**
- * Apply checkGraphRoot to a loaded graph IN MEMORY: a refused meta.root becomes null, so every
- * downstream reader (sourceReader, checkStaleness, codemod --write, churn) sees "no source". The
- * problem rides on the graph as a non-enumerable property (never serialized) and is returned.
+ * Apply checkGraphRoot to a loaded graph IN MEMORY: meta.root is ALWAYS replaced by the verified
+ * root (or null), so no recorded value reaches a reader unchecked — sourceReader, checkStaleness,
+ * codemod --write, churn, evidence capture and review's git cwd all see the checked value. A
+ * refusal's reason rides on the graph as a non-enumerable property (never serialized) and is
+ * returned. A script that writes the graph back must not persist this copy (loadGraph trustRoot).
  */
 export function trustGraphRoot(graph, graphPath, opts = {}) {
-  const { problem } = checkGraphRoot(graphPath, graph, opts);
-  if (problem && graph?.meta) {
-    graph.meta.root = null;
-    Object.defineProperty(graph, 'rootProblem', { value: problem, enumerable: false, configurable: true, writable: true });
-  }
+  const { root, problem } = checkGraphRoot(graphPath, graph, opts);
+  if (graph?.meta && 'root' in graph.meta) graph.meta.root = root;
+  if (problem && graph) Object.defineProperty(graph, 'rootProblem', { value: problem, enumerable: false, configurable: true, writable: true });
   return problem;
 }
 
-const OPT_IN = `To allow a directory, add it to CODEWEB_ALLOW_PATHS (separated by "${delimiter}") in the MCP server's environment.`;
+const OPT_IN = `To allow a directory, add its absolute path to CODEWEB_ALLOW_PATHS (separated by "${delimiter}") in the MCP server's environment.`;
 
 /**
- * The MCP server's allowed roots, realpath'd: the client's declared roots (paths or file:// URIs)
- * when there are any, else cwd; plus every CODEWEB_ALLOW_PATHS entry that exists.
+ * A working directory too broad to allow without asking: the filesystem root or the user's home
+ * directory. Returns its realpath, or null when `cwd` is narrower.
  */
-export function allowedRoots({ clientRoots = null, cwd = process.cwd(), env = process.env } = {}) {
+export function broadImplicitRoot(cwd = process.cwd(), { home = homedir() } = {}) {
+  const real = realpathOrNull(cwd);
+  if (!real) return null;
+  if (dirname(real) === real) return real;
+  return home && realpathOrNull(home) === real ? real : null;
+}
+
+const warnedEntries = new Set();
+/**
+ * The MCP server's allowed roots, realpath'd: the client's declared roots (paths or file:// URIs)
+ * when there are any, else cwd; plus every absolute CODEWEB_ALLOW_PATHS entry that exists. A cwd
+ * that is "/" or the home directory is NOT allowed implicitly (broadImplicitRoot): the user must
+ * declare roots or opt in explicitly. A relative CODEWEB_ALLOW_PATHS entry is ignored with one
+ * stderr note: it would resolve against whatever cwd the server happens to start in.
+ */
+export function allowedRoots({ clientRoots = null, cwd = process.cwd(), env = process.env, home = homedir() } = {}) {
   const asPath = (r) => { try { return String(r).startsWith('file:') ? fileURLToPath(r) : String(r); } catch { return null; } };
-  const base = clientRoots && clientRoots.length ? clientRoots.map(asPath) : [cwd];
-  const extra = String(env.CODEWEB_ALLOW_PATHS || '').split(delimiter).filter(Boolean);
+  const base = clientRoots && clientRoots.length ? clientRoots.map(asPath) : (broadImplicitRoot(cwd, { home }) ? [] : [cwd]);
+  const extra = String(env.CODEWEB_ALLOW_PATHS || '').split(delimiter).filter(Boolean).filter((entry) => {
+    if (isAbsolute(entry)) return true;
+    if (!warnedEntries.has(entry)) {
+      warnedEntries.add(entry);
+      try { process.stderr.write(`[codeweb] ignoring relative CODEWEB_ALLOW_PATHS entry "${entry}": list absolute paths\n`); } catch { /* stderr closed */ }
+    }
+    return false;
+  });
   return [...new Set([...base, ...extra].filter(Boolean).map(realpathOrNull).filter(Boolean))];
 }
 
 /**
  * Confine one path argument (relative to cwd) to the allowed roots. Returns { path } — the
  * normalized absolute path to use (no `..` left, so what is opened is what was checked) — or
- * { problem } naming the argument and how to opt in. Never reads the file.
+ * { problem } naming the argument and how to opt in. Never reads the file. broadCwd: the
+ * broadImplicitRoot verdict, so the refusal can say why cwd itself is not allowed.
  */
-export function confineToRoots(p, roots, { cwd = process.cwd(), name = 'path' } = {}) {
+export function confineToRoots(p, roots, { cwd = process.cwd(), name = 'path', broadCwd = null } = {}) {
   const abs = resolve(cwd, p);
   if (roots.some((r) => confinePath(r, abs))) return { path: abs };
-  return { problem: `${name} path ${abs} is outside the allowed roots (${roots.join(', ') || 'none'}). ${OPT_IN}` };
+  const why = broadCwd ? ` The server's working directory (${broadCwd}) is the filesystem root or your home directory, which codeweb does not allow implicitly. Declare MCP roots in your client, or list the project directory in CODEWEB_ALLOW_PATHS.` : '';
+  return { problem: `${name} path ${abs} is outside the allowed roots (${roots.join(', ') || 'none'}).${why} ${OPT_IN}` };
 }
 
 /** stats.json may be written only beside a graph.json inside a real (non-symlink) .codeweb directory. */

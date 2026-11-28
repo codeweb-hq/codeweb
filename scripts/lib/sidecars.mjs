@@ -21,6 +21,7 @@
 import { existsSync, statSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { sourceReader, atomicWrite } from './cli.mjs';
+import { checkGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: sidecars read source only through a verified root
 import { buildIndex } from './graph-ops.mjs';
 import { buildBrief } from './brief-core.mjs';
 import { buildIndexLite, SIDECAR_NAME } from './index-lite.mjs';
@@ -45,7 +46,12 @@ export function writeSidecars(absGraphPath, graph) {
     const dir = dirname(absGraphPath);
     const st = statSync(absGraphPath); // ONE stat — the trio share this exact stamp
     const stamp = { graphMtimeMs: st.mtimeMs, graphSize: st.size };
-    const reader = sourceReader(graph.meta?.root);
+    // MCP-06/SEC-01: the sidecars read caller bodies (index-lite reliance, similar-index shingles)
+    // and record the root. Build them from the verified root only; the caller's graph object (which
+    // build-report writes back to disk unchanged) is never mutated.
+    const { root } = checkGraphRoot(absGraphPath, graph);
+    if ((graph.meta?.root ?? null) !== root) graph = { ...graph, meta: { ...graph.meta, root } };
+    const reader = sourceReader(root);
     // brief.json — the SessionStart payload; version literal is the loader's contract (brief-sidecar.mjs).
     atomicWrite(join(dir, BRIEF_SIDECAR), JSON.stringify({ version: 1, stamp, brief: buildBrief(graph, buildIndex(graph)) }));
     written.push('brief');

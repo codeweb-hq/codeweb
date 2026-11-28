@@ -319,3 +319,88 @@ test('SEC-01: staleness stamps that escape the root are never stat\'d; in-root d
   const deleted = { meta: { root, sources: { 'src/a.js': stamp, 'src/gone.js': stamp } } };
   assert.deepEqual(checkStaleness(deleted)?.files, ['src/gone.js (deleted)']);
 });
+
+// ---- verifier round 1: relative roots, sidecars, opt-in hygiene, broad cwd -------------------
+
+const relRepo = (name) => relative(join(REPO, name), OUTSIDE).replace(/\\/g, '/'); // "../codeweb-confine-outside-XXXX"
+
+test('SEC-01: a relative meta.root ("../outside") is refused — MCP context, CLI context-pack, refresh', () => {
+  const name = 'rel-root';
+  const { dir, gp } = plantedRepo(name, { root: relRepo(name), targetFile: 'secret.js', callerFile: 'caller.js' });
+  const [ctx] = rpc(dir, [{ name: 'codeweb_context', args: { symbol: 'loadConfig', bodies: 'full' } }]);
+  const t = textOf(ctx);
+  assert.ok(!t.includes(SECRET), `relative root leaked over MCP: ${t.slice(0, 300)}`);
+  assert.equal(ctx?.result?.isError, true, t.slice(0, 300));
+  assert.match(t, /meta\.root .*relative/);
+  const cp = runNode(script('context-pack.mjs'), ['--json', '--full-bodies', '--', gp, 'loadConfig'], { cwd: dir });
+  assert.ok(!cp.stdout.includes(SECRET), `relative root leaked through context-pack: ${cp.stdout.slice(0, 300)}`);
+  assert.equal(JSON.parse(cp.stdout).sourceAvailable, false);
+  const beforeBytes = readFileSync(gp, 'utf8');
+  const rf = runNode(script('refresh.mjs'), ['--json', '--', gp], { cwd: dir });
+  assert.equal(rf.status, 2, `refresh must refuse a relative root: ${rf.stdout}${rf.stderr}`);
+  assert.match(rf.stderr, /relative/);
+  assert.equal(readFileSync(gp, 'utf8'), beforeBytes);
+});
+
+test('SEC-01: a relative meta.root is refused by the pre-edit card', async () => {
+  const name = 'rel-root-hook';
+  const root = relative(process.cwd(), OUTSIDE).replace(/\\/g, '/'); // the hook resolves against ITS cwd
+  const { dir } = plantedRepo(name, { root, targetFile: 'src/app.js', callerFile: 'caller.js' });
+  const { preview } = await import('../hooks/pre-edit-impact.mjs');
+  const msg = await preview(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'src/app.js') } }));
+  assert.ok(msg && !msg.includes(SECRET), `pre-edit card leaked through a relative root: ${msg}`);
+});
+
+test('SEC-01: a deep relative meta.root ("../../..") never reaches /etc/hosts', { skip: process.platform === 'win32' || !existsSync('/etc/hosts') }, () => {
+  const name = 'rel-root-deep';
+  const dir = join(REPO, name);
+  const depth = dir.split('/').filter(Boolean).length;
+  const hostsReal = realpathSync.native('/etc/hosts').slice(1); // macOS: private/etc/hosts
+  plantedRepo(name, { root: '../'.repeat(depth + 2), targetFile: hostsReal, callerFile: hostsReal });
+  const hosts = readFileSync('/etc/hosts', 'utf8').split('\n').find((l) => l.trim().length > 6) || '127.0.0.1';
+  const [ctx] = rpc(dir, [{ name: 'codeweb_context', args: { symbol: 'loadConfig', bodies: 'full' } }]);
+  assert.ok(!textOf(ctx).includes(hosts.trim()), `/etc/hosts leaked: ${textOf(ctx).slice(0, 300)}`);
+  assert.equal(ctx?.result?.isError, true);
+  const cp = runNode(script('context-pack.mjs'), ['--json', '--full-bodies', '--', join(dir, '.codeweb', 'graph.json'), 'loadConfig'], { cwd: dir });
+  assert.ok(!cp.stdout.includes(hosts.trim()), `/etc/hosts leaked through context-pack: ${cp.stdout.slice(0, 300)}`);
+});
+
+test('SEC-01: build-report writes no outside source into the sidecars, and keeps the recorded meta.root on disk', async () => {
+  const { dir, gp } = plantedRepo('sidecar-escape', { root: OUTSIDE, targetFile: 'src/app.js', callerFile: 'caller.js' });
+  const r = runNode(script('build-report.mjs'), ['--no-md', '--', gp]);
+  assert.equal(r.status, 0, r.stderr);
+  for (const f of ['index-lite.json', 'similar-index.json', 'brief.json', 'stale-stamps.json']) {
+    const p = join(dirname(gp), f);
+    if (existsSync(p)) assert.ok(!readFileSync(p, 'utf8').includes(SECRET), `${f} carries outside source`);
+  }
+  assert.ok(existsSync(join(dirname(gp), 'index-lite.json')), 'the sidecar was still written');
+  assert.equal(JSON.parse(readFileSync(gp, 'utf8')).meta.root, OUTSIDE, 'build-report does not persist the in-memory refusal');
+  const { preview } = await import('../hooks/pre-edit-impact.mjs');
+  const msg = await preview(JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'src/app.js') } }));
+  assert.ok(msg && !msg.includes(SECRET), `pre-edit card served outside source from a sidecar: ${msg}`);
+});
+
+test('SEC-11: relative CODEWEB_ALLOW_PATHS entries are ignored; "/" and home are not implicit roots', async () => {
+  const { allowedRoots, broadImplicitRoot } = await import('../scripts/lib/trust.mjs');
+  const home = join(REPO, 'fake-home');
+  mkdirSync(home, { recursive: true });
+  const real = (p) => realpathSync.native(p);
+  assert.deepEqual(allowedRoots({ cwd: REPO, env: { CODEWEB_ALLOW_PATHS: ['.', 'rel/dir', OUTSIDE].join(delimiter) }, home }), [real(REPO), real(OUTSIDE)]);
+  assert.equal(broadImplicitRoot(home, { home }), real(home));
+  assert.equal(broadImplicitRoot(join(home, '..'), { home }), null);
+  assert.deepEqual(allowedRoots({ cwd: home, env: {}, home }), [], 'home is not an implicit root');
+  assert.deepEqual(allowedRoots({ cwd: home, env: { CODEWEB_ALLOW_PATHS: home }, home }), [real(home)], 'explicit opt-in still works');
+  assert.deepEqual(allowedRoots({ clientRoots: [home], cwd: home, env: {}, home }), [real(home)], 'declared roots are explicit');
+  if (process.platform !== 'win32') assert.equal(broadImplicitRoot('/'), '/');
+});
+
+test('SEC-11: a server started in the home directory refuses path arguments until roots are declared or opted in', () => {
+  const { dir } = legitWorkspace('home-cwd');
+  const homeEnv = { HOME: dir, USERPROFILE: dir };
+  const [refused] = rpc(dir, [{ name: 'codeweb_callers', args: { symbol: 'b', graph: '.codeweb/graph.json' } }], homeEnv);
+  assert.equal(refused?.result?.isError, true, textOf(refused));
+  assert.match(textOf(refused), /home directory/);
+  assert.match(textOf(refused), /CODEWEB_ALLOW_PATHS/);
+  const [allowed] = rpc(dir, [{ name: 'codeweb_callers', args: { symbol: 'b', graph: '.codeweb/graph.json' } }], { ...homeEnv, CODEWEB_ALLOW_PATHS: dir });
+  assert.notEqual(allowed?.result?.isError, true, textOf(allowed));
+});

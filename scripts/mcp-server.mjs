@@ -38,7 +38,7 @@ import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './l
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
-import { allowedRoots, confineToRoots, trustGraphRoot } from './lib/trust.mjs'; // MCP-06/MCP-09: where reads and writes may go
+import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot } from './lib/trust.mjs'; // MCP-06/MCP-09: where reads and writes may go
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,7 @@ const SPAWN_TIMEOUT_MS = 120_000; // a wedged child must not wedge the whole ses
 // ---- allowed roots (MCP-09/SEC-11, MCP-06/SEC-01) ------------------------------------------------
 // Every path argument must resolve inside an allowed root: the client's declared roots when it
 // sent any (T6.2 wires roots/list; until then none are set), else the server cwd, plus
-// CODEWEB_ALLOW_PATHS. The same list confines the meta.root of a graph that sits outside a
+// CODEWEB_ALLOW_PATHS. A cwd that is "/" or the home directory is not allowed implicitly. The same list confines the meta.root of a graph that sits outside a
 // .codeweb directory. The operator's CODEWEB_WS workspace is configuration, not an argument, so
 // its graph keeps the CLI rule.
 let clientRoots = null;
@@ -76,11 +76,12 @@ const PATH_ARGS = ['graph', 'rules', 'before', 'after', 'target', 'out'];
 const ROOT_EXEMPT_TOOLS = new Set(['codeweb_stats', 'codeweb_annotate']);
 function confinePathArgs(tool, args) {
   const roots = serverAllowedRoots();
+  const broadCwd = clientRoots && clientRoots.length ? null : broadImplicitRoot();
   const out = { ...args };
   for (const k of PATH_ARGS) {
     if (out[k] == null) continue;
     if (k === 'before' && tool.name === 'codeweb_diff' && (out[k] === 'prev' || out[k] === 'baseline')) continue;
-    const c = confineToRoots(out[k], roots, { name: k });
+    const c = confineToRoots(out[k], roots, { name: k, broadCwd });
     if (c.problem) return { problem: c.problem };
     out[k] = c.path;
   }

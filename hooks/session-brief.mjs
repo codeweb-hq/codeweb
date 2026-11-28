@@ -57,6 +57,7 @@ export function preview(raw) {
   let staleMeta = null; // {root, sources, dirs} for the R3 change check, from whichever path ran
   if (!payload) {
     let graph; try { graph = normalizeGraph(JSON.parse(readFileSync(graphPath, 'utf8'))); } catch { return null; }
+    trustGraphRoot(graph, graphPath); // same root the brief sidecar was built from
     payload = buildBrief(graph, buildIndex(graph));
     staleMeta = { root: graph.meta?.root, sources: graph.meta?.sources, dirs: graph.meta?.dirs };
   } else {

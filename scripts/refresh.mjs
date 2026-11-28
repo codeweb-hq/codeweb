@@ -8,7 +8,7 @@
 // Usage: node refresh.mjs [graph.json] [--cache <path>] [--json]   (or set CODEWEB_WS, or run from a mapped repo)
 // Exit: 0 ok, 2 usage / missing meta.root.
 
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,7 @@ try { rawBefore = readFileSync(abs, 'utf8'); graph = JSON.parse(rawBefore); }
 catch (e) { die(`invalid JSON in ${abs}: ${e.message}`, 2); }
 // MCP-06/SEC-01: refresh re-extracts whatever meta.root names, and that value is graph data. A
 // root outside the graph's workspace is refused before anything is written (snapshot included).
-const { problem: rootProblem } = checkGraphRoot(abs, graph);
+const { root, problem: rootProblem } = checkGraphRoot(abs, graph); // root: the verified meta.root, the only value used below
 if (rootProblem) die(`cannot refresh: ${rootProblem}`, 2);
 
 // AC-9: --snapshot preserves the pre-refresh graph as graph.prev.json beside the live one, so an
@@ -47,8 +47,7 @@ if (rootProblem) die(`cannot refresh: ${rootProblem}`, 2);
 const prevPath = join(dirname(abs), 'graph.prev.json');
 if (snapshot) atomicWrite(prevPath, rawBefore);
 
-const root = graph.meta && graph.meta.root;
-if (!root || !existsSync(root)) die(`cannot refresh: graph.meta.root is missing or not on disk (got ${root || 'none'}) — refresh re-extracts from the recorded target root`, 2);
+if (!root) die(`cannot refresh: graph.meta.root is missing or not on disk (got ${(graph.meta && graph.meta.root) || 'none'}) — refresh re-extracts from the recorded target root`, 2);
 
 // re-extract (cached) from the recorded root; the extractor emits the fragment on stdout
 const cachePath = cache || join(dirname(abs), SCAN_CACHE_NAME); // finding 17: THE shared cache — refresh used its own extract-cache.json and ran cold after every map
