@@ -294,6 +294,7 @@ test('a roots answer later than the wait: no adoption meanwhile, and the late ro
     const early = await c.call(2, 'codeweb_map', { target: sibling });
     assert.equal(early.result?.isError, true, textOf(early));
     assert.match(textOf(early), /waiting for the client's MCP roots/, textOf(early));
+    assert.match(textOf(early), /CLAUDE_PROJECT_DIR/, 'the waiting message names a way out for a client that never answers');
     assert.ok(!existsSync(join(sibling, '.codeweb')), 'the sibling was not adopted or mapped');
     await until(() => c.state.rootsAnswered === 1);
     const map = await c.call(3, 'codeweb_map', {});
@@ -323,4 +324,18 @@ test('a late roots answer after adoption replaces the adopted root', async () =>
     const old = await c.call(4, 'codeweb_callers', { symbol: 'b', graph: join(sibling, '.codeweb', 'graph.json') });
     assert.equal(old.result?.isError, true, `the adopted root is no longer allowed: ${textOf(old)}`);
   } finally { c.close(); cleanup(sibling); cleanup(projB); }
+});
+
+test('CODEWEB_ROOTS_WAIT_MS is clamped: a huge value neither overflows the timer nor warns', async () => {
+  const projB = gitProject('cw-clamp-b-');
+  const c = fakeClient({ roots: [projB], env: { CODEWEB_ROOTS_WAIT_MS: '1e100' } });
+  let stderr = '';
+  c.child.stderr.on('data', (d) => { stderr += d; });
+  try {
+    await c.init();
+    await until(() => c.state.rootsAnswered === 1);
+    const map = await c.call(2, 'codeweb_map', {});
+    assert.notEqual(map.result?.isError, true, textOf(map));
+    assert.doesNotMatch(stderr, /TimeoutOverflowWarning/, stderr);
+  } finally { c.close(); cleanup(projB); }
 });

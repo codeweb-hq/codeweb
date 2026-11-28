@@ -891,14 +891,15 @@ function handleMessage(msg) {
 const validId = (msg) => msg !== null && typeof msg === 'object' && (msg.id === undefined || msg.id === null || typeof msg.id === 'string' || typeof msg.id === 'number');
 
 // ---- MCP roots (T6.2/PLG-02) -------------------------------------------------------------------
-const ROOTS_PENDING = "codeweb is waiting for the client's MCP roots (it asked with roots/list and has no answer yet), so it will not pick a project on its own. Retry this call in a moment.";
+const ROOTS_PENDING = "codeweb is waiting for the client's MCP roots (it asked with roots/list and has no answer yet), so it will not pick a project on its own. Retry this call in a moment. If this repeats, the client is not answering roots/list: set CLAUDE_PROJECT_DIR or CODEWEB_ALLOW_PATHS to the project, or restart the client.";
 // A client that advertises the `roots` capability is asked for roots/list after initialization and
 // again on each notifications/roots/list_changed. While an answer is outstanding, tools/call
 // requests wait (a client may call a tool before it answers), up to ROOTS_WAIT_MS; then they run
 // on whatever project is known. The answer to the LATEST request counts whenever it arrives, even
 // after the wait, and until it does no target is adopted (rootsUnanswered): the client's declared
 // boundary must not lose a race to the adoption fallback.
-const ROOTS_WAIT_MS = Number(process.env.CODEWEB_ROOTS_WAIT_MS) > 0 ? Number(process.env.CODEWEB_ROOTS_WAIT_MS) : 3000; // tunable for tests
+const ROOTS_WAIT_MAX_MS = 60_000; // setTimeout overflows past 2^31-1 ms and fires at once
+const ROOTS_WAIT_MS = Number(process.env.CODEWEB_ROOTS_WAIT_MS) > 0 ? Math.min(Number(process.env.CODEWEB_ROOTS_WAIT_MS), ROOTS_WAIT_MAX_MS) : 3000; // tunable for tests
 let clientListsRoots = false;
 let rootsSeq = 0;
 let latestRootsId = null; // id of the newest roots/list request; only its answer is used
