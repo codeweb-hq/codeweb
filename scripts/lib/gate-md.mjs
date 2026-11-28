@@ -9,17 +9,19 @@ import { gateMarker, normalizeTarget } from './gate-sticky.mjs';
 
 const cap = (arr, n) => ({ head: arr.slice(0, n), more: Math.max(0, arr.length - n) });
 
+// Bidi controls (U+202A-202E, U+2066-2069) can reorder what a reviewer sees, even in code spans.
 const oneLine = (value, limit) => {
-  const s = String(value ?? '').replace(/\s+/g, ' ').trim();
+  const s = String(value ?? '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
   return s.length > limit ? s.slice(0, limit) + '…' : s;
 };
 // Source-derived strings stay single-line text, even when filenames contain Markdown or HTML.
-// SEC-15: GitHub also turns `@name` into a mention and `www.`/`http(s)://` into links after
-// Markdown escaping, so a zero-width space breaks each of those up.
+// SEC-15: GitHub also turns `@name` into a mention, `#123` into a cross-reference and
+// `www.`/`http(s)://` into links after Markdown escaping, so a zero-width space breaks each of
+// those up. `$` is escaped so `$…$` cannot render as math.
 const plain = (value, limit = 240) => oneLine(value, limit)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/[\\`*_[\]~]/g, '\\$&')
-  .replace(/@/g, '@\u200b').replace(/(w)(ww\.)/gi, '$1\u200b$2').replace(/:\/\//g, ':\u200b//');
+  .replace(/[\\`*_[\]~$]/g, '\\$&')
+  .replace(/@/g, '@\u200b').replace(/#/g, '#\u200b').replace(/(w)(ww\.)/gi, '$1\u200b$2').replace(/:\/\//g, ':\u200b//');
 // SEC-15: a code span whose fence is longer than any backtick run inside the value, so an id
 // containing backticks cannot close the span early. Code span contents are literal text.
 const code = (value, limit = 240) => {

@@ -84,6 +84,39 @@ test('t1_7: a missing digest with no earlier comment posts nothing', async () =>
 test('t1_7: target spellings normalize to one marker; markers stay HTML-comment safe', () => {
   assert.equal(gateMarker('./packages/api/'), gateMarker('packages/api'));
   assert.equal(gateMarker(''), gateMarker('.'));
-  assert.equal(gateMarker(undefined), '<!-- codeweb-gate:target=. -->');
-  assert.doesNotMatch(gateMarker('x --> y'), /-->.*-->/);
+  assert.equal(gateMarker(undefined), '<!-- codeweb-gate --><!-- codeweb-gate:target=. -->');
+  assert.match(gateMarker('x --> y\n<b>'), /^<!-- codeweb-gate --><!-- codeweb-gate:target=[^\s<>]+ -->$/);
+});
+
+const LEGACY = '<!-- codeweb-gate -->\n## codeweb gate — ✅ no structural regressions\n';
+
+test('t1_7: an upgraded repo adopts the one bot comment that carries only the legacy marker', async () => {
+  const { github, calls } = fakeGitHub([{ id: 1, user: HUMAN, body: LEGACY }, { id: 2, user: BOT, body: LEGACY }]);
+  assert.equal(await syncGateComment({ github, context, core, body: digest('src'), target: 'src' }), 'updated');
+  assert.deepEqual(calls.updated.map((u) => u.comment_id), [2], 'the bot legacy comment, never the human one');
+  assert.deepEqual(calls.created, []);
+});
+
+test('t1_7: a stale legacy review is marked stale too, and a current target comment wins over it', async () => {
+  const stale = fakeGitHub([{ id: 2, user: BOT, body: LEGACY }]);
+  assert.equal(await syncGateComment({ github: stale.github, context, core, body: null, target: '.' }), 'marked-stale');
+  assert.equal(stale.calls.updated[0].comment_id, 2);
+  const both = fakeGitHub([{ id: 2, user: BOT, body: LEGACY }, { id: 3, user: BOT, body: digest('src') }]);
+  await syncGateComment({ github: both.github, context, core, body: digest('src'), target: 'src' });
+  assert.deepEqual(both.calls.updated.map((u) => u.comment_id), [3]);
+});
+
+test('t1_7: another target never adopts a comment that already names a target', async () => {
+  const { github, calls } = fakeGitHub([{ id: 2, user: BOT, body: digest('packages/web') }]);
+  assert.equal(await syncGateComment({ github, context, core, body: digest('packages/api'), target: 'packages/api' }), 'created');
+  assert.deepEqual(calls.updated, []);
+});
+
+test('t1_7: an absolute target gives the stale notice the same marker the digest used', async () => {
+  const root = process.platform === 'win32' ? 'D:\\a\\repo' : '/home/runner/work/repo';
+  const abs = process.platform === 'win32' ? `${root}\\packages\\api` : `${root}/packages/api`;
+  assert.equal(gateMarker(abs, root), gateMarker('packages/api'));
+  const { github, calls } = fakeGitHub([{ id: 4, user: BOT, body: digest('packages/api') }]);
+  assert.equal(await syncGateComment({ github, context, core, body: null, target: abs, root }), 'marked-stale');
+  assert.equal(calls.updated[0].comment_id, 4);
 });

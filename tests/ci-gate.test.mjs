@@ -81,7 +81,7 @@ test('ac_21: ci-gate --md carries real duplication evidence and commit-pinned su
     assert.equal(r.status, 1, 'verdict unchanged by the digest');
     assert.match(readFileSync(md, 'utf8'), /Commit `eeeeeee`/, 'the digest names the PR head commit it describes');
     const body = readFileSync(md, 'utf8');
-    assert.match(body, /^<!-- codeweb-gate:target=src -->/, 'sticky-comment marker leads the body and names the target');
+    assert.match(body, /^<!-- codeweb-gate --><!-- codeweb-gate:target=src -->/, 'sticky-comment marker leads the body and names the target');
     assert.match(body, /❌ \d+ regression type/, 'verdict in the headline');
     assert.match(body, /New duplication findings/, 'names the regression class');
     assert.ok(body.includes(`https://github.com/acme/project/blob/${head}/src/b.js#L1`), body);
@@ -152,7 +152,7 @@ test('the composite action ships the sticky-comment reviewer, opt-in and fork-sa
   // pagination, per-target marker, stale notice — instead of an inline marker scan.
   assert.match(yml, /'codeweb', 'scripts', 'lib', 'gate-sticky\.mjs'/, 'the action runs the shared sticky-comment module');
   assert.match(yml, /syncGateComment\(/, 'posts or updates in place through the module');
-  assert.match(yml, /target: process\.env\.CODEWEB_TARGET/, 'the comment is keyed by the gated target');
+  assert.match(yml, /target: process\.env\.CODEWEB_TARGET, root: process\.env\.GITHUB_WORKSPACE/, 'the comment is keyed by the gated target, relative to the repo like ci-gate');
   assert.match(yml, /rm -f "\$RUNNER_TEMP\/codeweb-gate\.md"/, 'a previous run\'s digest is never reposted');
   assert.match(yml, /CODEWEB_HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/, 'the digest names the PR head');
   assert.doesNotMatch(yml, /per_page: 100,\s*\}\);\s*const mine = comments\.find/, 'no unpaginated, author-blind marker scan');

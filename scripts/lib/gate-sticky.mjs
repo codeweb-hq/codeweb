@@ -7,32 +7,35 @@
 // overwrite each other's review (OPS-06). Comments are read with pagination, so busy PRs with more
 // than 100 comments do not get a new gate comment on every push (OPS-15).
 //
-// Dependency-free on purpose: the Action imports it from a fresh clone of codeweb.
+// Dependency-free on purpose (Node built-ins only): the Action imports it from a fresh clone.
+
+import { relative, resolve, sep } from 'node:path';
 
 const BOT_LOGIN = 'github-actions[bot]';
+// Every digest still starts with the pre-T1.7 marker, because older Action YAML (v0.16.1 and
+// earlier) finds its comment with includes(LEGACY_MARKER) and may run against a newer engine.
+const LEGACY_MARKER = '<!-- codeweb-gate -->';
 
-// Same spelling as ci-gate's `relative(repo, resolve(repo, target))`, with the root as '.'.
-export function normalizeTarget(target) {
-  const parts = [];
-  for (const part of String(target ?? '').replace(/\\/g, '/').split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop();
-    else parts.push(part);
-  }
-  return parts.join('/') || '.';
+// The same computation as ci-gate's `relative(repo, resolve(repo, target))`, with the root as '.'.
+// root is the repo root (ci-gate's cwd, GITHUB_WORKSPACE in Actions); it only matters for
+// absolute targets, which ci-gate also turns into repo-relative paths.
+export function normalizeTarget(target, root = sep) {
+  const rel = relative(root, resolve(root, String(target ?? '')));
+  return rel.split(sep).join('/') || '.';
 }
 
 // Percent-encoding keeps the target from closing the HTML comment (`>` becomes %3E) or adding
 // whitespace; slashes stay readable.
-export function gateMarker(target) {
-  return `<!-- codeweb-gate:target=${encodeURIComponent(normalizeTarget(target)).replace(/%2F/g, '/')} -->`;
+export function gateMarker(target, root) {
+  return `${LEGACY_MARKER}<!-- codeweb-gate:target=${encodeURIComponent(normalizeTarget(target, root)).replace(/%2F/g, '/')} -->`;
 }
 
 const shortSha = (sha) => (/^[a-f0-9]{40,64}$/i.test(sha || '') ? sha.slice(0, 7) : null);
 
-function staleBody(marker, target, headSha) {
+function staleBody(marker, headSha) {
   const at = shortSha(headSha);
-  const where = normalizeTarget(target) === '.' ? '' : ` · \`${normalizeTarget(target).replace(/`/g, '')}\``;
+  const name = decodeURIComponent(marker.match(/target=(\S+) -->$/)[1]).replace(/[`\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ');
+  const where = name === '.' ? '' : ` · \`${name}\``;
   return [
     marker,
     `## codeweb gate${where} — ⚠ did not complete${at ? ` for \`${at}\`` : ''}`,
@@ -47,17 +50,21 @@ function staleBody(marker, target, headSha) {
  * Returns 'created' | 'updated' | 'marked-stale' | 'skipped'. API errors propagate to the caller,
  * which decides how to report them (fork PRs carry a read-only token).
  */
-export async function syncGateComment({ github, context, core, body, target, headSha, botLogin = BOT_LOGIN }) {
+export async function syncGateComment({ github, context, core, body, target, root, headSha, botLogin = BOT_LOGIN }) {
   // Prefer the digest's own marker: ci-gate wrote it from the same target, already normalized.
-  const marker = (typeof body === 'string' && body.match(/^<!-- codeweb-gate:target=\S+ -->/)?.[0]) || gateMarker(target);
+  const marker = (typeof body === 'string' && body.match(/^<!-- codeweb-gate --><!-- codeweb-gate:target=\S+ -->/)?.[0]) ||
+    gateMarker(target, root);
   const issue = { ...context.repo, issue_number: context.issue.number };
   const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
-  const mine = comments.find((c) => c.user?.type === 'Bot' && c.user?.login === botLogin &&
-    typeof c.body === 'string' && c.body.startsWith(marker));
+  const bots = comments.filter((c) => c.user?.type === 'Bot' && c.user?.login === botLogin && typeof c.body === 'string');
+  // A bot comment from before T1.7 has the legacy marker alone on its first line; adopt it so an
+  // upgraded repo does not keep an orphaned review beside the new one.
+  const mine = bots.find((c) => c.body.startsWith(marker)) ||
+    bots.find((c) => c.body.split('\n', 1)[0].trim() === LEGACY_MARKER);
   if (typeof body !== 'string') {
     if (!mine) { core.info('no gate digest produced and no earlier gate comment — nothing to update'); return 'skipped'; }
     const sha = headSha ?? context.payload?.pull_request?.head?.sha;
-    await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body: staleBody(marker, target, sha) });
+    await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body: staleBody(marker, sha) });
     return 'marked-stale';
   }
   if (mine) {

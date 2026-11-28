@@ -20,7 +20,7 @@ const payload = (over = {}) => ({
 
 test('gate-md: clean diff renders the one-glance summary, no blocking section', () => {
   const body = gateComment(payload({ nodes: { added: ['a.js:f'], removed: [], renamed: [] }, edges: { added: 3, removed: 1 } }));
-  assert.match(body, /^<!-- codeweb-gate:target=\. -->/, 'marker first (the workflow updates its own comment by it)');
+  assert.match(body, /^<!-- codeweb-gate --><!-- codeweb-gate:target=\. -->/, 'marker first (the workflow updates its own comment by it)');
   assert.match(body, /✅ no structural regressions/);
   assert.match(body, /nodes \+1 −0 · edges \+3 −1/);
   assert.doesNotMatch(body, /Blocking/);
@@ -129,9 +129,11 @@ test('t1_7: two targets render distinct sticky markers, and the target is named 
   const web = gateComment(payload(), { source: { target: 'packages/web' } });
   const root = gateComment(payload(), { source: { target: '' } });
   const markerOf = (body) => body.split('\n', 1)[0];
-  assert.equal(markerOf(api), '<!-- codeweb-gate:target=packages/api -->');
-  assert.equal(markerOf(web), '<!-- codeweb-gate:target=packages/web -->');
-  assert.equal(markerOf(root), '<!-- codeweb-gate:target=. -->');
+  assert.equal(markerOf(api), '<!-- codeweb-gate --><!-- codeweb-gate:target=packages/api -->');
+  assert.equal(markerOf(web), '<!-- codeweb-gate --><!-- codeweb-gate:target=packages/web -->');
+  assert.equal(markerOf(root), '<!-- codeweb-gate --><!-- codeweb-gate:target=. -->');
+  // Older Action YAML (v0.16.1) finds its comment with includes('<!-- codeweb-gate -->').
+  for (const body of [api, web, root]) assert.ok(body.includes('<!-- codeweb-gate -->'), 'legacy token kept');
   assert.notEqual(markerOf(api), markerOf(web));
   assert.match(api, /^## codeweb gate · `packages\/api` — ✅/m, 'header names the target');
   assert.match(root, /^## codeweb gate — ✅/m, 'root target keeps the plain header');
@@ -140,7 +142,7 @@ test('t1_7: two targets render distinct sticky markers, and the target is named 
 test('t1_7: a target cannot close the marker comment early', () => {
   const body = gateComment(payload(), { source: { target: 'a --> <img src=x>' } });
   const marker = body.split('\n', 1)[0];
-  assert.match(marker, /^<!-- codeweb-gate:target=[^\s>]+ -->$/, marker);
+  assert.match(marker, /^<!-- codeweb-gate --><!-- codeweb-gate:target=[^\s>]+ -->$/, marker);
   for (const line of body.split('\n').slice(1)) assert.doesNotMatch(outsideCodeSpans(line), /<img/, line);
 });
 
@@ -179,4 +181,16 @@ test('t1_7 OPS-15: the header names the commit the comment describes', () => {
   assert.match(gateComment(payload(), { source: { ref, commit: head } }), new RegExp(`Commit \`${'b'.repeat(7)}\``));
   assert.match(gateComment(payload(), { source: { ref } }), new RegExp(`Commit \`${'c'.repeat(7)}\``), 'falls back to the analyzed HEAD');
   assert.doesNotMatch(gateComment(payload(), { source: { commit: 'not a sha' } }), /Commit `/);
+});
+
+test('t1_7 hardening: plain fields neutralize cross-references, math and bidi controls', () => {
+  const body = gateComment(payload({
+    ok: false,
+    regressions: ['see #123 and acme/project#1 cost $x$ \u202Egnp.exe\u2066x\u2069'],
+    orphans: { added: ['a\u202Eb.js:f'], removed: [] },
+  }));
+  const line = body.split('\n').find((l) => l.startsWith('- ❌'));
+  assert.doesNotMatch(line, /#\d/, `live cross-reference: ${line}`);
+  assert.doesNotMatch(line, /(^|[^\\])\$/, `unescaped $: ${line}`);
+  assert.doesNotMatch(body, /[\u202A-\u202E\u2066-\u2069]/, 'bidi controls stripped from every field, code spans included');
 });

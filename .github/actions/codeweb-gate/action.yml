@@ -125,7 +125,7 @@ runs:
           catch { core.info('no gate digest produced — marking any earlier gate comment stale'); }
           try {
             const { syncGateComment } = await import(require('url').pathToFileURL(require('path').join(process.env.RUNNER_TEMP, 'codeweb', 'scripts', 'lib', 'gate-sticky.mjs')).href);
-            const result = await syncGateComment({ github, context, core, body, target: process.env.CODEWEB_TARGET });
+            const result = await syncGateComment({ github, context, core, body, target: process.env.CODEWEB_TARGET, root: process.env.GITHUB_WORKSPACE });
             core.info(`codeweb gate comment: ${result}`);
           } catch (e) {
             // Fork PRs carry a read-only token — keep the check verdict, skip the comment.

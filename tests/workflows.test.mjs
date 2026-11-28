@@ -88,6 +88,13 @@ test('codeweb-gate.yml: the sticky comment goes through the shared module with a
   assert.doesNotMatch(gate, /comments\.find\(\(c\) => c\.body && c\.body\.includes\(marker\)\)/, 'no author-blind marker scan');
 });
 
+// T1.7: the self-gate runs PR code, so it must keep the fork-safe pull_request trigger (read-only
+// token for forks). pull_request_target or workflow_run would hand PR code a write token.
+test('codeweb-gate.yml: stays on pull_request, never pull_request_target or workflow_run', () => {
+  assert.match(gate, /^on:\n  pull_request:\n/m);
+  assert.doesNotMatch(gate, /pull_request_target|workflow_run/);
+});
+
 // ---- finding #5: the committed site must equal a fresh build --------------------------------
 
 test('ci.yml: committed docs/ is gated fresh after the site build', () => {
