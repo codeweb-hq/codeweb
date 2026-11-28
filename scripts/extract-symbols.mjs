@@ -21,7 +21,8 @@ import { fileURLToPath } from 'node:url'; // finding #40 (T-40.3): main-guard id
 import { isTestFile, roleOf, compileRoleOverrides } from './lib/graph-ops.mjs'; // F4/v7: test predicate + code-role (shared, one truth)
 import { atomicWrite, parseArgs, sameFile } from './lib/cli.mjs'; // finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
 import { SRC_RE, EXTRACTION_SKIP } from './lib/common.mjs'; // discovery scope shared with hooks
-import { scanSymbols, bodyEnd, parseSignature, DYNAMIC_RE, langOf, CPP_RE, C_RE, C_FAMILY_RE } from './lib/lang-rules.mjs'; // finding 25: pure per-language rules
+import { scanSymbols, bodyEnd, parseSignature, DYNAMIC_RE } from './lib/lang-rules.mjs'; // finding 25: pure per-language rules
+import { langOf, langOfPath, isJsTs as isJsTsPath } from './lib/languages.mjs'; // ENG-26: the one extension -> language table
 import { createImportResolver, defaultExportOf, importCandidates } from './lib/import-resolve.mjs'; // finding 25: cross-file name binding, one place; finding #11: shared specifier-candidate list
 import { cyclomatic, nestingDepth } from './lib/complexity.mjs'; // F4: per-symbol complexity/nesting
 import { sameLineDeclarations, extractionAnalysis } from './lib/analysis-completeness.mjs';
@@ -223,8 +224,8 @@ function maskedOnce(relPath, kind, text) {
       // C++ include scanning needs the comments gone but the string VALUES intact — the include
       // path lives inside the quotes, which the default mode blanks.
       : kind === 'cppinc' ? maskJs(text, { keepValues: true })
-      : maskJs(text, relPath.endsWith('.php') ? { hashComment: true } : undefined); // PHP `#` comments (finding #13)
-    if (kind === 'js' && /\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(relPath)) v = scanStaticUsages(v, relPath).code;
+      : maskJs(text, langOfPath(relPath)?.hashComment ? { hashComment: true } : undefined); // PHP `#` comments (finding #13)
+    if (kind === 'js' && isJsTsPath(relPath)) v = scanStaticUsages(v, relPath).code;
     maskCache.set(k, v);
   }
   return v;
@@ -378,7 +379,7 @@ let cacheDirty = !oldCache;
 let scanCount = 0;
 const scanFile = (f, text) => {
   scanCount++;
-  const r = rel(f), executable = /\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(r) ? maskedOnce(r, 'js', text) : text;
+  const r = rel(f), executable = isJsTsPath(r) ? maskedOnce(r, 'js', text) : text;
   return (useCtags && ctagsSymbols(f)) || scanSymbols(f, executable, (kind) => maskedOnce(r, kind, text));
 };
 
@@ -399,13 +400,11 @@ const dynamicFiles = [];
 const analysisParts = [];
 for (const f of files) {
   const r = rel(f);
-  const isPy = r.endsWith('.py');
-  const isJsTs = /\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(r); // finding #11: .mts/.cts are TS files
-  const isBraceLang = isJsTs || /\.(java|cs|php|kt|kts|swift)$/.test(r) || C_FAMILY_RE.test(r); // maskJs handles //, /* */ and "…" for all of them
-  const isIndentLang = isPy || r.endsWith('.rb'); // extents by dedent (Python) / end-at-indent (Ruby)
-  const langKey = r.endsWith('.java') ? 'java' : r.endsWith('.cs') ? 'csharp'
-    : r.endsWith('.py') ? 'python' : r.endsWith('.go') ? 'go' : r.endsWith('.rs') ? 'rust'
-    : r.endsWith('.rb') ? 'ruby' : r.endsWith('.php') ? 'php' : CPP_RE.test(r) ? 'cpp' : C_RE.test(r) ? 'c' : null; // #14: Ruby/PHP join the dispatch tier; C++ then C follow (non-goal 8 / A2)
+  // null only for a single-file target, whose rel path is '' (no language-specific treatment)
+  const lang = langOfPath(r);
+  const isPy = lang?.id === 'python';
+  const isJsTs = lang?.family === 'js'; // finding #11: .mts/.cts are TS files
+  const langKey = lang?.dispatchKey ?? null; // #14: Ruby/PHP join the dispatch tier; C++ then C follow (non-goal 8 / A2)
   // Does the AST tier owe this file products (methods/dispatch/complexity)? Drives cache-hit
   // validity — a hit without them must re-scan — and the lazy engine load below (Spec A).
   const needsAst = opts.engine !== 'regex' && ((isJsTs && astProbe.ts) || (langKey && astProbe[langKey]));
@@ -514,7 +513,7 @@ for (const f of files) {
   // whole neighboring functions (a 5-line helper recorded as 550 loc on vite — poisoning
   // context-pack size, complexity, and body-confirmed duplication). maskJs/maskPy carry string/
   // comment state ACROSS lines; ${} interpolations stay live so real code still counts.
-  const scanLines = (isPy ? maskedOnce(r, 'py', text) : r.endsWith('.rb') ? maskedOnce(r, 'rb', text) : isBraceLang ? maskedOnce(r, 'js', text) : text).split(/\r?\n/);
+  const scanLines = (lang?.mask ? maskedOnce(r, lang.mask, text) : text).split(/\r?\n/);
   const fileRole = roleFor(r);
   // When the tree-sitter engine is active it OWNS JS/TS method discovery (class-qualified ids) and the
   // dispatch edges; the regex scanner still owns classes, functions and const-arrow functions (which
@@ -552,7 +551,7 @@ for (const f of files) {
     const start = s.line;
     // real body extent (brace match / dedent), NOT next-symbol-line — so the last symbol can't
     // run to EOF and absorb the trailing top-level code (the fabricated-edge bug).
-    const end = Math.min(bodyEnd(scanLines, start - 1, isIndentLang) + 1, total);
+    const end = Math.min(bodyEnd(scanLines, start - 1, lang?.indentExtents ?? false) + 1, total);
     const loc = Math.min(end - start + 1, 2000);
     // Owner-qualified id (`file:Type.method`, matching the tree-sitter tier's scheme). Rust/Go owners
     // come from the scan (impl/receiver); Python + JS/TS methods resolve to the ENCLOSING class range
@@ -576,7 +575,7 @@ for (const f of files) {
       // F4: approximate cyclomatic complexity + max nesting from the SAME body extent (lines [start, end]).
       // Only function/method nodes carry these (a class/module has no single control-flow body).
       const body = lines.slice(start - 1, start - 1 + loc).join('\n');
-      const lang = isPy ? 'py' : 'js';
+      const cxLang = isPy ? 'py' : 'js';
       // Exact McCabe via tree-sitter for JS/TS when the tier is active (TS grammar is a JS superset
       // for control-flow counting); otherwise the regex F4 approximation. maxDepth stays regex F4 —
       // exact nesting is a later increment. Rust/Go/Python always use regex (no TS grammar match).
@@ -597,11 +596,11 @@ for (const f of files) {
           } else cx = fileCx[id] = engForFile.cyclomaticExact(body);
         }
       }
-      node.complexity = cx != null ? cx : cyclomatic(body, lang);
+      node.complexity = cx != null ? cx : cyclomatic(body, cxLang);
       // Spec H: Type-3 statement fingerprints ride the same parse (>=6 statements only).
       const t3 = tsResult && tsResult.t3ByLine && tsResult.t3ByLine[start];
       if (t3) node.t3 = t3;
-      node.maxDepth = nestingDepth(body, lang);
+      node.maxDepth = nestingDepth(body, cxLang);
     }
     nodes.push(node);
   });
@@ -715,7 +714,7 @@ const rexReuse = stampTier && oldCache.fileSig === fileSig;
 for (const f of files) {
   const fsRec = fileSyms.get(f); if (!fsRec) continue;
   const r = rel(f);
-  if (!/\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(r)) continue; // JS/TS only (finding #11: .mts/.cts included)
+  if (!isJsTsPath(r)) continue; // JS/TS only (finding #11: .mts/.cts included)
   const entry = newCache && newCache.files[r];
   if (rexReuse && fsRec.text == null && entry && entry.rex) {
     resolver.loadJsReExports(r, entry.rex.map, entry.rex.stars);
@@ -750,7 +749,7 @@ const rexSig = (() => {
   const parts = [];
   for (const f of files) {
     const r = rel(f);
-    if (/\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(r)) {
+    if (isJsTsPath(r)) {
       const map = reExportByFile.get(r);
       const stars = starReExportByFile.get(r);
       if (!map && !stars) continue;
@@ -815,7 +814,7 @@ const pkgBoundaries = [...new Set(files.map((f) => pkgOf(rel(f))))].sort();
 // reach is already method-filtered at the fallback. Same-file resolution (sameFileByName) is
 // untouched: WS-C's two legitimate short survivors are exactly that path.
 function collectClosureLocals(r, ranges, out) {
-  if (!ranges || ranges.length < 2 || /\.(php|rb)$/.test(r)) return;
+  if (!ranges || ranges.length < 2 || langOfPath(r)?.nestedDefsEscape) return;
   const sorted = ranges.slice().sort((a, b) => a.start - b.start || b.end - a.end);
   const stack = []; // start-ascending open ranges; lazy-pop mirrors the enclosing-index sweep
   for (const rg of sorted) {
@@ -930,7 +929,7 @@ const bindReplayed = new Set(); // rel paths whose bind was REPLAYED this run �
 
 for (const f of files) {
   const fsRec = fileSyms.get(f); if (!fsRec) continue;
-  const r = rel(f), isPy = r.endsWith('.py');
+  const r = rel(f), lang = langOfPath(r);
   const bindEntry = newCache && newCache.files[r];
   const replayBind = (b) => {
     if (b.a.length) aliasByFile.set(f, new Map(b.a));
@@ -959,7 +958,7 @@ for (const f of files) {
     continue;
   }
   const { amap, nsmap, classmap, external, namespace, edges: bindEdges, deps, bindCand } = resolver.bindFileImports({
-    fAbs: f, r, isPy, isCpp: C_FAMILY_RE.test(r), text: textOf(f, fsRec), aId: anchorId(r), defaultExportByFile, kindById,
+    fAbs: f, r, isPy: lang?.id === 'python', isCpp: lang?.family === 'c', text: textOf(f, fsRec), aId: anchorId(r), defaultExportByFile, kindById,
   });
   for (const pair of bindEdges) importEdges.push(pair);
   if (amap.size) aliasByFile.set(f, amap);
@@ -1020,7 +1019,8 @@ for (const f of edgeFiles) {
   } else {
     // finding 10: text + mask only on the derive path — an edge-cache hit never touches the file
     const text = textOf(f, rec);
-    const lines = (r.endsWith('.py') ? maskedOnce(r, 'py', text) : r.endsWith('.rb') ? maskedOnce(r, 'rb', text) : /\.(jsx?|mjs|cjs|tsx?|mts|cts|java|cs|php|kt|kts|swift|c|h|cpp|cc|cxx|hpp|hh|hxx)$/.test(r) ? maskedOnce(r, 'js', text) : text).split(/\r?\n/); // no calls from docstrings/comments/strings
+    const mask = langOfPath(r)?.mask;
+    const lines = (mask ? maskedOnce(r, mask, text) : text).split(/\r?\n/); // no calls from docstrings/comments/strings
     result = deriveFileEdges(r, lines, rec.ranges, aliasByFile.get(f), nsAliasByFile.get(f), classAliasByFile.get(f), externalByFile.get(f), namespaceOnlyByFile.get(f));
     edgedCount++;
   }
