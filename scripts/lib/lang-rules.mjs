@@ -33,7 +33,14 @@ const JS_BUILTINS = ['require', 'setTimeout', 'setInterval', 'setImmediate', 'cl
   'queueMicrotask', 'structuredClone', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURI', 'encodeURIComponent', 'decodeURI',
   'decodeURIComponent', 'escape', 'unescape', 'eval', 'fetch', 'atob', 'btoa', 'alert', 'confirm', 'prompt', 'Symbol', 'Number',
   'String', 'Boolean', 'BigInt', 'Array', 'Object', 'Date', 'Error', 'TypeError', 'RangeError', 'Promise', 'Map', 'Set', 'WeakMap',
-  'WeakSet', 'RegExp', 'Proxy', 'URL', 'describe', 'it', 'test', 'expect', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'before', 'after'];
+  'WeakSet', 'RegExp', 'Proxy', 'URL', 'WeakRef', 'FinalizationRegistry', 'AggregateError', 'SyntaxError', 'ReferenceError',
+  'EvalError', 'URIError', 'ArrayBuffer', 'SharedArrayBuffer', 'DataView', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
+  'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array',
+  // T3.1: web and Node globals — a test's same-named stub (axios: `class FormData`) is not the callee
+  'FormData', 'Blob', 'File', 'FileReader', 'Buffer', 'URLSearchParams', 'Headers', 'Request', 'Response', 'AbortController',
+  'AbortSignal', 'TextEncoder', 'TextDecoder', 'ReadableStream', 'WritableStream', 'TransformStream', 'Event', 'EventTarget',
+  'CustomEvent', 'DOMException', 'XMLHttpRequest', 'WebSocket', 'Worker', 'MessageChannel', 'BroadcastChannel',
+  'MutationObserver', 'IntersectionObserver', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'describe', 'it', 'test', 'expect', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'before', 'after'];
 export const BUILTINS = Object.freeze({
   go: new Set(GO_BUILTINS), python: new Set(PY_BUILTINS), javascript: new Set(JS_BUILTINS), typescript: new Set(JS_BUILTINS),
 });

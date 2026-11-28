@@ -408,3 +408,16 @@ test('ac_41: a pre-existing diagnostic in a renamed file stays pre-existing', as
     assert.equal(payload.analysis.preExistingLimits.diagnostics[0].file, 'headers.js');
   } finally { cleanup(dir); }
 });
+
+// T3.1 verifier (axios transformRequest): `new FormData(data)` is a global, not a call into the test
+// file that stubs FormData, so an unrelated edit inside the function stays conclusive.
+test('ac_41: an edit inside a function that constructs a web global is not inconclusive', async () => {
+  const fn = (extra) => `export function transformRequest(data) {\n${extra}  return new FormData(data);\n}\n`;
+  const { dir, before, after } = await pair(
+    { 'package.json': '{"name":"g","type":"module"}\n', 'lib/transform.js': fn(''), 'tests/fd.test.js': 'class FormData {}\ntest("x", () => new FormData());\n' },
+    { 'lib/transform.js': fn('  const unused = 1;\n') });
+  try {
+    const { payload, code } = diffGraphs(before, after);
+    assert.equal(code, 0, JSON.stringify(payload.analysis));
+  } finally { cleanup(dir); }
+});

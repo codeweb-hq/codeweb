@@ -8,7 +8,7 @@
 // (pinned by the A/B fragment equivalence and the recall suites).
 
 import { dirname, resolve } from 'node:path';
-import { familyOf } from './languages.mjs';
+import { familyOf, langOfPath } from './languages.mjs';
 
 // Finding #11: NodeNext/node16 TypeScript REQUIRES relative specifiers spelled with the EMITTED
 // extension (`./x.js` for `./x.ts`) — on-disk-miss remaps recover the source file. One exported
@@ -109,6 +109,16 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
   //               Require >=2 segments so `import json`/`import os` can't grab a local single-name package
   //               (e.g. flask's own src/flask/json); the shortest match wins (deterministic).
   const pyFile = (stem) => { if (!stem) return null; for (const c of [stem + '.py', stem + '/__init__.py']) if (relSet.has(c)) return c; return null; };
+  // T3.1: does an absolute dotted module start with a name the repo's Python tree has (a package
+  // directory or module file anywhere)? If not, it is a third-party import, not a broken one.
+  let pyNames = null;
+  function inRepoPyRoot(dotted) {
+    if (!pyNames) {
+      pyNames = new Set();
+      for (const rp of relSet) if (langOfPath(rp)?.id === 'python') for (const seg of rp.replace(/\.[^./]+$/, '').split('/')) pyNames.add(seg);
+    }
+    return pyNames.has(dotted.split('.')[0]);
+  }
   function resolvePyModule(fromAbs, level, dotted) {
     const parts = dotted ? dotted.split('.').filter(Boolean) : [];
     if (level > 0) {
@@ -413,7 +423,8 @@ export function createImportResolver({ rel, relSet, absByRel, fileSyms, textOf, 
             const origin = pyImportOrigin(r); // Spec Q4: the SITE (module scope) owns the import edge
             if (origin && origin !== resolvedSym) edges.push([origin, resolvedSym]);
           } else if (local) broken.add(local);
-        } else if (local && hint) open.set(local, hint);
+        } else if (level === 0 && dotted && !inRepoPyRoot(dotted)) external.add(local); // a third-party module (pallets_sphinx_themes)
+        else if (local && hint) open.set(local, hint);
       }
     };
     // Python `import a.b [as c], d`: bind a usable local name -> module object for member access. A

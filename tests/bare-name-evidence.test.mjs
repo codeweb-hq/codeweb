@@ -248,6 +248,29 @@ test('.d.ts: a declaration file that imports a name still makes no call to it', 
   assert.deepEqual(frag.edges.filter((e) => idFile(e.from) === 'types.d.ts' && e.kind !== 'import'), []);
 });
 
+test('JS: web and Node globals are builtins — new FormData() is not a repo call when a test defines FormData', async () => {
+  const frag = await extract({
+    'package.json': '{"name":"g","type":"module"}\n',
+    'lib/transform.js': 'export function transformRequest(data) {\n  const b = new Blob([data]);\n  return new FormData(data) && Buffer.from(b) && new URLSearchParams(data) && new AbortController();\n}\n',
+    'tests/fd.test.js': 'class FormData {}\nclass Blob {}\nclass URLSearchParams {}\nclass AbortController {}\nexport const Buffer = { from() {} };\ntest("x", () => new FormData());\n',
+  });
+  assert.ok(!frag.edges.some((e) => e.from === 'lib/transform.js:transformRequest' && idFile(e.to) === 'tests/fd.test.js'));
+  assert.ok(!Object.keys(frag.meta.analysis.files || {}).includes('lib/transform.js'), 'a global is not an unresolved identifier');
+});
+
+test('Python: a from-import of a module that is not in the repo is external', async () => {
+  const frag = await extract({
+    'src/flask/__init__.py': '',
+    'src/flask/cli.py': 'def get_version():\n    return "1"\n',
+    'docs/conf.py': 'from pallets_sphinx_themes import get_version\n\nrelease = get_version("Flask")\n',
+    'docs/local.py': 'from flask.nowhere import get_version\n\nv = get_version()\n',
+  });
+  assert.ok(!hasEdge(frag.edges, 'docs/conf.py:<module>', 'src/flask/cli.py:get_version'));
+  const files = Object.keys(frag.meta.analysis.files || {});
+  assert.ok(!files.includes('docs/conf.py'), 'an external module\'s name is not an unresolved identifier');
+  assert.ok(files.includes('docs/local.py'), 'a module under an in-repo package that does not resolve stays diagnosed');
+});
+
 test('Rust: renaming the crate in Cargo.toml invalidates cached edges', async () => {
   const dir = tmpDir('codeweb-crate-cache-');
   try {
