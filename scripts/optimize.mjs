@@ -7,7 +7,9 @@
 // whether the gate would accept it. No code is written. Built on ./lib/graph-ops.mjs so the
 // call/cycle primitives live ONCE (codeweb dogfooding its own anti-duplication mission).
 //
-// Usage: node optimize.mjs <graph.json> [--json] [--out <optimize.md>]   (or set CODEWEB_WS)
+// Usage: node optimize.mjs <graph.json> [--json] [--json-out <file>] [--out <optimize.md>]   (or set CODEWEB_WS)
+// --json-out writes the --json payload to <file> instead of stdout and prints nothing (UX-01:
+// run.mjs reads the file, so a multi-MB payload never passes through a pipe buffer).
 //
 // Tiers (per finding):
 //   ready   — body-confirmed high (bodySim >= 0.6), not drifted, kind duplicate-logic, AND the
@@ -25,7 +27,7 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { normalizeGraph, buildIndex, callersOf, impactOf, fileCycles, applyEdit, chooseCanonical, createMergeSimulator } from './lib/graph-ops.mjs';
 
-const USAGE = 'usage: optimize.mjs <graph.json> [--json] [--out <optimize.md>]   (or set CODEWEB_WS)';
+const USAGE = 'usage: optimize.mjs <graph.json> [--json] [--json-out <file>] [--out <optimize.md>]   (or set CODEWEB_WS)';
 import { BANDS } from './lib/shingles.mjs';
 import { die, emitJson, finish, loadGraph, atomicWrite, parseArgs } from './lib/cli.mjs';
 const READY_BODYSIM = BANDS.high; // body-confirmed "high" floor — THE band (lib/shingles.mjs, finding 27)
@@ -33,9 +35,9 @@ const READY_BODYSIM = BANDS.high; // body-confirmed "high" floor — THE band (l
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
   usage: USAGE,
-  flags: { json: { type: 'bool', default: false }, out: { type: 'string', default: null } },
+  flags: { json: { type: 'bool', default: false }, 'json-out': { type: 'string', default: null }, out: { type: 'string', default: null } },
 });
-const { json } = opts, outMd = opts.out;
+const { json } = opts, outMd = opts.out, jsonOut = opts['json-out'];
 const graphPath = pos[0] || (process.env.CODEWEB_WS ? `${process.env.CODEWEB_WS}/graph.json` : null);
 if (!graphPath) die(USAGE, 2);
 
@@ -147,7 +149,9 @@ if (outMd) {
   atomicWrite(resolve(outMd), md);
 }
 
-if (json) { emitJson(payload); } else {
+if (jsonOut) atomicWrite(resolve(jsonOut), JSON.stringify(payload) + '\n');
+
+if (json) { emitJson(payload); } else if (jsonOut) { finish(); } else {
 
 const t = payload.totals;
 console.log(`codeweb optimize: ${payload.target}`);
