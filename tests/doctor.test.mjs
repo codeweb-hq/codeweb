@@ -40,7 +40,13 @@ test('ac_24: diagnostics distinguish stale, unstamped, invalid, and unavailable-
     delete g.meta.sources; writeFileSync(path, JSON.stringify(g));
     assert.equal(diagnoseSetup({ cwd: root, graphPath: path }).graph.freshness, 'unknown');
     g.meta.root = join(root, 'missing'); writeFileSync(path, JSON.stringify(g));
-    assert.ok(diagnoseSetup({ cwd: root, graphPath: path }).issues.some((i) => i.code === 'source-unavailable'));
+    assert.equal(diagnoseSetup({ cwd: root, graphPath: path }).issues.find((i) => i.code === 'source-unavailable')?.level, 'error');
+    // T7.3: an empty map fails the graph check and carries a matching error issue.
+    writeFileSync(path, JSON.stringify({ ...g, meta: { ...g.meta, root }, nodes: [] }));
+    p = diagnoseSetup({ cwd: root, graphPath: path });
+    assert.equal(p.issues.find((i) => i.code === 'graph-empty')?.level, 'error');
+    assert.equal(p.checks.find((c) => c.name === 'graph').status, 'fail');
+    assert.equal(p.ok, false);
     writeFileSync(path, '{bad');
     assert.equal(diagnoseSetup({ cwd: root, graphPath: path }).graph.status, 'invalid');
     assert.equal(readFileSync(path, 'utf8'), '{bad');
