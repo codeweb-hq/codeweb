@@ -7,10 +7,12 @@ name: repo-settings
 # read+write), stored as the REPO_SETTINGS_TOKEN secret. Until that secret exists this
 # workflow no-ops with a notice (the NPM_TOKEN pattern). Once it runs,
 # .github/repo-settings.json is the source of truth: edit it by PR, and the merge re-applies.
+# T0.7 (OPS-08, QA-08): the same token applies .github/rulesets/*.json, the branch rulesets that
+# protect main. Each file is created or updated by its `name` (see .github/rulesets/README.md).
 on:
   push:
     branches: [main]
-    paths: ['.github/repo-settings.json']
+    paths: ['.github/repo-settings.json', '.github/rulesets/**']
   workflow_dispatch:
 
 permissions: {}
@@ -39,3 +41,28 @@ jobs:
                    -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" -d @-)"
           echo "PUT /topics: $CODE"; [ "$CODE" = "200" ] || { cat /tmp/r2; exit 1; }
           echo "applied: description, homepage, and $(jq '.topics|length' .github/repo-settings.json) topics"
+      - name: Apply .github/rulesets/*.json (gated on REPO_SETTINGS_TOKEN)
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.REPO_SETTINGS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::REPO_SETTINGS_TOKEN not configured — rulesets not applied (prep only). Import .github/rulesets/*.json by hand (Settings → Rules → Rulesets → New ruleset → Import a ruleset) or add the token; see OPERATOR-ACTIONS.md §7."
+            exit 0
+          fi
+          API="https://api.github.com/repos/$GITHUB_REPOSITORY/rulesets"
+          CODE="$(curl -s -o "$RUNNER_TEMP/rulesets.json" -w '%{http_code}' "$API?includes_parents=false&per_page=100" \
+                   -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json")"
+          echo "GET /rulesets: $CODE"; [ "$CODE" = "200" ] || { cat "$RUNNER_TEMP/rulesets.json"; exit 1; }
+          for FILE in .github/rulesets/*.json; do
+            NAME="$(jq -r .name "$FILE")"
+            IDS="$(jq -r --arg n "$NAME" '[.[] | select(.name == $n and (.source_type // "Repository") == "Repository") | .id] | map(tostring) | join(" ")' "$RUNNER_TEMP/rulesets.json")"
+            case "$IDS" in
+              "") METHOD=POST; URL="$API"; WANT=201 ;;
+              *" "*) echo "::error::more than one repository ruleset is named '$NAME' (ids $IDS); delete the extras by hand"; exit 1 ;;
+              *) METHOD=PUT; URL="$API/$IDS"; WANT=200 ;;
+            esac
+            CODE="$(curl -s -o "$RUNNER_TEMP/ruleset-out.json" -w '%{http_code}' -X "$METHOD" "$URL" \
+                     -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" --data-binary "@$FILE")"
+            echo "$METHOD ruleset '$NAME' from $FILE: $CODE"; [ "$CODE" = "$WANT" ] || { cat "$RUNNER_TEMP/ruleset-out.json"; exit 1; }
+          done

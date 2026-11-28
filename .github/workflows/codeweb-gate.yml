@@ -4,10 +4,12 @@ name: codeweb gate
 # new dependency cycle, a new duplication finding, or a symbol that loses all its callers — and
 # posts the structural review (delta, renames, findings) as a sticky PR comment either way, so the
 # gate is visible where reviewers already look, not only when it blocks.
+# T0.7: `gate` is a required check on main, so it runs on every PR. A `paths:` filter would leave
+# the check pending forever on PRs that do not touch scripts/, blocking them. The first step asks
+# the API which files the PR changes; when none is under scripts/, every later step skips and the
+# job passes in seconds. If that listing fails, the job fails: it never passes unchecked.
 on:
   pull_request:
-    paths:
-      - 'scripts/**'
 
 permissions:
   contents: read
@@ -17,20 +19,39 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
+      - name: Does this PR change scripts/?
+        id: scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # A rename out of scripts/ counts too, so previous_filename is listed with filename.
+          FILES="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')"
+          if printf '%s\n' "$FILES" | grep '^scripts/' >/dev/null; then
+            echo "scripts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "scripts=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::this PR changes nothing under scripts/, so the structural self-gate has nothing to check"
+          fi
       - uses: actions/checkout@v4
+        if: steps.scope.outputs.scripts == 'true'
         with:
           fetch-depth: 0 # full history so the PR base sha is available for the before/after diff
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.scripts == 'true'
         with:
           node-version: '22'
           cache: 'npm'
       # Round 2 finding #3: without deps the self-gate analyzed every PR regex-only — blind to
       # AST-dispatch regressions in scripts/**, the exact class it exists to catch.
       - name: Install (optional tree-sitter tier)
+        if: steps.scope.outputs.scripts == 'true'
         run: npm ci
       # LNG-F6: the self-gate dogfoods the trajectory ledger the composite Action now offers —
       # the cross-PR trend line renders in our own gate comments first.
       - name: Restore gate history
+        if: steps.scope.outputs.scripts == 'true'
         uses: actions/cache/restore@v4
         with:
           path: codeweb-gate-history.jsonl
@@ -38,17 +59,20 @@ jobs:
           restore-keys: |
             codeweb-gate-history-scripts-
       - name: codeweb regression gate (self)
+        if: steps.scope.outputs.scripts == 'true'
         id: gate
         continue-on-error: true # verdict enforced after the comment posts
         env:
           CODEWEB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/ci-gate.mjs --base "${{ github.event.pull_request.base.sha }}" --target scripts --md "$RUNNER_TEMP/codeweb-gate.md" --history codeweb-gate-history.jsonl
       - name: Save gate history
+        if: steps.scope.outputs.scripts == 'true'
         uses: actions/cache/save@v4
         with:
           path: codeweb-gate-history.jsonl
           key: codeweb-gate-history-scripts-${{ github.run_id }}
       - name: Post structural review comment
+        if: steps.scope.outputs.scripts == 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -66,7 +90,7 @@ jobs:
               core.warning(`codeweb gate comment skipped (${e.status || ''} ${e.message})`);
             }
       - name: Enforce gate verdict
-        if: steps.gate.outcome != 'success'
+        if: steps.scope.outputs.scripts == 'true' && steps.gate.outcome != 'success'
         run: |
           echo "::error::codeweb gate reported structural regressions (see the PR comment / job log above)"
           exit 1
