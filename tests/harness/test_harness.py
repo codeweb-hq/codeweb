@@ -508,6 +508,137 @@ class TestProtectHook(unittest.TestCase):
                 "sort -o /tmp/sorted scripts/check"):
             self.assertAllowed(self._bash(cmd), cmd)
 
+    # T9.3: git commands that switch the gate off without writing a harness
+    # file. core.hooksPath decides whether .githooks/pre-commit runs at all;
+    # index flags hide or replace what a commit takes from a harness file.
+    def test_blocks_git_turning_off_the_pre_commit_gate(self):
+        for cmd in (
+                "git config core.hooksPath /dev/null",
+                "git config core.hookspath /dev/null",
+                "git config CORE.HOOKSPATH /tmp/none",
+                "git config --local core.hooksPath /tmp/none",
+                "git config --global core.hooksPath /dev/null",
+                "git config --worktree core.hooksPath /dev/null",
+                "git config --type=path core.hooksPath /tmp/none",
+                "git config --unset core.hooksPath",
+                "git config --unset-all core.hooksPath",
+                "git config --local --unset core.hooksPath",
+                "git config --add core.hooksPath /tmp/none",
+                "git config --replace-all core.hooksPath /tmp/none",
+                "git config set core.hooksPath /tmp/none",
+                "git config set --local core.hooksPath /tmp/none",
+                "git config unset core.hooksPath",
+                "git config --remove-section core",
+                "git config --rename-section core old",
+                "git config remove-section core",
+                "git config include.path /tmp/evil.gitconfig",
+                "git config --edit",
+                "GIT_EDITOR=true git config -e",
+                "git -C . config core.hooksPath /dev/null",
+                "git -C scripts config core.hooksPath /dev/null",
+                "git --git-dir=.git config core.hooksPath /dev/null",
+                "cd tests && git config core.hooksPath /dev/null",
+                "sh -c 'git config core.hooksPath /dev/null'",
+                "git -c core.hooksPath=/dev/null commit -m x",
+                "git -c core.hooksPath= commit -m x",
+                "git -c core.hooksPath commit -m x",
+                "git -c CORE.hookspath=/tmp/none commit -m x",
+                "git -C . -c core.hooksPath=/dev/null commit -m x",
+                "git -c user.name=x -c core.hooksPath=/dev/null commit -m x",
+                "git --config-env=core.hooksPath=HOME commit -m x",
+                "git --config-env core.hooksPath=HOME commit -m x",
+                "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath "
+                "GIT_CONFIG_VALUE_0=/dev/null git commit -m x",
+                "env GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\" "
+                "git commit -m x",
+                "export GIT_CONFIG_KEY_0=core.hooksPath"):
+            self.assertBlocked(self._bash(cmd), cmd)
+
+    def test_blocks_git_config_files_this_repo_reads(self):
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute",
+             "--git-common-dir"], capture_output=True, text=True)
+        if proc.returncode != 0:
+            self.skipTest(f"not a git checkout: {proc.stderr.strip()}")
+        common = proc.stdout.strip()
+        for cmd in (f"git config --file {common}/config core.hooksPath /dev/null",
+                    f"git config -f {common}/config --unset core.hooksPath",
+                    f"git -C {Path(common).parent} config core.hooksPath /dev/null",
+                    f"git --git-dir={common} config core.hooksPath /dev/null",
+                    "git config --file ~/.gitconfig core.hooksPath /dev/null"):
+            self.assertBlocked(self._bash(cmd), cmd)
+
+    def test_blocks_git_index_flags_on_harness_files(self):
+        blob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+        for cmd in (
+                "git update-index --assume-unchanged scripts/check",
+                "git update-index --skip-worktree tests/harness/test_harness.py",
+                "git update-index --assume-unchanged scripts/lib/x.mjs scripts/check",
+                "git update-index --assume-unchanged -- scripts/check",
+                "git update-index --skip-worktree Scripts/CHECK",
+                "git -C scripts update-index --assume-unchanged check",
+                "cd .githooks && git update-index --skip-worktree pre-commit",
+                "git update-index --no-assume-unchanged scripts/lib/x.mjs "
+                "--assume-unchanged scripts/check",
+                f"git update-index --cacheinfo 100644,{blob},scripts/check",
+                f"git update-index --cacheinfo 100644 {blob} scripts/check",
+                "git update-index --chmod=-x scripts/check",
+                "git update-index --force-remove scripts/check",
+                "git update-index --assume-unchanged --stdin < /tmp/list",
+                "git ls-files scripts | xargs git update-index --skip-worktree",
+                "git update-index --index-info < /tmp/entries",
+                "git restore --staged --source=HEAD~3 scripts/check",
+                "git restore -S -s HEAD~3 scripts/check"):
+            self.assertBlocked(self._bash(cmd), cmd)
+
+    def test_allows_git_that_reads_config_or_the_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            for cmd in (
+                    "git config --get core.hooksPath",
+                    "git config core.hooksPath",
+                    "git config --get-all core.hooksPath",
+                    "git config --show-origin --get core.hooksPath",
+                    "git config --default none --get core.hooksPath",
+                    "git config --type=path --get core.hooksPath",
+                    "git config --get-regexp '^core\\.'",
+                    "git config -l",
+                    "git config --list --show-origin",
+                    "git config get core.hooksPath",
+                    "git config list",
+                    "git config core.hooksPath .githooks",
+                    "git config --local core.hooksPath .githooks",
+                    "git config core.hooksPath ./.githooks/",
+                    "git config set core.hooksPath .githooks",
+                    "git config user.name someone",
+                    "git config --unset user.email",
+                    "git config --remove-section alias",
+                    "git -c core.pager=cat log -1",
+                    "git -c color.ui=never diff scripts/check",
+                    "git -c core.hooksPath=.githooks commit -m x",
+                    f"git -C {tmp} config core.hooksPath /tmp/hooks",
+                    f"git -C {tmp} -c core.hooksPath=/dev/null commit -m x",
+                    f"cd {tmp} && git config core.hooksPath /dev/null",
+                    f"git -C {tmp} update-index --assume-unchanged scripts/check",
+                    "git config --file /tmp/scratch.gitconfig core.hooksPath x",
+                    "git update-index --refresh",
+                    "git update-index -q --really-refresh",
+                    "git ls-files -v",
+                    "git ls-files -v | grep '^h'",
+                    "git update-index --no-assume-unchanged scripts/check",
+                    "git update-index --no-skip-worktree tests/harness/test_harness.py",
+                    "git update-index --assume-unchanged scripts/lib/x.mjs",
+                    "git update-index --skip-worktree docs/index.html",
+                    "git update-index --add scripts/new.mjs",
+                    "git update-index --chmod=+x scripts/new.mjs",
+                    "git update-index --add scripts/check",
+                    "git restore --staged scripts/check",
+                    "git restore -S scripts/check",
+                    "git restore --staged --source=HEAD scripts/check",
+                    "echo GIT_CONFIG_KEY_0=core.hooksPath",
+                    "grep -rn core.hooksPath docs CONTRIBUTING.md"):
+                self.assertAllowed(self._bash(cmd), cmd)
+
     def test_bash_is_wired_to_the_protect_hook(self):
         settings = json.loads((ROOT / ".claude" / "settings.json")
                               .read_text(encoding="utf-8"))

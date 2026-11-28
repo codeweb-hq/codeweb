@@ -33,6 +33,18 @@ What it blocks (ADR-0002, QA-13, PLG-15):
     options are skipped, `cd` within the command is followed, and `sh -c`,
     `bash -lc`, `eval` and shell heredocs are parsed in turn. Removing or
     moving a directory that holds a harness path counts as a write to it.
+  - git commands that switch the pre-commit gate off without writing a
+    harness file (T9.3), with the same wrapper and shell parsing: `git
+    config` setting, unsetting or editing core.hooksPath, an include path,
+    or the whole core section, in a config file this repository reads
+    (local, worktree, global, system), and
+    `git -c`, `--config-env`, GIT_CONFIG_KEY_<n> or GIT_CONFIG_PARAMETERS
+    doing it for one run; pointing core.hooksPath at .githooks stays
+    allowed, and so does any of this in another repository. `git
+    update-index` with --assume-unchanged, --skip-worktree, --chmod or
+    --force-remove on a harness path or on paths read from stdin, and
+    --cacheinfo or --index-info replacing a harness file's index entry;
+    `git restore --staged` from a commit other than HEAD.
 
 What it cannot catch, by design of a pre-call text check:
   - a path assembled at run time (`f=scripts/chec; echo > ${f}k`), read
@@ -121,6 +133,18 @@ MODE_RE = re.compile(r"""^[rbu]?(['"])[rwaxbtU+<>]{1,3}\1$""")
 FLAG_RE = re.compile(r"""O_(WRONLY|RDWR|CREAT|TRUNC|APPEND)|flags?\s*:\s*['"][wa]""")
 INERT_RE = re.compile(r"""^(?:[\w.]+\(\s*)?[rbuRBU]?(?:'[^'{}$]*'|"[^"{}$]*")\s*\)?$|^[\d_.xXoObB]+$""")
 HEREDOC_RE = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
+# git config keys that decide whether .githooks/pre-commit runs: the hooks
+# path itself, and include paths that could bring in a file which sets it.
+GATE_KEY = re.compile(r"^(core\.hookspath|include\.path|includeif\..+\.path)$", re.I)
+GATE_KEY_ANY = re.compile(r"core\.hookspath|include(if\..*)?\.path", re.I)
+GATE_SWITCH = "core.hooksPath (the switch for the .githooks pre-commit gate)"
+CONFIG_VALUES = {"-f", "--file", "--blob", "--type", "--default", "--comment",
+                 "--value", "--url"}
+CONFIG_READS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch",
+                "--get-color", "--get-colorbool", "-l", "--list"}
+CONFIG_VERBS = {"get", "list", "set", "unset", "edit", "rename-section",
+                "remove-section"}
+EXPORTERS = {"export", "declare", "typeset", "local", "readonly"}
 
 
 def _fold(text: str) -> str:
@@ -160,10 +184,74 @@ def _mentions(text: str):
     return None
 
 
+def _common_dir(gitdir: str):
+    """The shared git directory of a git directory or a `gitdir:` file
+    (worktrees point at the shared one through commondir)."""
+    if os.path.isfile(gitdir):
+        try:
+            with open(gitdir, encoding="utf-8") as f:
+                m = re.match(r"gitdir:\s*(.+)", f.read())
+        except OSError:
+            return None
+        if not m:
+            return None
+        gitdir = os.path.join(os.path.dirname(gitdir), m.group(1).strip())
+    try:
+        with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as f:
+            return os.path.realpath(os.path.join(gitdir, f.read().strip()))
+    except OSError:
+        return os.path.realpath(gitdir)
+
+
+def _repo_common_dir(start: str):
+    """The shared git directory of the repository holding `start`, or None."""
+    d = os.path.realpath(start)
+    while True:
+        dotgit = os.path.join(d, ".git")
+        if os.path.exists(dotgit):
+            return _common_dir(dotgit)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
 class Guard:
     def __init__(self, root: str):
         self.root = os.path.realpath(root)
         self._files = None
+        self._common = _repo_common_dir(self.root)
+
+    def same_repo(self, cwd: str, git_dir=None) -> bool:
+        """git run in `cwd` (or with --git-dir) uses this project's config."""
+        if self._common is None:
+            return cwd == self.root or cwd.startswith(self.root + os.sep)
+        other = _common_dir(git_dir) if git_dir else _repo_common_dir(cwd)
+        return other == self._common
+
+    def config_file(self, path: str) -> bool:
+        """`path` is a git config file this project's git reads."""
+        if self._common is None:
+            return False
+        xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        read = {os.path.join(self._common, "config"),
+                os.path.expanduser("~/.gitconfig"),
+                os.path.join(xdg, "git", "config"), "/etc/gitconfig"}
+        dotgit = os.path.join(self.root, ".git")
+        if os.path.isfile(dotgit):
+            with open(dotgit, encoding="utf-8") as f:
+                m = re.match(r"gitdir:\s*(.+)", f.read())
+            if m:
+                read.add(os.path.join(self.root, m.group(1).strip(), "config.worktree"))
+        else:
+            read.add(os.path.join(dotgit, "config.worktree"))
+        return path in {os.path.realpath(r) for r in read}
+
+    def gate_hooks(self, value: str) -> bool:
+        """A core.hooksPath value naming this project's .githooks."""
+        value = os.path.expanduser(os.path.expandvars(value))
+        return bool(value) and os.path.realpath(os.path.join(self.root, value)) \
+            == os.path.realpath(os.path.join(self.root, ".githooks"))
 
     def protected_files(self) -> dict:
         """{(dev, inode): rel} for every existing harness file."""
@@ -292,11 +380,15 @@ def _segments(tokens):
         yield seg
 
 
-def _strip_wrappers(args):
+def _strip_wrappers(args, popped=None):
+    """args without leading wrappers and VAR=value assignments; `popped`
+    collects the wrapper names and assignments removed."""
+    popped = [] if popped is None else popped
     while args:
         head = os.path.basename(args[0])
         if head in WRAPPERS:
             values, positional = WRAPPERS[head]
+            popped.append(head)
             args.pop(0)
             while args and args[0].startswith("-") and args[0] != "-":
                 opt = args.pop(0)
@@ -308,7 +400,7 @@ def _strip_wrappers(args):
                 if args:
                     args.pop(0)
         elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", args[0]):
-            args.pop(0)
+            popped.append(args.pop(0))
         else:
             break
     return args
@@ -521,6 +613,96 @@ def _url_name(url: str) -> str:
     return os.path.basename(url.split("?", 1)[0].split("#", 1)[0].rstrip("/"))
 
 
+def _env_config_hit(guard, assigns, cwd):
+    """GIT_CONFIG_KEY_<n> or GIT_CONFIG_PARAMETERS setting a gate key."""
+    for a in assigns:
+        name, _, value = a.partition("=")
+        if ((re.match(r"^GIT_CONFIG_KEY_\d+$", name) and GATE_KEY.match(value.strip()))
+                or (name == "GIT_CONFIG_PARAMETERS" and GATE_KEY_ANY.search(value))):
+            if guard.same_repo(cwd):
+                return GATE_SWITCH
+    return None
+
+
+def _config_hit(guard, sargs, gcwd, git_dir):
+    """`git config` writing a gate key into a config this project reads."""
+    ops, opts = _options(sargs, CONFIG_VALUES)
+    verb = ops.pop(0) if ops and ops[0] in CONFIG_VERBS else None
+    if verb in ("get", "list") or any(o in opts for o in CONFIG_READS):
+        return None
+    target = opts.get("-f") or opts.get("--file")
+    if isinstance(target, str):
+        ours = guard.config_file(guard.resolve(target, gcwd))
+    elif "--blob" in opts:
+        return None  # a blob is read-only
+    else:
+        ours = ("--global" in opts or "--system" in opts
+                or guard.same_repo(gcwd, git_dir))
+    if not ours:
+        return None
+    if verb == "edit" or "-e" in opts or "--edit" in opts:
+        return GATE_SWITCH  # an editor can change any key
+    if verb in ("rename-section", "remove-section") or \
+            "--rename-section" in opts or "--remove-section" in opts:
+        return GATE_SWITCH if any(o.casefold() == "core" for o in ops[:2]) else None
+    if not ops or not GATE_KEY.match(ops[0]):
+        return None
+    if verb == "unset" or "--unset" in opts or "--unset-all" in opts:
+        return GATE_SWITCH
+    if len(ops) < 2:
+        return None  # `git config KEY` reads it
+    if ops[0].casefold() == "core.hookspath" and guard.gate_hooks(ops[1]):
+        return None  # pointing the hooks at .githooks turns the gate on
+    return GATE_SWITCH
+
+
+def _update_index_hit(guard, sargs, gcwd, via_xargs):
+    """`git update-index` hiding or replacing a harness file's index entry:
+    --assume-unchanged, --skip-worktree, --chmod and --force-remove apply
+    to the paths after them; --cacheinfo names its own path."""
+    mode, stdin, k = set(), via_xargs, 0
+    while k < len(sargs):
+        a = sargs[k]
+        paths = []
+        if a == "--":
+            paths = sargs[k + 1:]
+            k = len(sargs)
+        elif a in ("--assume-unchanged", "--skip-worktree", "--force-remove"):
+            mode.add(a)
+        elif a in ("--no-assume-unchanged", "--no-skip-worktree"):
+            mode.discard("--" + a[5:])
+        elif a.startswith("--chmod="):
+            mode.add("--chmod")
+        elif a == "--cacheinfo":
+            nxt = sargs[k + 1] if k + 1 < len(sargs) else ""
+            if "," in nxt:
+                paths, k = [nxt.split(",", 2)[-1]], k + 1
+            else:
+                paths, k = sargs[k + 3:k + 4], k + 3
+            found = paths and guard.hit(paths[0], gcwd)
+            if found:
+                return f"the index entry of {found}"
+            paths = []
+        elif a == "--index-info":
+            if guard.same_repo(gcwd):
+                return "index entries read from stdin (they may name harness files)"
+        elif a == "--stdin":
+            stdin = True
+        elif a == "--index-version":
+            k += 1
+        elif not a.startswith("-"):
+            paths = [a]
+        if mode:
+            for path in paths:
+                found = guard.hit(path, gcwd)
+                if found:
+                    return f"the index entry of {found}"
+        k += 1
+    if stdin and mode and guard.same_repo(gcwd):
+        return "the index entries of paths read from stdin (they may name harness files)"
+    return None
+
+
 def _segment_hit(guard, seg, cwd, depth, bodies):
     """(manifest path this simple command writes or None, cwd after it)."""
     targets, args, stdin_code, i = [], [], None, 0
@@ -549,7 +731,14 @@ def _segment_hit(guard, seg, cwd, depth, bodies):
         args.append(tok)
         i += 1
 
-    args = _strip_wrappers(args)
+    popped = []
+    args = _strip_wrappers(args, popped)
+    assigns = [a for a in popped if "=" in a]
+    if args and os.path.basename(args[0]) in EXPORTERS:
+        assigns += [a for a in args[1:] if "=" in a]
+    found = _env_config_hit(guard, assigns, cwd)
+    if found:
+        return found, cwd
     if args:
         cmd, rest = os.path.basename(args[0]), args[1:]
         operands = [a for a in rest if a and not a.startswith("-")]
@@ -632,18 +821,42 @@ def _segment_hit(guard, seg, cwd, depth, bodies):
             if cmd == "wget" and not any(t for t in targets):
                 targets += [(_url_name(u), False, cwd) for u in operands if "://" in u]
         elif cmd == "git":
-            gcwd, k = cwd, 0
+            gcwd, k, configs, git_dir = cwd, 0, [], None
             while k < len(rest) and rest[k].startswith("-"):
-                if rest[k] == "-C" and k + 1 < len(rest):
-                    gcwd = guard.resolve(rest[k + 1], gcwd)
+                a = rest[k]
+                if a in ("-C", "-c", "--config-env", "--git-dir") and k + 1 < len(rest):
+                    if a == "-C":
+                        gcwd = guard.resolve(rest[k + 1], gcwd)
+                    elif a == "--git-dir":
+                        git_dir = rest[k + 1]
+                    else:
+                        configs.append((a, rest[k + 1]))
                     k += 2
-                elif rest[k] in ("-c", "--git-dir", "--work-tree", "--namespace",
-                                 "--config-env") and k + 1 < len(rest):
+                elif a in ("--work-tree", "--namespace") and k + 1 < len(rest):
                     k += 2
                 else:
+                    if a.startswith("--config-env="):
+                        configs.append(("--config-env", a.split("=", 1)[1]))
+                    elif a.startswith("--git-dir="):
+                        git_dir = a.split("=", 1)[1]
                     k += 1
+            git_dir = guard.resolve(git_dir, gcwd) if git_dir else None
+            for how, setting in configs:
+                key, _, value = setting.partition("=")
+                if GATE_KEY.match(key) and guard.same_repo(gcwd, git_dir) and not (
+                        how == "-c" and key.casefold() == "core.hookspath"
+                        and guard.gate_hooks(value)):
+                    return GATE_SWITCH, cwd
             sub, sargs = (rest[k], rest[k + 1:]) if k < len(rest) else ("", [])
-            if sub in ("checkout", "restore"):
+            if sub == "config":
+                found = _config_hit(guard, sargs, gcwd, git_dir)
+                if found:
+                    return found, cwd
+            elif sub == "update-index":
+                found = _update_index_hit(guard, sargs, gcwd, "xargs" in popped)
+                if found:
+                    return found, cwd
+            elif sub in ("checkout", "restore"):
                 if "--" in sargs:
                     cut = sargs.index("--")
                     before = [a for a in sargs[:cut] if not a.startswith("-")]
@@ -666,6 +879,10 @@ def _segment_hit(guard, seg, cwd, depth, bodies):
                             source = a[2:]
                     if source in paths:
                         paths.remove(source)
+                    staged = any(a in ("--staged", "-S", "-SW", "-WS") for a in sargs)
+                    worktree = any(a in ("--worktree", "-W", "-SW", "-WS") for a in sargs)
+                    if staged and not worktree and source in (None, "HEAD", "@"):
+                        paths = []  # unstaging: the index takes HEAD's copy
                 # From another commit, a directory carries its harness files.
                 targets += [(p, source is not None, gcwd) for p in paths]
             elif sub in ("rm", "mv"):
