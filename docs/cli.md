@@ -55,7 +55,7 @@ Each subcommand supports `--help`.
 | Command | Required input | Result |
 |---|---|---|
 | `codeweb setup --client cursor` | `claude`, `cursor`, `windsurf`, `gemini`, or `codex` | Prints one client recipe without changing configuration; `--json` returns the recipe and steps |
-| `codeweb doctor --json` | A local map; optional `--graph <file>` | Checks runtime, local MCP initialization, graph presence, recorded freshness, version skew, and analysis completeness |
+| `codeweb doctor --json` | A local map; optional target directory and `--graph <file>` | Checks runtime, local MCP initialization, graph presence, recorded freshness, version skew, and analysis completeness |
 | `codeweb doctor --client cursor --config .cursor/mcp.json` | Both flags for an explicit configuration check | Inspects only that file; does not execute its command or print its values |
 | `codeweb review .codeweb/graph.json --changed a.js --json --html review.html` | A graph and `--changed <file[:start-end],...>` or `--range <gitref>` | Reports changed symbols, affected callers, findings, coverage, and analysis limits |
 | `codeweb gate --base origin/main --target src` | A base git ref; full local history | Compares the base with the working tree and reports structural regressions |
@@ -63,13 +63,13 @@ Each subcommand supports `--help`.
 `review` accepts `--before <graph.json>` for a baseline and `--gate` to block on findings. Analysis states are `complete`, `incomplete`, or `stale` for the checks named in the report.
 A clean structural verdict does not prove runtime correctness. Unknown coverage stays unknown.
 
-`doctor --json` returns `ok`, named `pass`, `fail`, `warn`, or `unknown` checks, and an unverified editor connection. Required failures or unknown freshness return exit 2.
+`doctor --json` returns `ok`, named `pass`, `fail`, `warn`, or `unknown` checks, `issues` with repair guidance, and an unverified editor connection. Required failures or unknown freshness return exit 2.
 
 The `version` and `analysis` checks are warnings and never fail doctor:
 
 - `version` warns when a PATH `codeweb` or `codeweb-mcp` belongs to another installed version, or when the graph records a different codeweb or scanner version (`graph.meta.codewebVersion`, `graph.meta.scannerVersion`).
 - `analysis` warns when the map has known extraction limits and gives their count.
-- `codeweb --doctor` reports the same conditions as the `version-skew`, `graph-version-skew`, and `graph-incomplete` issues.
+- The same conditions appear in `issues` as `version-skew`, `graph-version-skew`, and `graph-incomplete` warnings.
 Successful local diagnostics return exit 0. Use a caller query inside your client to check its connection.
 
 `gate --report-only` retains the regression verdict but returns exit 0 for a completed, validated finding, and for an inconclusive result caused only by pre-existing limits under `--on-incomplete fail`. Usage errors, failed analysis, change-scoped incompleteness, missing refs, and interruptions still fail.
@@ -212,9 +212,12 @@ relevant tests. The existing exit codes remain 0 for no detected regressions,
 
 ## Setup diagnostics
 
-Run `codeweb --doctor --json` (or `node scripts/doctor.mjs --json`) to inspect the
-running installation without creating a map. An optional target directory checks
-that project's setup. The standalone script also accepts `--graph <path>`.
+`codeweb doctor`, `codeweb doctor <target>`, `codeweb --doctor [<target>]` and
+`node scripts/doctor.mjs [<target>]` run the same check. On the same state they
+return the same exit code, the same `ok` and the same JSON fields.
+
+The target defaults to the current directory. `doctor` also accepts `--graph <path>` and
+`--client <client> --config <file>`. None of them creates a map.
 
 The result includes package root, version, checkout/packaged origin, entrypoint,
 Node executable, and Codeweb executables found on PATH. Compare these paths when
@@ -224,17 +227,19 @@ is a snapshot, even when it shares the checkout's version number.
 Diagnostics report graph discovery, recorded source root, freshness, and optional
 parser availability. Parser probes check availability, not successful grammar
 initialization. Missing optional AST support is a warning; regex extraction
-remains available. Missing or invalid graph/source setup exits 2; stale or
-unstamped graphs produce warnings with repair guidance.
+remains available.
+
+A missing, invalid, empty, stale or unstamped graph, or an unavailable source
+root, exits 2 with repair guidance. Each required check that
+does not pass has a matching `error` issue, so `ok` is false exactly when
+`issues` has an error.
 
 Repair commands use explicit argument arrays in `issues[].command`, avoiding
 ambiguous quoting. Diagnostics never install dependencies, remap code, modify
 workspace artifacts, or contact a package registry.
 
-The package subcommand `codeweb doctor` additionally checks the local MCP handshake
-and optional explicit client configuration. Its required freshness checks can fail when
-source stamps are unavailable. The `codeweb --doctor` flag and explicit-target script
-form provide lightweight installation/map diagnostics; they do not verify a client connection.
+Every spelling also checks the local MCP handshake. A client connection stays
+unverified.
 
 ## Known incomplete extraction
 
