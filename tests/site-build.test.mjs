@@ -28,8 +28,9 @@ test('--out redirects the whole build', () => {
   assert.deepEqual([...og.subarray(0, 3)], [0xff, 0xd8, 0xff], 'Open Graph asset must be a JPEG');
   const home = readFileSync(join(OUT, 'index.html'), 'utf8');
   assert.match(home, /<meta property="og:image" content="[^"]+\/assets\/og\.jpg">/);
-  assert.match(home, /<meta property="og:image:width" content="1280">/);
-  assert.match(home, /<meta property="og:image:height" content="640">/);
+  // UX-29: the declared size is the shipped card's real size (1774x887), read from the file.
+  assert.match(home, /<meta property="og:image:width" content="1774">/);
+  assert.match(home, /<meta property="og:image:height" content="887">/);
 });
 
 test('builder runs and reports the expected page count', () => {

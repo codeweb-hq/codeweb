@@ -1,6 +1,7 @@
 User-agent: *
-Allow: /
-Disallow: /*.md$
-Disallow: /decisions/
-Disallow: /specs/
+Allow: /codeweb/
+Disallow: /codeweb/*.md$
+Disallow: /codeweb/decisions/
+Disallow: /codeweb/specs/
+Disallow: /codeweb/proposals/
 Sitemap: https://codeweb-hq.github.io/codeweb/sitemap.xml

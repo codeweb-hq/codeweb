@@ -12,8 +12,8 @@
 <meta property="og:description" content="Install codeweb as a Claude Code plugin, run the npx one-liner, or register the MCP server for Cursor/Windsurf. Free &amp; MIT; runs entirely on your machine; Node ≥ 22.">
 <meta property="og:url" content="https://codeweb-hq.github.io/codeweb/start.html">
 <meta property="og:image" content="https://codeweb-hq.github.io/codeweb/assets/og.jpg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="1774">
+<meta property="og:image:height" content="887">
 <meta property="og:image:alt" content="codeweb — interactive call-graph map of a codebase">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="google-site-verification" content="XtDZ8jymdrgm7ImH0L2hdtJ9Axy_B-9EnzLZk9pUMkQ">
@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <svg class="cw-grain" width="100%" height="100%" aria-hidden="true"><filter id="cwg"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"/></filter><rect width="100%" height="100%" filter="url(#cwg)"/></svg>
 <i class="cw-fr tl"></i><i class="cw-fr tr"></i><i class="cw-fr bl"></i><i class="cw-fr br"></i>
 <header class="site-nav">
@@ -58,7 +59,7 @@
     </div>
     <h2>1. Map your project</h2>
     <p>Run this package command from the project directory. It creates <code>.codeweb/graph.json</code> and a supporting <code>.codeweb/report.html</code>.</p>
-<pre><code>npx -y @ghostlygawd/codeweb@0.16.0 .</code></pre>
+<pre tabindex="0"><code>npx -y @ghostlygawd/codeweb@0.16.0 .</code></pre>
     <p>For a temporary evaluation, use this npx command without a permanent installation.</p>
     <h2 id="other-clients">2. Choose your client</h2>
     <p>Select the client that your agents use. Add the displayed entry to its configuration; preserve your other server entries.</p>
@@ -67,7 +68,7 @@
     <div class="setup-recipe" data-setup-client="claude" data-config-path=".mcp.json">
       <h3>Claude Code</h3>
       <p>Add the json entry to <code>.mcp.json</code>. Merge it with existing settings.</p>
-      <pre tabindex="0" aria-label="Claude Code recipe"><code>{
+      <pre tabindex="0" aria-label="Claude Code recipe" role="region"><code>{
   "mcpServers": {
     "codeweb": {
       "command": "npx",
@@ -85,7 +86,7 @@
     </div><div class="setup-recipe" data-setup-client="cursor" data-config-path=".cursor/mcp.json">
       <h3>Cursor</h3>
       <p>Add the json entry to <code>.cursor/mcp.json</code>. Merge it with existing settings.</p>
-      <pre tabindex="0" aria-label="Cursor recipe"><code>{
+      <pre tabindex="0" aria-label="Cursor recipe" role="region"><code>{
   "mcpServers": {
     "codeweb": {
       "command": "npx",
@@ -103,7 +104,7 @@
     </div><div class="setup-recipe" data-setup-client="windsurf" data-config-path="~/.codeium/windsurf/mcp_config.json">
       <h3>Windsurf</h3>
       <p>Add the json entry to <code>~/.codeium/windsurf/mcp_config.json</code>. Merge it with existing settings.</p>
-      <pre tabindex="0" aria-label="Windsurf recipe"><code>{
+      <pre tabindex="0" aria-label="Windsurf recipe" role="region"><code>{
   "mcpServers": {
     "codeweb": {
       "command": "npx",
@@ -121,7 +122,7 @@
     </div><div class="setup-recipe" data-setup-client="gemini" data-config-path=".gemini/settings.json">
       <h3>Gemini CLI</h3>
       <p>Add the json entry to <code>.gemini/settings.json</code>. Merge it with existing settings.</p>
-      <pre tabindex="0" aria-label="Gemini CLI recipe"><code>{
+      <pre tabindex="0" aria-label="Gemini CLI recipe" role="region"><code>{
   "mcpServers": {
     "codeweb": {
       "command": "npx",
@@ -139,7 +140,7 @@
     </div><div class="setup-recipe" data-setup-client="codex" data-config-path="~/.codex/config.toml">
       <h3>Codex</h3>
       <p>Add the toml entry to <code>~/.codex/config.toml</code>. Merge it with existing settings.</p>
-      <pre tabindex="0" aria-label="Codex recipe"><code>[mcp_servers.codeweb]
+      <pre tabindex="0" aria-label="Codex recipe" role="region"><code>[mcp_servers.codeweb]
 command = "npx"
 args = ["-y","-p","@ghostlygawd/codeweb@0.16.0","codeweb-mcp"]
 </code></pre>
@@ -149,32 +150,32 @@ args = ["-y","-p","@ghostlygawd/codeweb@0.16.0","codeweb-mcp"]
     <p>You can print the same recipe locally with <code id="setup-command">npx -y @ghostlygawd/codeweb@0.16.0 setup --client claude</code>. The setup command does not write or replace configuration.</p>
     <details class="card"><summary>Claude Code plugin alternative</summary>
       <p>The plugin adds the <code>/codeweb</code> command, automatic pre-edit impact cards, and all 28 tools.</p>
-<pre><code>/plugin marketplace add codeweb-hq/codeweb
+<pre tabindex="0"><code>/plugin marketplace add codeweb-hq/codeweb
 /plugin install codeweb</code></pre>
       <p>Restart Claude Code, then run <code>/codeweb</code> in the project.</p>
     </details>
     <h2>3. Check local setup</h2>
-<pre><code>npx -y @ghostlygawd/codeweb@0.16.0 doctor</code></pre>
+<pre tabindex="0"><code>npx -y @ghostlygawd/codeweb@0.16.0 doctor</code></pre>
     <p><strong>Local success:</strong> Node is compatible, the local MCP server initializes, and the graph is present and fresh. The check does not confirm an editor connection.</p>
     <p>For an explicit configuration check, supply the selected client and file. This inspects the entry without running commands from that file.</p>
-<pre><code id="doctor-command">npx -y @ghostlygawd/codeweb@0.16.0 doctor --client claude --config .mcp.json</code></pre>
+<pre tabindex="0"><code id="doctor-command">npx -y @ghostlygawd/codeweb@0.16.0 doctor --client claude --config .mcp.json</code></pre>
     <p>If the graph is missing or stale, repeat step 1. If a required check fails, follow the named remedy and run doctor again.</p>
     <h2>4. Ask your agents one caller question</h2>
     <p>Restart your client or reload its MCP servers. In that client, ask:</p>
-<pre><code>Use codeweb_brief to inspect this project. Choose a function with callers.
+<pre tabindex="0"><code>Use codeweb_brief to inspect this project. Choose a function with callers.
 Use codeweb_callers to list its callers with source locations.</code></pre>
     <p><strong>Connection success:</strong> your client shows a successful <code>codeweb_callers</code> tool result with real source locations. Check one location against your source; a local doctor result alone cannot establish this connection.</p>
     <p>For a controlled first query, create a temporary <code>caller-check.mjs</code> in an empty directory with this content, map that directory, and ask for the callers of <code>greet</code>.</p>
-<pre><code>export function greet(name) { return 'Hello ' + name; }
+<pre tabindex="0"><code>export function greet(name) { return 'Hello ' + name; }
 export function welcome() { return greet('Ada'); }</code></pre>
     <p>The expected caller is <code>welcome</code>. No target code is executed.</p>
     <figure>
-      <a class="shot" href="demo/"><img src="assets/axios-graph.png" alt="The supporting call graph in the generated CodeWeb report" loading="lazy"></a>
+      <a class="shot" href="demo/"><img width="1600" height="1032" src="assets/axios-graph-1600.webp" srcset="assets/axios-graph-800.webp 800w, assets/axios-graph-1600.webp 1600w" sizes="(max-width: 1200px) 100vw, 1200px" alt="The supporting call graph in the generated CodeWeb report" loading="lazy" decoding="async"></a>
       <figcaption>A supporting map of the source relationships. Select the image to inspect the live demo.</figcaption>
     </figure>
     <h2>5. Review your change</h2>
     <p>From your Git project, use the package commands to inspect changed symbols and callers, then run the structural gate against a base ref that exists locally.</p>
-<pre><code>npx -y @ghostlygawd/codeweb@0.16.0 .
+<pre tabindex="0"><code>npx -y @ghostlygawd/codeweb@0.16.0 .
 npx -y @ghostlygawd/codeweb@0.16.0 review .codeweb/graph.json --range origin/main --html .codeweb/review.html
 npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target . --report-only</code></pre>
     <p>Open <code>.codeweb/review.html</code> to inspect the result. Without a prior graph supplied with <code>--before</code>, the review marks structural delta analysis as incomplete. The gate builds both snapshots from the Git base and working tree.</p>
@@ -184,7 +185,7 @@ npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target . --report-o
       <h2 id="rules-snippet">Teach your agents the edit loop</h2>
 <p><strong>Requires Codeweb 0.15.0 or later.</strong> Use the installed MCP server. For a terminal-only example, follow the <a href="#npm-quickstart">npm quickstart</a> below.</p>
       <p>Paste this into <code>AGENTS.md</code>, <code>GEMINI.md</code>, or your client's rules file.</p>
-<pre><code>## codeweb — ask the map before and after every edit
+<pre tabindex="0"><code>## codeweb — ask the map before and after every edit
 This repo is mapped by codeweb (a deterministic call/import graph; 28 read-only MCP tools).
 - Orient once per session: codeweb_brief. No symbol name yet? codeweb_find "&lt;concept&gt;".
 - BEFORE editing: codeweb_refresh {baseline:true} once to save fresh pre-edit source.
@@ -202,7 +203,7 @@ This repo is mapped by codeweb (a deterministic call/import graph; 28 read-only 
     <details class="card source-checkout">
       <summary>Source checkout alternative</summary>
       <p>For contributors who work from this repository, clone CodeWeb and run its engine with an explicit target path.</p>
-<pre><code>git clone https://github.com/codeweb-hq/codeweb.git
+<pre tabindex="0"><code>git clone https://github.com/codeweb-hq/codeweb.git
 node codeweb/scripts/run.mjs /path/to/your/project</code></pre>
       <p>Package users can use the commands above. To map a directory named <code>review</code>, <code>setup</code>, <code>doctor</code>, or <code>gate</code>, use <code>./review</code>, an absolute path, or <code>codeweb -- review</code>.</p>
     </details>
@@ -222,7 +223,7 @@ node codeweb/scripts/run.mjs /path/to/your/project</code></pre>
         <div class="eyebrow">1 · Create and map</div>
         <p>Create two source files with one dependency. Codeweb analyzes them without executing them.</p>
 <!-- npm-quickstart: executable step -->
-<pre><code>demo=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-npm.XXXXXX") || exit 1
+<pre tabindex="0"><code>demo=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-npm.XXXXXX") || exit 1
 npm install --prefix "$demo/tools" --omit=optional --ignore-scripts --no-audit --no-fund @ghostlygawd/codeweb@0.16.0
 export PATH="$demo/tools/node_modules/.bin:$PATH"
 mkdir "$demo/project"
@@ -236,7 +237,7 @@ codeweb .</code></pre>
         <div class="eyebrow">2 · Query and save</div>
         <p>The caller list contains <code>a.js:alpha</code>. Save this pre-edit graph outside the generated workspace.</p>
 <!-- npm-quickstart: executable step -->
-<pre><code>codeweb-query --callers beta --json
+<pre tabindex="0"><code>codeweb-query --callers beta --json
 cp .codeweb/graph.json before.json
 # An intervening rebuild leaves the saved baseline alone.
 codeweb . --full</code></pre>
@@ -246,7 +247,7 @@ codeweb . --full</code></pre>
         <div class="eyebrow">3 · Introduce a cycle</div>
         <p>Add the reverse dependency and rebuild the full map. The diff should report a new cycle and exit 1.</p>
 <!-- npm-quickstart: executable step -->
-<pre><code>printf 'import { alpha } from "./a.js";\nexport function beta() { return alpha(); }\n' > b.js
+<pre tabindex="0"><code>printf 'import { alpha } from "./a.js";\nexport function beta() { return alpha(); }\n' > b.js
 codeweb . --full
 codeweb-diff before.json .codeweb/graph.json --json</code></pre>
 <!-- /npm-quickstart -->
@@ -255,7 +256,7 @@ codeweb-diff before.json .codeweb/graph.json --json</code></pre>
         <div class="eyebrow">4 · Repair and compare</div>
         <p>Remove the reverse dependency and compare against the same <code>before.json</code>. Expect exit 0 and <code>ok:true</code>. Keep the saved baseline unchanged throughout repair.</p>
 <!-- npm-quickstart: executable step -->
-<pre><code>printf 'export function beta() { return 1; }\n' > b.js
+<pre tabindex="0"><code>printf 'export function beta() { return 1; }\n' > b.js
 codeweb . --full
 codeweb-diff before.json .codeweb/graph.json --json</code></pre>
 <!-- /npm-quickstart -->
@@ -276,7 +277,7 @@ codeweb-diff before.json .codeweb/graph.json --json</code></pre>
     </div>
     <div class="card">
 <!-- cycle-walkthrough: executable fixture -->
-<pre><code>demo=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-cycle.XXXXXX") || exit 1
+<pre tabindex="0"><code>demo=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-cycle.XXXXXX") || exit 1
 printf 'import { beta } from "./b.js";\nexport function alpha() { return beta(); }\n' > "$demo/a.js"
 printf 'export function beta() { return 1; }\n' > "$demo/b.js"
 node scripts/run.mjs "$demo"
@@ -308,14 +309,14 @@ node scripts/diff.mjs baseline "$demo/.codeweb/graph.json" --refresh
         <p>Structural checks for AI code changes.</p>
       </div>
       <div class="footer-col">
-        <h5>Product</h5>
+        <h2>Product</h2>
         <a href="product.html">Features</a>
         <a href="demo/">Live demo</a>
         <a href="start.html">Get started</a>
         <a href="changelog.html">Changelog</a>
       </div>
       <div class="footer-col">
-        <h5>Proof</h5>
+        <h2>Proof</h2>
         <a href="research.html">Research</a>
         <a href="compare.html">Compare with grep</a>
         <a href="lsp.html">Compare with LSP</a>
@@ -323,7 +324,7 @@ node scripts/diff.mjs baseline "$demo/.codeweb/graph.json" --refresh
         <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
       </div>
       <div class="footer-col">
-        <h5>Project</h5>
+        <h2>Project</h2>
         <a href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
         <a href="https://github.com/codeweb-hq/codeweb/releases" rel="noopener">Releases</a>
         <a href="https://github.com/codeweb-hq/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>

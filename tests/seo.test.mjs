@@ -15,8 +15,9 @@ test('F6: robots.txt + sitemap.xml exist, and internal markdown is excluded from
   assert.ok(existsSync(join(PLUGIN_ROOT, 'docs', 'robots.txt')), 'robots.txt is emitted by the build');
   const robots = read('docs/robots.txt');
   assert.match(robots, /Sitemap: https:\/\/.*sitemap\.xml/, 'robots names the sitemap');
-  assert.match(robots, /Disallow: \/\*\.md\$/, 'internal working documents are not crawl bait');
-  assert.match(robots, /Disallow: \/(decisions|specs)\//, 'spec dirs excluded');
+  // UX-22: the rules carry the /codeweb/ project path (crawlers read robots.txt only at the host root).
+  assert.match(robots, /Disallow: \/codeweb\/\*\.md\$/, 'internal working documents are not crawl bait');
+  assert.match(robots, /Disallow: \/codeweb\/(decisions|specs)\//, 'spec dirs excluded');
   const sitemap = read('docs/sitemap.xml');
   for (const path of ['product.html', 'research.html', 'start.html', 'changelog.html', 'demo/', 'case-study.html', 'pricing.html', 'boundary.html']) {
     assert.ok(sitemap.includes(path), `sitemap lists ${path}`);

@@ -51,7 +51,7 @@ test('C7: MCP is expanded at first use', () => {
 
 test('C8: start.html shows the map and separate local and editor success evidence', () => {
   const start = read('site/content/start.html');
-  assert.match(start, /axios-graph\.png/, 'the reward is visible on the page that asks for work');
+  assert.match(start, /axios-graph-\d+\.webp/, 'the reward is visible on the page that asks for work'); // UX-28: WebP copy of the PNG
   assert.match(start, /Local success/, 'local setup success is named');
   assert.match(start, /does not confirm an editor connection/, 'local check cannot imply editor success');
   assert.match(start, /Connection success/, 'editor success has a separate observable result');

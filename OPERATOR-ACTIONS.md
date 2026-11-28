@@ -207,9 +207,12 @@ Each site deployment sends the sitemap URLs to Bing, Yandex, and the other Index
 `.github/workflows/indexnow.yml` performs this action without an account or secret. The key file
 that the build creates proves ownership.
 
-Google does not accept IndexNow requests. Google finds the sitemap through `robots.txt` on its own
-schedule. Search Console adds a dashboard for queries, impressions, and index status. You must use
-your Google account to enable the dashboard:
+Google does not accept IndexNow requests. It will not find the sitemap through `robots.txt`
+either. Crawlers read that file only at the host root (`https://codeweb-hq.github.io/robots.txt`),
+and this site lives under `/codeweb/`, so the build's `robots.txt` is never read (UX-22).
+
+Submit the sitemap in Search Console instead. Search Console also adds a dashboard for queries,
+impressions, and index status. You must use your Google account:
 
 1. https://search.google.com/search-console → **Add property** → *URL prefix* →
    `https://codeweb-hq.github.io/codeweb/`
@@ -219,6 +222,17 @@ your Google account to enable the dashboard:
 
 Bing Webmaster Tools (optional, dashboard only) can then import the verified Search Console
 property in one click.
+
+**Stop publishing the working docs (UX-22, one setting).** Pages serves the whole `docs/`
+directory today, so `ROADMAP.md`, dated reviews, `specs/`, `decisions/` and `proposals/` are live
+URLs. `.github/workflows/pages.yml` deploys only the built site. It stays inert until you switch
+the source.
+
+1. **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Run the workflow once: **Actions → pages → Run workflow**.
+3. Verify that
+   `curl -s -o /dev/null -w "%{http_code}" https://codeweb-hq.github.io/codeweb/proposals/ai-spend-gated.md`
+   prints `404`, and that `https://codeweb-hq.github.io/codeweb/` still loads.
 
 ## 4. npm publishing, superseded by section 0 (2026-11-28)
 
