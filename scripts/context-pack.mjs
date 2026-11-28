@@ -41,8 +41,9 @@ else die(USAGE, 2);
 
 const evidenceArgs = evidenceArgsFromCli(opts);
 if (hasEvidenceArguments(evidenceArgs)) {
+  const argv = process.argv.slice(2), flagArgv = argv.includes('--') ? argv.slice(0, argv.indexOf('--')) : argv; // MCP-01: tokens after -- are positionals
   for (const [flag,key] of [['limit','limit'],['window','window'],['full-bodies','bodies']]) {
-    if (process.argv.slice(2).some(a => a === '--'+flag || a.startsWith('--'+flag+'='))) evidenceArgs[key]=opts[flag];
+    if (flagArgv.some(a => a === '--'+flag || a.startsWith('--'+flag+'='))) evidenceArgs[key]=opts[flag];
   }
   const problem = validateEvidenceArgs('codeweb_context',{...evidenceArgs,symbol});
   if(problem) die(problem,2);
