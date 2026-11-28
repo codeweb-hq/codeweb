@@ -128,3 +128,36 @@ test('the active job line follows the dated product clarity amendment and preser
   );
   assert.match(charter, /Structural checks for AI code changes/);
 });
+
+// ---- R1 (2026-11-28): the market kill criterion lands before new feature work ---------------
+
+test('R1: a dated Market kill criteria section names both thresholds and what happens if unmet', () => {
+  const kill = section('## Market kill criteria');
+  assert.match(kill, /2026-11-28/, 'the section carries the date it was ruled');
+  assert.match(kill, /delegated owner|owner delegation/i, 'attributed to the 2026-11-28 owner delegation');
+  assert.match(kill, /\*\*Deadline: 2027-02-28\.\*\*/, 'the criterion carries a deadline');
+  assert.match(kill, /At least 25 external repos with the gate or MCP configured/);
+  assert.match(kill, /At least 5 external issue authors/);
+  assert.match(kill, /`externalConfigRefs`/, 'each threshold names the ledger field that measures it');
+  assert.match(kill, /`externalIssueAuthors`/);
+  assert.match(kill, /feature work stops/i, 'the consequence is stated');
+  assert.match(kill, /pivot review/i);
+  assert.match(kill, /weekly-vitals\.yml/, 'progress is printed somewhere a human sees it');
+});
+
+test('R1: the kill criteria section parses to the numbers the weekly vitals enforce', async () => {
+  const { readKillCriteria } = await import('../scripts/render-acquisition.mjs');
+  assert.deepEqual(readKillCriteria(charter), { deadline: '2027-02-28', externalRepos: 25, externalIssueAuthors: 5 });
+});
+
+test('R1: Next carries an end date and a measurable exit', () => {
+  const nnn = section('## Now / Next / Not-now');
+  const next = nnn.slice(nnn.indexOf('**Next'), nnn.indexOf('**Not-now'));
+  assert.match(next, /2027-02-28/, 'Next has an end date');
+  assert.match(next, /Market kill criteria/, 'its exit is the measurable kill criteria');
+  assert.match(next, /2026-11-28/, 'the dating is itself dated');
+});
+
+test('R1: the 2026-11-28 ruling text is unchanged', () => {
+  assert.match(charter, /- \*\*R1\. Recommit, bounded\.\*\* Work resumes as a remediation program in this order: distribution and\n  false claims, then the trust boundary, then a gate that passes on real repositories, then engine\n  accuracy\. A dated market kill criterion lands in this charter before any new feature work\.\n/);
+});
