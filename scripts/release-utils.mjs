@@ -10,6 +10,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { auditBarredClaims, auditPilotFraming, auditDemoCounts } from './lib/claim-surfaces.mjs';
 
 export const readText = (p) => readFileSync(p, 'utf8');
 export const writeText = (p, s) => writeFileSync(p, s);
@@ -86,6 +87,12 @@ export const PROSE_FILES = [
   'site/content/compare.html',
   'editor/vscode-codeweb/README.md',
   'editor/vscode-codeweb/extension.js',
+  // T8.1 (UX-05): CLAUDE.md's drift audit names the roadmap; the gate guide is the Action's
+  // copy-paste surface; the built llms.txt is what AI answer engines read. All three sat outside
+  // every sweep while drift collected in them.
+  'docs/ROADMAP.md',
+  'docs/ci-gate.md',
+  'docs/llms.txt',
 ];
 
 /** Scan one text for tool-count / language-count claims that disagree with the canonical facts. */
@@ -423,6 +430,13 @@ export function checkConsistency(root) {
   // VER-F4: the values themselves, not just existence/counts (the C6 drift class).
   problems.push(...auditClaimValues(root));
 
+  // T8.1: the claim rules that once guarded only the launch drafts now read every public
+  // surface — the barred list (CHARTER R4 withdrawals included), the recall-pair framing, and
+  // the demo counts derived from the demo graph (UX-19).
+  problems.push(...auditBarredClaims(root));
+  problems.push(...auditPilotFraming(root));
+  problems.push(...auditDemoCounts(root));
+
   // VER-F7: the requirements companion (docs/requirements/*.yaml, digest-baselined 2026-07-29)
   // references SPEC ACs by id; a renumbered or dropped AC would silently orphan its trace
   // records. One-way by design: the YAML's references must exist in SPEC.md — the reverse
@@ -471,12 +485,16 @@ export function checkConsistency(root) {
         if (f.endsWith('.mjs') && f !== 'product-copy.mjs') scriptFiles.push([`${d === scriptsDir ? 'scripts' : 'scripts/lib'}/${f}`, join(d, f)]);
       }
     }
+    // T8.1 (UX-05): the site builder's claim strings moved to site/data/product.json; a numeric
+    // claim written back into a builder literal is the same blind spot.
+    if (existsSync(join(root, 'site', 'build.mjs'))) scriptFiles.push(['site/build.mjs', join(root, 'site', 'build.mjs')]);
     const litRe = /(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
     for (const [rel, p] of scriptFiles) {
       for (const m of readText(p).matchAll(litRe)) {
         const s = m[2];
         if (/\b\d+(?:\.\d+)?\s*[%×]/.test(s) && /caller|token|recall|benchmark|disagree|vs grep/i.test(s)) {
-          problems.push(`${rel} hardcodes a numeric claim ("${s.slice(0, 60)}") outside product-copy.mjs — claim strings live where the gate looks (D6)`);
+          const home = rel === 'site/build.mjs' ? 'site/data/product.json' : 'product-copy.mjs';
+          problems.push(`${rel} hardcodes a numeric claim ("${s.slice(0, 60)}") outside ${home} — claim strings live where the gate looks (D6)`);
         }
       }
     }

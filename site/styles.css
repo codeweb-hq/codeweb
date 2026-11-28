@@ -200,6 +200,7 @@ pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height
 .chip-validated { color: var(--validated); border-color: color-mix(in srgb, var(--validated) 45%, var(--line)); }
 .chip-preliminary { color: var(--preliminary); border-color: color-mix(in srgb, var(--preliminary) 45%, var(--line)); }
 .chip-null { color: var(--null); border-color: var(--line); }
+.chip-withdrawn { color: var(--muted); border-color: var(--line); border-style: dashed; }
 
 /* ============================ evidence ledger ============================ */
 .ledger { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }

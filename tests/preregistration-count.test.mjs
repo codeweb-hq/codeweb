@@ -30,7 +30,7 @@ const SURFACES = [
   'site/content/research.html',
   'docs/research.html',
   'bench/preregistration.md',
-  'site/build.mjs',
+  'site/data/product.json', // page metadata moved out of site/build.mjs (T8.1, UX-05)
   'reports/LAUNCH-KIT.md',
 ];
 

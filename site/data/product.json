@@ -40,19 +40,19 @@
   "proof": {
     "headline": [
       {
-        "num": "126×",
-        "label": "smaller measured context size than a simulated graph-assisted grep loop; not total session savings",
-        "src": "oracle-ab.json"
-      },
-      {
-        "num": "~490k",
-        "label": "answers verified against independent implementations, 0 disagreements",
-        "src": "correctness-query.json"
-      },
-      {
         "num": "44% → 74%",
-        "label": "of a function's callers found by AI agents — grep vs codeweb, same context budget (v0.9.0 pilot)",
+        "label": "of a function's callers found by AI agents — grep vs codeweb, similar total token cost (v0.9.0 pilot, 4 tasks)",
         "src": "efficiency-pilot.reps5-v090.json"
+      },
+      {
+        "num": "1 digest",
+        "label": "per repo across 20 runs on all 6 pinned repos — the same input always yields the same graph",
+        "src": "determinism.json"
+      },
+      {
+        "num": "0 violations",
+        "label": "edit-safety pre-flight against the real gate verdict, 10,000 ops + 120 CLI trials",
+        "src": "edit-safety.json"
       }
     ]
   },
@@ -299,9 +299,9 @@
     },
     {
       "claim": "Blast-radius context-size comparison with simulated recursive grep",
-      "tag": "validated",
-      "metric": "~1KB/call vs ~130KB (126x), grep loop simulated generously (graph-assisted frontier)",
-      "sample": "30 vite symbols, mean impact 18 symbols",
+      "tag": "withdrawn",
+      "metric": "Withdrawn until re-measured (CHARTER R4): the recorded run cannot be reproduced",
+      "sample": "—",
       "source": "oracle-ab.json"
     },
     {
@@ -320,9 +320,9 @@
     },
     {
       "claim": "Cycles, impact, callers, callees, context match independent oracles",
-      "tag": "validated",
-      "metric": "0 disagreements",
-      "sample": "~490k comparisons",
+      "tag": "withdrawn",
+      "metric": "Withdrawn until re-measured (CHARTER R4): the receipt does not reproduce at HEAD",
+      "sample": "—",
       "source": "correctness-query.json"
     },
     {
@@ -392,7 +392,7 @@
       "claim": "Agent caller-discovery recall on budgeted responses (vs grep) — the current run",
       "tag": "preliminary",
       "metric": "+0.310 ± 0.039 recall (all 5 reps positive), precision +0.234 ± 0.080",
-      "sample": "5 engine-frozen reps, v0.9.0, budgeted treatment (MCP-parity)",
+      "sample": "4 tasks × 5 engine-frozen reps, v0.9.0 pilot, budgeted treatment (MCP-parity)",
       "source": "efficiency-pilot.reps5-v090.json"
     },
     {
@@ -442,7 +442,7 @@
     },
     {
       "instead_of": "\"Agents provably edit better\"",
-      "we_say": "It improves caller-discovery recall (+0.31, all reps positive) at equal token cost on the budgeted responses agents receive (v0.9.0). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly."
+      "we_say": "It improves caller-discovery recall (+0.31, all reps positive) at equal token cost on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly."
     },
     {
       "instead_of": "\"100% deterministic\"",
@@ -457,5 +457,122 @@
       "we_say": "We compare only to stated, reproducible baselines (name-matching, lexical, random, the legacy fallback) — no head-to-head against tools we can't reproduce."
     }
   ],
-  "descriptor": "Structural checks for AI code changes."
+  "descriptor": "Structural checks for AI code changes.",
+  "pages": {
+    "index": {
+      "title": "codeweb — structural checks and call graph MCP tools for AI code changes",
+      "ogTitle": "codeweb — {{tagline}}",
+      "description": "{{elevator}}"
+    },
+    "product": {
+      "title": "{{toolCount}} MCP tools & the CI structural gate — codeweb",
+      "ogTitle": "codeweb — one graph, two interfaces",
+      "description": "The {{toolCount}} deterministic MCP tools, the Tier 0–3 feature map, {{langCount}}-language call/import graph extraction, and the CI gate that fails a PR when an edit makes the structure worse."
+    },
+    "research": {
+      "title": "Research, benchmarks & the honest claim ledger — codeweb",
+      "ogTitle": "codeweb — the evidence",
+      "description": "A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, what is a null result, and what is withdrawn until re-measured."
+    },
+    "start": {
+      "title": "Get started — install the codebase-map plugin, npx, or MCP server — codeweb",
+      "ogTitle": "Get started with codeweb",
+      "description": "Install codeweb as a Claude Code plugin, run the npx one-liner, or register the MCP server for Cursor/Windsurf. Free & MIT; runs entirely on your machine; Node ≥ 22."
+    },
+    "changelog": {
+      "title": "Changelog — codeweb",
+      "ogTitle": "codeweb changelog",
+      "description": "Every release, capability, benchmark, and fix — kept in lock-step with the product under Keep a Changelog and Semantic Versioning."
+    },
+    "case-study": {
+      "title": "Historical technical example: mapping axios — codeweb",
+      "ogTitle": "Case study: codeweb maps axios",
+      "description": "July 2026 technical record of axios v1.18.1: three body-confirmed duplication findings. Historical counts differ from the current demo; no maintainer acceptance is recorded."
+    },
+    "support": {
+      "title": "Support codeweb — sponsorship & org support — codeweb",
+      "ogTitle": "Support codeweb",
+      "description": "Everything local is free forever. Sponsoring supports the project, and sponsors get featured placement in the README and on the site. Org support by email."
+    },
+    "boundary": {
+      "title": "Free forever / Teams — where the paid line sits — codeweb",
+      "ogTitle": "codeweb — free forever, and where the paid line sits",
+      "description": "The ratified boundary: anything that runs on one laptop against one repo is free forever (MIT, no accounts, no telemetry, no license keys); money buys hosting, multi-repo aggregation, and human attention."
+    },
+    "pricing": {
+      "title": "codeweb Teams pricing — €10 per active author, flat and unlimited — codeweb",
+      "ogTitle": "codeweb Teams — €10 per active author per month",
+      "description": "Planned codeweb Teams pricing: €10 per active author per month, flat — unlimited repos, PRs, and gate runs, with no credits or per-review metering. An active author committed on a gated default branch in the trailing 90 days."
+    },
+    "lsp": {
+      "title": "codeweb vs a language server (LSP) — why a whole-graph map — codeweb",
+      "ogTitle": "codeweb vs LSP — one hop, or the whole graph",
+      "description": "A language server answers one hop on demand; codeweb builds one deterministic whole-graph artifact. Transitive impact, duplication, dead code, and the diffable snapshot a CI gate needs — with the committed benchmark behind each published number."
+    },
+    "compare": {
+      "title": "codeweb vs grep and one-hop lookups — every number regenerable — codeweb",
+      "ogTitle": "codeweb vs the way agents find code today",
+      "description": "A comparison where every number traces to a committed, re-runnable benchmark: +0.31 caller recall at similar total token cost in the v0.9.0 pilot (4 tasks) — and the results that did not replicate or could not be reproduced, withdrawn."
+    },
+    "downloads": {
+      "title": "npm downloads — codeweb",
+      "ogTitle": "codeweb npm downloads",
+      "description": "Completed daily npm downloads of @ghostlygawd/codeweb, with a three-day lag guard for incomplete registry data."
+    }
+  },
+  "jsonld": {
+    "description": "{{elevator}} Runs entirely locally; reads code, never executes it."
+  },
+  "faq": [
+    {
+      "q": "What is codeweb?",
+      "a": "codeweb gives coding agents structural checks for AI code changes. Before an edit, agents query mapped callers and impact over {{toolCount}} deterministic MCP tools. After an edit, the gate checks for new dependency cycles, body-confirmed duplication, and lost callers. Static analysis, no LLM — the same code always produces the same graph. A passing check does not prove the program works. Free &amp; MIT."
+    },
+    {
+      "q": "What breaks if I change this function?",
+      "a": "The question codeweb exists to answer: <code>codeweb_impact</code> returns the blast radius — every function transitively affected by a change — in one bounded answer, before the edit is written."
+    },
+    {
+      "q": "Why do coding agents need a call graph instead of grep?",
+      "a": "grep finds names, not callers, and agents break the code they can't see. In the v0.9.0 pilot (4 tasks), agents found 74% of a function's real callers with codeweb and 44% with grep, at similar total token cost, better in all 5 runs. The pilot is small and labeled preliminary."
+    },
+    {
+      "q": "Does codeweb send my code anywhere or execute it?",
+      "a": "No. codeweb runs entirely on your machine: no accounts, no telemetry, zero runtime dependencies — and it reads code, never executes it. No LLM in the analysis loop, so the same repo always yields the same graph."
+    },
+    {
+      "q": "Which languages does codeweb support?",
+      "a": "{{langCount}} languages natively — {{languages_inline}} — with an agent fallback for everything else."
+    },
+    {
+      "q": "How do I install codeweb?",
+      "a": "Three ways: the Claude Code plugin (<code>/plugin marketplace add GhostlyGawd/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp</code>). Node ≥ 22."
+    }
+  ],
+  "llms": {
+    "summary": "{{elevator}} Free & MIT; zero runtime dependencies; Node >= 22; runs entirely locally; reads code, never executes it.",
+    "factsIntro": "Key measured facts (each traces to a published result file in the evidence ledger on the Research page):",
+    "facts": [
+      "In the v0.9.0 pilot (4 tasks), AI agents found 74% of a function's real callers with codeweb vs 44% with grep, at similar total token cost (efficiency-pilot.reps5-v090.json).",
+      "Byte-deterministic: 1 distinct digest per repo across 20 runs on all 6 test repos (determinism.json).",
+      "{{langCount}} languages extracted natively: {{languages_list}} (auxiliary.json)."
+    ],
+    "install": [
+      "Claude Code plugin: `/plugin marketplace add GhostlyGawd/codeweb` then `/plugin install codeweb`",
+      "One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`",
+      "MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`"
+    ],
+    "demo": "A real interactive codeweb map of axios — {{demoSymbols}} symbols, {{demoDomains}} domains, body-confirmed duplication findings. No mockups.",
+    "sources": [
+      "[GitHub repository]({{repo}}): MIT source; benchmark harness and raw results in bench/.",
+      "[npm package](https://www.npmjs.com/package/@ghostlygawd/codeweb): @ghostlygawd/codeweb",
+      "[MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.GhostlyGawd/codeweb"
+    ]
+  },
+  "demo": {
+    "title": "Live demo — axios call graph, mapped by codeweb",
+    "description": "Click around a real codeweb map: axios, {{demoSymbols}} symbols across {{demoDomains}} domains — findings, force graph, treemap, and coupling matrix. Built read-only by the deterministic pipeline.",
+    "ogTitle": "Live demo — axios, mapped by codeweb",
+    "ogDescription": "A real interactive codeweb map of axios: {{demoSymbols}} symbols, {{demoDomains}} domains, body-confirmed duplication findings. No mockups."
+  }
 }

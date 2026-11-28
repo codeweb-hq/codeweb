@@ -9,18 +9,18 @@
     <div class="grid cols-3">
       <div class="card bench">
         <h3>0.44 → 0.74</h3>
-        <p>of a function's real callers found by a frontier agent — grep baseline versus codeweb, same context budget.</p>
+        <p>of a function's real callers found by a frontier agent — grep baseline versus codeweb, same context budget, in the v0.9.0 pilot (4 tasks).</p>
         <p class="muted"><code>bench/experiments/efficiency-pilot.reps5-v090.json</code></p>
       </div>
       <div class="card bench">
-        <h3>126×</h3>
-        <p>smaller measured context size — one call versus a simulated graph-assisted grep loop. This context-size comparison does not measure total agent-session token savings.</p>
-        <p class="muted"><code>bench/results/oracle-ab.json</code></p>
+        <h3>1 digest</h3>
+        <p>per repository across 20 runs of each of 6 pinned repositories — the same input always yields the same graph.</p>
+        <p class="muted"><code>bench/results/determinism.json</code></p>
       </div>
       <div class="card bench">
-        <h3>0 disagreements</h3>
-        <p>across 497,864 comparisons of codeweb's answers against independent implementations.</p>
-        <p class="muted"><code>bench/results/correctness-query.json</code></p>
+        <h3>F1 1.0</h3>
+        <p>on planted exact clones, against 0.6667 for name-matching. Every candidate is body-confirmed before it is reported.</p>
+        <p class="muted"><code>bench/results/detection-accuracy.json</code></p>
       </div>
     </div>
   </div>
@@ -38,7 +38,7 @@
         <p>Recall improved by <strong>+0.310 ± 0.039</strong>, with all 5 repetitions positive — roughly eight times the run-to-run noise. In absolute terms the grep arm found 0.44 of the real callers and the codeweb arm found 0.74.</p>
         <p>Precision moved with it, <strong>+0.234 ± 0.080</strong>: fewer wrong callers, not more. The mechanism is deterministic rather than persuasive — fixing import-alias and member-access resolution is what surfaced the callers, and no model was involved in finding them.</p>
         <p class="muted">Labelled preliminary, because grading is strict at the symbol level and one target (a Python import-edge gap) was an honest per-task loss. Both facts are in the receipt.</p>
-        <p class="muted">Receipt: <code>bench/experiments/efficiency-pilot.reps5-v090.json</code> · engine v0.9.0</p>
+        <p class="muted">Receipt: <code>bench/experiments/efficiency-pilot.reps5-v090.json</code> · engine v0.9.0 · 4 tasks</p>
       </div>
       <div class="callout callout-warn">
         <h3>The null published beside it</h3>
@@ -53,35 +53,15 @@
 <section class="section">
   <div class="wrap">
     <div class="section-head">
-      <span class="eyebrow">The cost contrast</span>
+      <span class="eyebrow">Withdrawn until re-measured</span>
       <h2 id="cost">One call, or a loop of reads</h2>
       <p class="lead">"What breaks if I change this?" is the question that decides whether an agent's edit is safe, and it is the most expensive one to answer without a graph.</p>
     </div>
-    <table class="ledger">
-      <thead><tr><th>Answering "what breaks if I change this?"</th><th>Grep loop</th><th>codeweb</th><th>Receipt</th></tr></thead>
-      <tbody>
-        <tr>
-          <td class="claim">Rounds of tool calls</td>
-          <td class="num">7.2</td>
-          <td class="num">1</td>
-          <td class="src">oracle-ab.json</td>
-        </tr>
-        <tr>
-          <td class="claim">Bytes injected into the agent's context</td>
-          <td class="num">153,274</td>
-          <td class="num">1,214</td>
-          <td class="src">oracle-ab.json</td>
-        </tr>
-        <tr>
-          <td class="claim">Mean blast radius on the sampled targets</td>
-          <td class="num">21</td>
-          <td class="num">21</td>
-          <td class="src">oracle-ab.json</td>
-        </tr>
-      </tbody>
-    </table>
-    <p class="muted" style="margin-top:1rem">The grep loop is simulated generously — it is handed the graph's own frontier to expand, which a real one would have to discover. Even so, the context cost differs by a factor of 126.</p>
-    <p class="muted">Tokens are approximated as bytes over four. The cost being compared is what each channel injects into the agent's context.</p>
+    <div class="callout callout-warn">
+      <p>This page used to quote the context-size ratio between one <code>codeweb_impact</code> call and a simulated grep loop. The recorded run cannot be reproduced, so that comparison is withdrawn until it is re-measured. It never measured total agent-session token savings.</p>
+      <p>The independent-oracle check count is withdrawn too: its receipt does not reproduce at the current engine.</p>
+      <p class="muted" style="margin-bottom:0">The withdrawn rows stay visible, marked as withdrawn, in <a href="research.html">the claim ledger</a>.</p>
+    </div>
   </div>
 </section>
 
@@ -95,15 +75,15 @@
     <table class="ledger">
       <thead><tr><th>Question</th><th>Grep / text search</th><th>One-hop symbol lookup</th><th>codeweb</th></tr></thead>
       <tbody>
-        <tr><td class="claim">Direct callers of a symbol</td><td class="muted">Partial — name collisions and misses</td><td>Yes</td><td>Yes, graded against raw edge sets</td></tr>
-        <tr><td class="claim">Transitive impact of an edit</td><td class="muted">Only by looping</td><td class="muted">Only by looping</td><td>One call, 0 disagreements vs an independent walk</td></tr>
+        <tr><td class="claim">Direct callers of a symbol</td><td class="muted">Partial — name collisions and misses</td><td>Yes</td><td>Yes, from the extracted call graph</td></tr>
+        <tr><td class="claim">Transitive impact of an edit</td><td class="muted">Only by looping</td><td class="muted">Only by looping</td><td>One call, the whole transitive closure</td></tr>
         <tr><td class="claim">Duplicated logic across domains</td><td class="muted">No</td><td class="muted">No</td><td>Body-confirmed, plus renamed clones</td></tr>
         <tr><td class="claim">Dead code, ranked by confidence</td><td class="muted">No</td><td class="muted">Per symbol, if you know to ask</td><td>Whole-graph, safe tier precision 1.0</td></tr>
         <tr><td class="claim">A verdict CI can fail a pull request on</td><td class="muted">No</td><td class="muted">No — nothing to diff</td><td>Yes, from two graph snapshots</td></tr>
         <tr><td class="claim">Same input, same answer</td><td>Yes</td><td>Yes</td><td>Yes — 1 digest per repo over 20 runs</td></tr>
       </tbody>
     </table>
-    <p class="muted" style="margin-top:1rem">The "one-hop symbol lookup" column describes the capability class, not any particular implementation. <a href="lsp.html">The LSP FAQ</a> covers that comparison in full. Receipts for the codeweb column: <code>bench/results/correctness-query.json</code>, <code>bench/results/detection-accuracy.json</code>, <code>bench/results/determinism.json</code>, <code>bench/results/auxiliary.json</code>.</p>
+    <p class="muted" style="margin-top:1rem">The "one-hop symbol lookup" column describes the capability class, not any particular implementation. <a href="lsp.html">The LSP FAQ</a> covers that comparison in full. Receipts for the codeweb column: <code>bench/results/detection-accuracy.json</code>, <code>bench/results/determinism.json</code>, <code>bench/results/auxiliary.json</code>.</p>
   </div>
 </section>
 

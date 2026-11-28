@@ -28,15 +28,14 @@
     <div class="section-head">
       <span class="eyebrow">The substance</span>
       <h2 id="what-lsp-cannot">Four questions a one-hop lookup is not built to answer</h2>
-      <p class="lead">Each answer below is checked against an independent implementation, and each names the committed file that produced its number.</p>
+      <p class="lead">Each answer below names the committed file behind any number it states.</p>
     </div>
     <div class="grid cols-2">
       <div class="card">
         <h3 id="transitive-impact">Transitive impact — "what breaks two hops away?"</h3>
         <p>Direct references stop at the first hop. An agent editing a function needs the closure: every symbol transitively affected, plus the domains they sit in.</p>
-        <p><code>codeweb_impact</code> returns it in one call. Graded against an independent reverse-reachability walk over 121,913 symbol comparisons, it disagreed 0 times.</p>
-        <p class="muted">On sampled targets the mean blast radius was 21 symbols. One call injects 1,214 bytes of context; a simulated graph-assisted grep loop needed 7.2 rounds and 153,274 bytes to reach the same answer — a factor of 126.</p>
-        <p class="muted">Receipts: <code>bench/results/correctness-query.json</code> · <code>bench/results/oracle-ab.json</code></p>
+        <p><code>codeweb_impact</code> returns it in one bounded call, before the edit is written.</p>
+        <p class="muted">The oracle check count and the context-size comparison with a simulated grep loop that this card used to quote are withdrawn until re-measured: neither recorded run reproduces today. <a href="research.html">The claim ledger</a> keeps both rows, marked withdrawn.</p>
       </div>
       <div class="card">
         <h3 id="duplication">Duplication — "does this already exist here?"</h3>
@@ -88,20 +87,6 @@
 </section>
 
 <section class="section section-tint">
-  <div class="wrap">
-    <div class="section-head">
-      <span class="eyebrow">Where the answers came from</span>
-      <h2>Verified against independent implementations, not against ourselves</h2>
-      <p class="lead">Cycles, impact, callers, callees, and context windows are each graded against a separate implementation written for the purpose — a Kosaraju SCC pass, a reverse-reachability walk, raw edge-set scans.</p>
-    </div>
-    <div class="callout">
-      <p>Across all five families that is 497,864 comparisons with 0 disagreements. The oracles are deliberately written to restate the rules rather than import them, so a change to the engine's definitions fails the oracle instead of moving in lock-step with it.</p>
-      <p class="muted" style="margin-bottom:0">Receipt: <code>bench/results/correctness-query.json</code> · harness: <code>bench/experiments/correctness-query.mjs</code> · <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench" rel="noopener">browse the raw data →</a></p>
-    </div>
-  </div>
-</section>
-
-<section class="section">
   <div class="wrap center">
     <div class="section-head center">
       <span class="eyebrow">The honest answer</span>

@@ -51,6 +51,11 @@ const BASE = product.pagesBase.replace(/\/?$/, '/');
 // so the homepage physically can't understate the surface again.
 const TOOLS = mcpToolCount(ROOT);
 const LANGS = product.languages.length;
+// UX-19: the demo's symbol and domain counts come from the demo graph itself, so no surface can
+// state a different number than the artifact it describes.
+const DEMO_GRAPH = JSON.parse(read(join(ROOT, 'docs', 'demo', 'axios.graph.json')));
+const DEMO_SYMBOLS = DEMO_GRAPH.nodes.length;
+const DEMO_DOMAINS = new Set(DEMO_GRAPH.nodes.map((n) => n.domain)).size;
 
 // ---------------------------------------------------------------- helpers
 function fill(tpl, vars) {
@@ -60,6 +65,21 @@ function fill(tpl, vars) {
   return out;
 }
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// UX-05: claim strings (page metadata, FAQ, JSON-LD, llms.txt, demo metadata) live in
+// product.json, where the consistency gate reads them. They name derived facts by placeholder.
+const copyVars = () => ({
+  toolCount: String(TOOLS),
+  langCount: String(LANGS),
+  tagline: product.tagline,
+  descriptor: product.descriptor,
+  elevator: product.elevator,
+  repo: product.repo,
+  languages_inline: renderLanguagesInline(),
+  languages_list: product.languages.join(', '),
+  demoSymbols: String(DEMO_SYMBOLS),
+  demoDomains: String(DEMO_DOMAINS),
+});
+const copy = (s) => fill(s, copyVars());
 
 function renderSetupRecipes() {
   return `<label for="setup-client">MCP client</label>
@@ -138,7 +158,7 @@ function renderModes() {
 }
 
 function renderLedger() {
-  const label = { validated: 'Validated', preliminary: 'Preliminary', null: 'Null (honest)' };
+  const label = { validated: 'Validated', preliminary: 'Preliminary', null: 'Null (honest)', withdrawn: 'Withdrawn' };
   return `<table class="ledger">
     <thead><tr><th>Claim</th><th>Result</th><th>Sample</th><th>Evidence</th><th>Status</th></tr></thead>
     <tbody>
@@ -226,6 +246,8 @@ const blocks = () => ({
   year: YEAR,
   toolCount: String(TOOLS),
   langCount: String(LANGS),
+  demoSymbols: String(DEMO_SYMBOLS),
+  demoDomains: String(DEMO_DOMAINS),
   tagline: product.tagline,
   descriptor: product.descriptor,
   setup_recipes: renderSetupRecipes(),
@@ -256,31 +278,37 @@ function nav(active) {
 }
 
 // SEO F7: keep the brand, append the CATEGORY — nobody searches "living map"; they search
-// "codebase map", "call graph", "MCP server". Titles/descriptions carry both vocabularies.
-const PAGES = [
-  { slug: 'index', nav: 'home', title: 'codeweb — structural checks and call graph MCP tools for AI code changes', ogTitle: `codeweb — ${product.tagline}`, description: product.elevator },
-  { slug: 'product', nav: 'product', title: `${TOOLS} MCP tools & the CI structural gate — codeweb`, ogTitle: 'codeweb — one graph, two interfaces', description: `The ${TOOLS} deterministic MCP tools, the Tier 0–3 feature map, ${LANGS}-language call/import graph extraction, and the CI gate that fails a PR when an edit makes the structure worse.` },
-  { slug: 'research', nav: 'research', title: 'Research, benchmarks & the honest claim ledger — codeweb', ogTitle: 'codeweb — the evidence', description: 'A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, and what is a null result.' },
-  { slug: 'start', nav: 'start', title: 'Get started — install the codebase-map plugin, npx, or MCP server — codeweb', ogTitle: 'Get started with codeweb', description: 'Install codeweb as a Claude Code plugin, run the npx one-liner, or register the MCP server for Cursor/Windsurf. Free & MIT; runs entirely on your machine; Node ≥ 22.' },
-  { slug: 'changelog', nav: 'changelog', title: 'Changelog — codeweb', ogTitle: 'codeweb changelog', description: 'Every release, capability, benchmark, and fix — kept in lock-step with the product under Keep a Changelog and Semantic Versioning.' },
+// "codebase map", "call graph", "MCP server". Titles/descriptions carry both vocabularies, and
+// live in product.json `pages` (UX-05) so the claims gate reads them.
+const PAGE_TABLE = [
+  { slug: 'index', nav: 'home' },
+  { slug: 'product', nav: 'product' },
+  { slug: 'research', nav: 'research' },
+  { slug: 'start', nav: 'start' },
+  { slug: 'changelog', nav: 'changelog' },
   // SEO F8: the one genuinely link-worthy story, promoted from stranded raw markdown to a page.
-  { slug: 'case-study', nav: 'research', title: 'Historical technical example: mapping axios — codeweb', ogTitle: 'Case study: codeweb maps axios', description: 'July 2026 technical record of axios v1.18.1: three body-confirmed duplication findings. Historical counts differ from the current demo; no maintainer acceptance is recorded.' },
+  { slug: 'case-study', nav: 'research' },
   // The support page. Free-forever contract first; sponsors get featured placement — no cost
   // claims (CHARTER.md C7 ruled the old "funds the benchmark spend" story fabricated).
-  { slug: 'support', nav: 'support', title: 'Support codeweb — sponsorship & org support — codeweb', ogTitle: 'Support codeweb', description: 'Everything local is free forever. Sponsoring supports the project, and sponsors get featured placement in the README and on the site. Org support by email.' },
+  { slug: 'support', nav: 'support' },
   // The two commercial surfaces, quoting CHARTER.md § "The boundary: free forever / Teams"
   // (ratified 2026-08-17). The boundary page is the contract; pricing states the intent the
   // charter ratified. Both are the receipt for the other — keep them linked, never contradictory.
-  { slug: 'boundary', nav: 'boundary', title: 'Free forever / Teams — where the paid line sits — codeweb', ogTitle: 'codeweb — free forever, and where the paid line sits', description: 'The ratified boundary: anything that runs on one laptop against one repo is free forever (MIT, no accounts, no telemetry, no license keys); money buys hosting, multi-repo aggregation, and human attention.' },
-  { slug: 'pricing', nav: 'pricing', title: 'codeweb Teams pricing — €10 per active author, flat and unlimited — codeweb', ogTitle: 'codeweb Teams — €10 per active author per month', description: 'Planned codeweb Teams pricing: €10 per active author per month, flat — unlimited repos, PRs, and gate runs, with no credits or per-review metering. An active author committed on a gated default branch in the trailing 90 days.' },
+  { slug: 'boundary', nav: 'boundary' },
+  { slug: 'pricing', nav: 'pricing' },
   // The two launch surfaces (COMPETITIVE.md §3.2 stake #2 and §4 Bet 1). Both are claim-dense by
   // design, so both ride PROSE_FILES and are pinned value-by-value in tests/launch-pages.test.mjs.
-  { slug: 'lsp', nav: 'lsp', title: 'codeweb vs a language server (LSP) — why a whole-graph map — codeweb', ogTitle: 'codeweb vs LSP — one hop, or the whole graph', description: 'A language server answers one hop on demand; codeweb builds one deterministic whole-graph artifact. Transitive impact, duplication, dead code, and the diffable snapshot a CI gate needs — each with the committed benchmark that produced its number.' },
-  { slug: 'compare', nav: 'compare', title: 'codeweb vs grep and one-hop lookups — every number regenerable — codeweb', ogTitle: 'codeweb vs the way agents find code today', description: 'A comparison where every number traces to a committed, re-runnable benchmark: +0.31 caller recall at equal token cost, 126x smaller measured context size than a simulated grep loop, 0 disagreements over 497,864 independent checks — and the results that did not replicate, dropped.' },
+  { slug: 'lsp', nav: 'lsp' },
+  { slug: 'compare', nav: 'compare' },
   // Operator dashboard: completed npm download counts, drawn client-side from api.npmjs.org.
   // Built and served for the README chart, but excluded from site navigation and the sitemap.
-  { slug: 'downloads', nav: 'home', unlisted: true, title: 'npm downloads — codeweb', ogTitle: 'codeweb npm downloads', description: 'Completed daily npm downloads of @ghostlygawd/codeweb, with a three-day lag guard for incomplete registry data.' },
+  { slug: 'downloads', nav: 'home', unlisted: true },
 ];
+const PAGES = PAGE_TABLE.map((p) => {
+  const meta = product.pages[p.slug];
+  if (!meta || !meta.title || !meta.description) throw new Error(`product.json: pages.${p.slug} needs a title and a description`);
+  return { ...p, title: copy(meta.title), ogTitle: copy(meta.ogTitle || meta.title), description: copy(meta.description) };
+});
 
 // SEO F10: one SoftwareApplication block, filled from the same derived vars as everything else —
 // the machine-readable tie between the site, the repo, and the npm package.
@@ -291,7 +319,8 @@ const JSONLD = JSON.stringify({
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Windows, macOS, Linux (Node.js >= 22)',
   softwareVersion: VERSION,
-  description: `Deterministic call/import graph of your codebase — ${TOOLS} MCP tools for coding agents plus a self-contained interactive map. Runs entirely locally; reads code, never executes it.`,
+  // UX-24: the gate-led positioning (tagline, descriptor, elevator), not the retired map-led one.
+  description: copy(product.jsonld.description),
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://opensource.org/licenses/MIT',
   codeRepository: 'https://github.com/GhostlyGawd/codeweb',
@@ -300,22 +329,8 @@ const JSONLD = JSON.stringify({
 });
 
 // GEO: answer-first content. One FAQ table renders both the homepage section and the FAQPage
-// JSON-LD, so page and schema can't drift. Every answer reuses ratified copy and measured
-// numbers (product.json, CHARTER.md invariants, start-page install commands) — nothing new.
-const FAQ = [
-  { q: 'What is codeweb?',
-    a: `codeweb is an MCP server and Claude Code plugin that reads your code and maps it: every function, and every call between them (~3s for 3,000 symbols). Static analysis, no LLM — the same code always produces the same map. Coding agents query the map over ${TOOLS} deterministic MCP tools; you get a self-contained interactive map. Free &amp; MIT.` },
-  { q: 'What breaks if I change this function?',
-    a: `The question codeweb exists to answer: <code>codeweb_impact</code> returns the blast radius — every function transitively affected by a change — before the edit is written. Measured on 30 vite symbols, one ~1KB codeweb call replaced a ~130KB grep loop: 126× cheaper.` },
-  { q: 'Why do coding agents need a call graph instead of grep?',
-    a: `grep misses more than half of a function's real callers, and agents break the code they can't see. In measured tests, agents found 74% of a function's real callers with the map and 44% with grep, at the same context cost (v0.9.0 pilot, better in all 5 runs).` },
-  { q: 'Does codeweb send my code anywhere or execute it?',
-    a: `No. codeweb runs entirely on your machine: no accounts, no telemetry, zero runtime dependencies — and it reads code, never executes it. No LLM in the analysis loop, so the same repo always yields the same graph.` },
-  { q: 'Which languages does codeweb support?',
-    a: `${LANGS} languages natively — ${renderLanguagesInline()} — with an agent fallback for everything else.` },
-  { q: 'How do I install codeweb?',
-    a: `Three ways: the Claude Code plugin (<code>/plugin marketplace add GhostlyGawd/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp</code>). Node ≥ 22.` },
-];
+// JSON-LD, so page and schema can't drift. The questions and answers live in product.json (UX-05).
+const FAQ = product.faq.map((f) => ({ q: f.q, a: copy(f.a) }));
 function renderFaq() {
   return `<div class="grid cols-2">${FAQ.map((f) => `
     <div class="card"><h3>${f.q}</h3><p>${f.a}</p></div>`).join('')}</div>`;
@@ -390,10 +405,10 @@ function emitCrawlFiles() {
 }
 
 // GEO: /llms.txt — the machine-readable site guide AI answer engines and their crawlers read
-// (llmstxt.org format: H1, blockquote summary, link sections). Same discipline as every other
-// surface: every number below is lifted from product.json's measured claims, nothing new.
+// (llmstxt.org format: H1, blockquote summary, link sections). Every line comes from product.json
+// `llms` and `pages` (UX-05), where the claims gate reads it; the summary is the elevator (UX-24).
 function emitLlmsTxt() {
-  const langs = product.languages.join(', ');
+  const llms = product.llms;
   const pages = PAGES.filter((p) => !p.unlisted).map((p) => {
     const url = p.slug === 'index' ? BASE : `${BASE}${p.slug}.html`;
     const name = p.slug === 'index' ? 'Home' : p.title.replace(/ — codeweb$/, '');
@@ -402,28 +417,20 @@ function emitLlmsTxt() {
   writeFileSync(join(DOCS, 'llms.txt'), [
     '# codeweb',
     '',
-    `> ${product.tagline} codeweb maps a repository into a deterministic call/import graph — ${TOOLS} MCP tools for coding agents (Claude Code plugin & MCP server) plus a self-contained interactive map for humans. Free & MIT; zero runtime dependencies; Node >= 22; runs entirely locally; reads code, never executes it; no LLM in the analysis loop.`,
+    `> ${copy(llms.summary)}`,
     '',
-    'Key measured facts (each traces to a published result file in the evidence ledger on the Research page):',
-    `- AI agents found 74% of a function's real callers with the map vs 44% with grep, at the same context cost (efficiency-pilot.reps5-v090.json).`,
-    '- "What breaks if I change this" answered at ~1KB per call vs ~130KB for a simulated grep loop — 126x cheaper (oracle-ab.json).',
-    '- ~490,000 query answers checked against independent oracles, 0 disagreements (correctness-query.json).',
-    '- Byte-deterministic: 1 distinct digest per repo across 20 runs on all 6 test repos (determinism.json).',
-    `- ${LANGS} languages extracted natively: ${langs} (auxiliary.json).`,
+    copy(llms.factsIntro),
+    ...llms.facts.map((f) => `- ${copy(f)}`),
     '',
     'Install:',
-    '- Claude Code plugin: `/plugin marketplace add GhostlyGawd/codeweb` then `/plugin install codeweb`',
-    '- One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`',
-    '- MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`',
+    ...llms.install.map((l) => `- ${copy(l)}`),
     '',
     '## Pages',
     ...pages,
-    `- [Live demo](${BASE}demo/): A real interactive codeweb map of axios — 274 product symbols, 8 domains, body-confirmed duplication findings. No mockups.`,
+    `- [Live demo](${BASE}demo/): ${copy(llms.demo)}`,
     '',
     '## Source & registries',
-    `- [GitHub repository](${product.repo}): MIT source; benchmark harness and raw results in bench/.`,
-    '- [npm package](https://www.npmjs.com/package/@ghostlygawd/codeweb): @ghostlygawd/codeweb',
-    '- [MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.GhostlyGawd/codeweb',
+    ...llms.sources.map((l) => `- ${copy(l)}`),
     '',
   ].join('\n'));
 }
@@ -471,8 +478,7 @@ function buildAssets() {
   writeFileSync(join(ASSETS, 'site.css'), `${readSite('tokens.css')}\n${readSite('styles.css')}`);
   writeFileSync(join(ASSETS, 'favicon.svg'), FAVICON);
   copyDir(join(SITE, 'assets'), /\.(js|woff2|ttf)$/);   // interactive engine + self-hosted fonts — same-origin, zero-dep
-  const demoGraph = JSON.parse(read(join(ROOT, 'docs', 'demo', 'axios.graph.json')));
-  const liveScript = readSite('assets', 'livemap.js').replace('/* CODEWEB_LIVE_DATA */ null', JSON.stringify(liveMapData(demoGraph)));
+  const liveScript = readSite('assets', 'livemap.js').replace('/* CODEWEB_LIVE_DATA */ null', JSON.stringify(liveMapData(DEMO_GRAPH)));
   writeFileSync(join(ASSETS, 'livemap.js'), liveScript);
   copyDir(join(ROOT, 'assets', 'brand'), /\.(svg|png|jpg)$/);
   copyDir(join(ROOT, 'assets', 'screens'), /\.png$/);
@@ -518,13 +524,13 @@ function injectDemoNav() {
     .replace(/^<meta (property="og:|name="(description|twitter:))[^\n]*\n?/gm, '')
     .replace(/^<link rel="canonical"[^\n]*\n?/gm, '')
     .replace(/<title>[^<]*<\/title>/,
-      `<!--cw-head--><title>Live demo — axios call graph, mapped by codeweb</title>
-<meta name="description" content="Click around a real codeweb map: axios, 278 product symbols across 7 domains — findings, force graph, treemap, and coupling matrix. Built read-only by the deterministic pipeline.">
+      `<!--cw-head--><title>${esc(copy(product.demo.title))}</title>
+<meta name="description" content="${esc(copy(product.demo.description))}">
 <link rel="canonical" href="${BASE}demo/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codeweb">
-<meta property="og:title" content="Live demo — axios, mapped by codeweb">
-<meta property="og:description" content="A real interactive codeweb map of axios: 278 product symbols, 7 domains, body-confirmed duplication findings. No mockups.">
+<meta property="og:title" content="${esc(copy(product.demo.ogTitle))}">
+<meta property="og:description" content="${esc(copy(product.demo.ogDescription))}">
 <meta property="og:url" content="${BASE}demo/">
 <meta property="og:image" content="${BASE}assets/og.jpg">
 <meta property="og:image:width" content="1280">

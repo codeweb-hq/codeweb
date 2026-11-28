@@ -68,8 +68,8 @@ The map also shows relationships that are not visible in one file. These relatio
 **duplicated logic, dead code, hotspots, and tangled domains**.
 
 <div align="center">
-<a href="https://codeweb-hq.github.io/codeweb/research.html"><img src="assets/brand/proof-strip.svg" alt="Measured codeweb results: agents found 74% of real callers with codeweb and 44% with grep at the same context spend; impact answers had 126 times smaller context size than a simulated graph-assisted grep loop; more than 490,000 deterministic comparisons had zero disagreements" width="100%"></a>
-<br><sub>Measured against fixed tasks and independent oracles. Select the proof strip for the methodology and receipts.</sub>
+<a href="https://codeweb-hq.github.io/codeweb/research.html"><img src="assets/brand/proof-strip.svg" alt="Measured codeweb results: in the v0.9.0 pilot (4 tasks), agents found 74% of real callers with codeweb and 44% with grep at the same context spend; 20 runs on each of 6 pinned repositories produced one graph digest per repository; exact-clone detection scored F1 1.0 against 0.67 for name-matching" width="100%"></a>
+<br><sub>Measured against fixed tasks and committed receipts. Select the proof strip for the methodology and receipts.</sub>
 </div>
 
 ---
@@ -178,16 +178,18 @@ a merge.
 
 ## Benchmarks
 
-- **Find callers before an edit:** In the v0.9.0 efficiency pilot, agents found **74%** of a
-  function's real callers with codeweb and **44%** with grep at the same context spend. A missed
-  caller can cause an edit to break working code.
-- **Calculate the effect of a change:** One codeweb call returned one small answer. A simulated
-  graph-assisted grep loop used **126 times the context size** in the recorded comparison.
-  This measures context-size differences, not total agent-session token savings.
+- **Find callers before an edit:** In the v0.9.0 efficiency pilot (4 tasks), agents found **74%**
+  of a function's real callers with codeweb and **44%** with grep at the same context spend. A
+  missed caller can cause an edit to break working code.
+- **Calculate the effect of a change:** One codeweb call returns the transitive blast radius as
+  one bounded answer. The earlier context-size comparison with a simulated grep loop is withdrawn
+  until it is re-measured, because the recorded run cannot be reproduced. It never measured total
+  agent-session token savings.
 - **Detect duplicate code:** codeweb found **every planted duplicate with zero false alarms**,
   including renamed copies. Text search found 0% of the renamed copies.
-- **Check deterministic results:** Tests compared codeweb with the TypeScript compiler and other
-  independent implementations more than **490,000 times, with zero disagreements**.
+- **Check deterministic results:** Across **20 runs** of each of 6 pinned repositories, codeweb
+  produced one graph digest per repository. The earlier independent-oracle comparison count is
+  withdrawn until it is re-measured, because its receipt does not reproduce at the current engine.
 - **Map and query quickly:** The first map takes approximately **3 seconds** for a repository with
   3,000 symbols. Queries take approximately **0.1 seconds**. A repository with twice as many
   symbols takes approximately 1.3 times as long to map.

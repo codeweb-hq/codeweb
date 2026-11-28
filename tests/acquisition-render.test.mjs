@@ -89,8 +89,9 @@ test('proof-strip claims carry existing evidence paths and obey the brand shape 
   const proof = readFileSync(join(PLUGIN_ROOT, 'assets', 'brand', 'proof-strip.svg'), 'utf8');
   const sources = [
     'bench/experiments/efficiency-pilot.reps5-v090.json',
-    'bench/results/oracle-ab.json',
-    'bench/results/correctness-query.json',
+    // CHARTER R4: the oracle-ab and correctness-query panels were withdrawn until re-measured.
+    'bench/results/determinism.json',
+    'bench/results/detection-accuracy.json',
   ];
   for (const source of sources) {
     assert.match(proof, new RegExp(source.replaceAll('.', '\\.')));
