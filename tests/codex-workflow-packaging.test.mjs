@@ -19,5 +19,5 @@ test('ac_40 packaged coding skill resolves live MCP operations and ships with th
   assert.equal(manifest.version,pkg.version);assert.equal(manifest.mcpServers,'./.mcp.json');
   const mcp=JSON.parse(readFileSync(new URL('../.mcp.json',import.meta.url)));
   assert.equal(mcp.mcpServers.codeweb.command,'node');
-  assert.ok(mcp.mcpServers.codeweb.args[0].endsWith('/scripts/mcp-server.mjs'));
+  assert.ok(mcp.mcpServers.codeweb.args[0].endsWith('/bin/codeweb-mcp.mjs')); // PLG-01: the Node-version guard shim, not the bare server
 });
