@@ -9,12 +9,14 @@ notes so validated results, papers, and new tools never get lost in commit histo
 
 ## [Unreleased]
 
-_Nothing yet. Open work lands here before it ships in the next tagged release._
+### Fixed
+- The MCP registry publish no longer loses a release to one transient error. `mcp-registry.yml` retries `mcp-publisher publish` 10 times, 30 s apart, and stops early with a clear error when the npm version's `mcpName` does not match `server.json`. It runs a pinned `mcp-publisher` (v1.8.21) only after its sha256 matches, because the job holds `id-token: write`. The post-publish check now passes only when the registry marks `server.json`'s own name and version as latest.
+- `server.json` declares the 2025-12-11 schema. The current `mcp-publisher` rejects the 2025-07-09 schema it named before.
 
 ## [0.16.1] - 2026-10-31
 
 ### Changed
-- The repository moved to the `codeweb-hq` organization. The MCP registry name is now `io.github.codeweb-hq/codeweb`, and the docs site is at `https://codeweb-hq.github.io/codeweb/`.
+- The repository moved to the `codeweb-hq` organization, and the docs site is at `https://codeweb-hq.github.io/codeweb/`. The MCP registry name changes to `io.github.codeweb-hq/codeweb`. That name goes live with the next successful registry publish; until then the registry still lists `io.github.GhostlyGawd/codeweb` at 0.15.0.
 
 ### Fixed
 - Map Python `async def` functions and methods. The symbol rule only matched `def`, so no async function became a node and calls into one were dropped or wired to a same-named function elsewhere (issue #104). `SCANNER_VERSION` is now 25, so existing caches rebuild.

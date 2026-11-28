@@ -31,7 +31,7 @@ for "mcp call graph codebase" carries 10–20 topics; codeweb currently has zero
 ## 2. MCP registry publish — automated (2026-07-25)
 
 `.github/workflows/mcp-registry.yml` publishes `server.json` to the official registry. GitHub
-Actions OIDC proves control of the `io.github.GhostlyGawd` namespace, so the workflow does not
+Actions OIDC proves control of the `io.github.codeweb-hq` namespace, so the workflow does not
 need a browser login or secret.
 
 The registry workflow starts after each successful `release` workflow run. It uses `workflow_run` because
@@ -42,7 +42,7 @@ Manual fallback, if ever needed:
 
 ```
 brew install mcp-publisher        # or the release binary from github.com/modelcontextprotocol/registry
-mcp-publisher login github        # interactive GitHub auth — proves io.github.GhostlyGawd ownership
+mcp-publisher login github        # interactive GitHub auth — proves io.github.codeweb-hq ownership
 mcp-publisher publish             # validates + submits server.json
 # verify: curl 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb'
 ```
@@ -185,3 +185,28 @@ states it on the page.
 The count is now derived from the six receipts by `tests/preregistration-count.test.mjs` on every
 gate run, so retiring or adding a hypothesis moves the published surfaces or fails the build —
 which is the mechanism whose absence let "33" outlive H7 for six weeks.
+
+## 11. Deprecate the old `io.github.GhostlyGawd/codeweb` registry entries (2026-11-28)
+
+The registry lists codeweb under its old name, `io.github.GhostlyGawd/codeweb`, at 0.12.0 to
+0.15.0, and marks 0.15.0 as latest. The workflow's OIDC identity proves only the
+`io.github.codeweb-hq` namespace, so it cannot change those entries. Only the GhostlyGawd account
+can.
+
+Do this after `io.github.codeweb-hq/codeweb` is live at the current version. Deprecating first
+would leave MCP clients with no active listing. The new name needs an npm release whose
+`mcpName` is `io.github.codeweb-hq/codeweb`; the mcp-registry workflow publishes it after that
+release.
+
+```
+mcp-publisher login github        # interactive, signed in as GhostlyGawd
+mcp-publisher status --status deprecated --all-versions \
+  --message "Moved to io.github.codeweb-hq/codeweb" io.github.GhostlyGawd/codeweb
+mcp-publisher logout
+# verify: every io.github.GhostlyGawd/codeweb row says deprecated, and codeweb-hq is latest
+curl -s 'https://registry.modelcontextprotocol.io/v0/servers?search=codeweb' \
+  | jq -c '.servers[] | [.server.name, .server.version, (._meta["io.modelcontextprotocol.registry/official"] | .status, .isLatest)]'
+```
+
+Use the mcp-publisher release the workflow pins (v1.8.21, with its sha256 in
+`.github/workflows/mcp-registry.yml`); its `status` command is the one shown above.
