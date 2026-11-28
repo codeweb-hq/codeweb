@@ -184,6 +184,8 @@ test('release.yml: the site stamp is written after npm verifies, then Pages rebu
   assert.match(site, /git reset --hard FETCH_HEAD/);
   const loopAt = site.search(/for attempt in/);
   assert.ok(loopAt !== -1 && loopAt < stampAt && loopAt < buildAt, 'stamp and build run inside the retry loop');
+  // PLG-10 (T5.5): stamp-site also moves the plugin's npm pin; the same commit must carry it.
+  assert.match(site, /git add [^\n]*\.claude-plugin\/marketplace\.json/, 'the site commit carries the plugin pin');
 });
 
 test('ci.yml: the site version stamp must exist on npm before the site build', () => {

@@ -100,14 +100,20 @@ test('the committed stamp is a stable version no newer than package.json', () =>
 test('release-steps stamp-site writes the stamp only when it moves forward', () => {
   const root = tmpDir('codeweb-stamp-');
   try {
-    writeTree(root, { 'site/data/published-version.json': '{ "version": "0.16.0" }\n' });
+    const marketplace = (version) => JSON.stringify({ name: 'codeweb', metadata: { version: '0.16.1' }, plugins: [
+      { name: 'codeweb', source: { source: 'npm', package: '@ghostlygawd/codeweb', version } }] }, null, 2) + '\n';
+    writeTree(root, { 'site/data/published-version.json': '{ "version": "0.16.0" }\n', '.claude-plugin/marketplace.json': marketplace('0.16.0') });
+    const pluginPin = () => JSON.parse(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf8')).plugins[0].source.version;
     const r = runNode(script('release-steps.mjs'), ['stamp-site', '0.16.1', '--root', root]);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(readPublishedVersion(root), '0.16.1');
+    assert.equal(pluginPin(), '0.16.1', 'PLG-10: the plugin pin moves with the site stamp, in the same commit');
+    assert.equal(readFileSync(join(root, '.claude-plugin', 'marketplace.json'), 'utf8'), marketplace('0.16.1'), 'only the pin changes');
     const again = runNode(script('release-steps.mjs'), ['stamp-site', '0.17.0-rc.1', '--root', root]);
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /unchanged/);
     assert.equal(readPublishedVersion(root), '0.16.1', 'a prerelease never becomes the site stamp');
+    assert.equal(pluginPin(), '0.16.1', 'a prerelease never becomes the plugin pin');
   } finally { cleanup(root); }
 });
 

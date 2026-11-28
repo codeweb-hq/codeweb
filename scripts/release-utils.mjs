@@ -357,6 +357,19 @@ export function checkConsistency(root) {
     problems.push('CHANGELOG.md is missing');
   }
 
+  // PLG-10 (T5.5): the plugin's npm pin is the version npm serves, the same value as the site
+  // stamp. Both move together in release-steps stamp-site; any other edit is drift.
+  const mkPath = join(root, PLUGIN_MARKETPLACE_FILE);
+  const stampPath = join(root, PUBLISHED_VERSION_FILE);
+  if (existsSync(mkPath) && existsSync(stampPath)) {
+    const published = readPublishedVersion(root);
+    for (const p of JSON.parse(readText(mkPath)).plugins || []) {
+      if (p.source && p.source.source === 'npm' && p.source.version !== published) {
+        problems.push(`marketplace.json pins ${p.name} to npm ${p.source.version}; site/data/published-version.json says npm serves ${published}`);
+      }
+    }
+  }
+
   // The MCP handshake surface: serverInfo.version must agree with package.json. The shipped server
   // derives it dynamically (no literal — nothing to drift); a hardcoded literal is tolerated only
   // while it matches, and version-sync repairs it. (A literal '0.1.0' drifted for a whole release
@@ -609,4 +622,16 @@ export function readPublishedVersion(root) {
 
 export function writePublishedVersion(root, version) {
   writeText(join(root, PUBLISHED_VERSION_FILE), JSON.stringify({ version }, null, 2) + '\n');
+}
+
+/** PLG-10 (T5.5): the Claude Code / Codex plugin installs from the npm package, pinned to the
+ *  version npm serves. stamp-site moves this pin together with the site stamp, so the plugin can
+ *  never point at a version a failed publish left off npm. Only `source.version` changes. */
+export const PLUGIN_MARKETPLACE_FILE = join('.claude-plugin', 'marketplace.json');
+
+export function writePluginPin(root, version) {
+  const file = join(root, PLUGIN_MARKETPLACE_FILE);
+  const m = JSON.parse(readText(file));
+  for (const p of m.plugins || []) if (p.source && p.source.source === 'npm') p.source.version = version;
+  writeText(file, JSON.stringify(m, null, 2) + '\n');
 }

@@ -15,14 +15,15 @@
  *       print HEAD (the release job's package.json guard then fails the run).
  *   node scripts/release-steps.mjs stamp-site <version> [--root <dir>]
  *       Move site/data/published-version.json to <version> if it is a newer stable version
- *       (UX-02). The release job runs this only after `npm view` confirms npm serves it.
+ *       (UX-02), and the plugin's npm pin in .claude-plugin/marketplace.json with it (PLG-10).
+ *       The release job runs this only after `npm view` confirms npm serves it.
  */
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { die, parseArgs } from './lib/cli.mjs';
 import {
-  npmDistTag, ciVerdict, RELEASE_CI_WORKFLOWS, nextSiteStamp, readPublishedVersion, writePublishedVersion,
+  npmDistTag, ciVerdict, RELEASE_CI_WORKFLOWS, nextSiteStamp, readPublishedVersion, writePublishedVersion, writePluginPin,
 } from './release-utils.mjs';
 
 const USAGE = [
@@ -58,7 +59,8 @@ if (cmd === 'dist-tag') {
   const next = nextSiteStamp(current, version);
   if (next) {
     writePublishedVersion(opts.root, next);
-    console.log(`site stamp: ${current} -> ${next}`);
+    writePluginPin(opts.root, next);
+    console.log(`site stamp and plugin pin: ${current} -> ${next}`);
   } else {
     console.log(`site stamp unchanged at ${current} (published ${version} is a prerelease or not newer)`);
   }
