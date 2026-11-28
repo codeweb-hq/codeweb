@@ -1,59 +1,53 @@
 # codeweb — Roadmap
 
-**Refreshed 2026-09-05 against `CHARTER.md` and the user-authorized product clarity
-implementation. Earlier amendments remain recorded in the charter.**
-
-**Current order (2026-11-28, charter ruling R1).** Work runs as a remediation program:
-distribution and false claims, then the trust boundary, then a gate that passes on real
-repositories, then engine accuracy. The Next pick below ends on 2027-02-28 under the charter's
-Market kill criteria. Where this page disagrees, the charter governs.
+**Refreshed 2026-11-28 against `CHARTER.md`: the 2026-11-28 rulings R1 to R7 and the Market kill
+criteria.** The latest tagged release is v0.16.1 (2026-10-31). Earlier amendments remain recorded
+in the charter.
 
 The four-phase "north-star science program" that previously lived here is retired as the
 governing plan (charter C1). Measurement continues as the receipts discipline behind public
-claims — not as the roadmap. The archived program, instruments, and results live in `bench/`
+claims, not as the roadmap. The archived program, instruments, and results live in `bench/`
 and git history.
 
-## Now — product clarity and change review
+## Now — remediation inside Next, which ends 2027-02-28
 
-Use **“See what your AI edits affect.”** and **“Structural checks for AI code changes.”**
-on current public surfaces. Scope the claims to the evidence and preserve historical results.
+Next is **productize and launch** (operator pick, 2026-08-17). It ends on **2027-02-28**.
 
-- Make setup client-specific, with package commands and separate local and editor checks.
-- Show changed symbols, affected callers, findings, and analysis limits in one review.
-- Separate finding confidence from action priority and explain small-duplicate tradeoffs.
-- Refresh the pinned demo and provide reproducible comparison and pilot protocols.
-- Verify the implementation against AC-13 through AC-20 in `SPEC.md` before merge.
+Its exit is the charter's Market kill criteria: at least 25 external repositories with the gate
+or MCP configured, and at least 5 external issue authors (baseline on 2026-11-28: 0 and 1). If
+either is short on the end date, feature work stops for a pivot review. `weekly-vitals.yml`
+prints progress every Monday.
 
-Real participant studies and maintainer decisions remain follow-up work. The implementation
-does not claim those outcomes or run parked experiments.
+Until then the work follows ruling R1's order:
 
-## Now — productize and launch (operator pick, 2026-08-17)
+1. **Distribution and false claims.** Withdraw numbers that do not reproduce (R4), describe Teams
+   as planned (R5), finish the move to `codeweb-hq/codeweb`, and keep one source for every
+   public claim, checked on every surface.
+2. **The trust boundary.** Keep MCP arguments from becoming command-line flags, keep graph-named
+   reads and MCP paths inside the mapped root, and refuse symlinked workspaces.
+3. **A gate that passes on real repositories.** Scope completeness to the change (R2,
+   SPEC AC-41), and run the six pinned repositories in CI.
+4. **Engine accuracy.** Resolve bare names only with evidence, and count cycles by edges and
+   duplication by bodies.
 
-Current status within that pick:
+Account actions (npm trusted publishing, branch rulesets, private vulnerability reporting) wait
+for the account holder (R6) and are listed in `OPERATOR-ACTIONS.md`. No surface is cut before
+the base-rate study measures gate firing rates (R7).
 
-- **The free-forever / Teams boundary statement** — published, not parked: the contract page
-  and the Teams price intent ship on the site (charter, *The boundary: free forever / Teams*).
-- **Gate-led repositioning** — the deterministic regression gate leads the story; the map is
-  the supporting view. The 2026-09-05 amendment updates the headline and scopes its evidence.
-- **C/C++ support** — the most-requested missing language, unblocked by amendment A2, which
-  ratified official tree-sitter org releases as a second trusted source. The provenance bar
-  itself is unchanged (`scripts/grammars/PROVENANCE.md`).
-- **The hosted Teams build** — green-lit by amendment A1 and planned as a separate service in a
-  separate repository, so the local product keeps taking no accounts, no telemetry, and no
-  license keys. Teams is not open for installs (CHARTER R5); pricing remains intent.
+Already delivered inside Next:
 
-**0.15.0 delivered.** Known unsupported same-line JS/TS declarations now
-produce bounded diagnostics and an inconclusive gate result. This contains the reported
-false-clean case without claiming complete parser coverage. Baseline, context, doctor,
-and product-clarity work are integrated; the release checks cover their combined behavior.
+- **The free-forever / Teams boundary statement** is published: the contract page and the Teams
+  price intent ship on the site (charter, *The boundary: free forever / Teams*).
+- **Gate-led positioning.** The deterministic regression gate leads the story, and the map is the
+  supporting view, under the headline "See what your AI edits affect."
+- **C and C++** ship as native languages under amendment A2. The provenance bar is unchanged
+  (`scripts/grammars/PROVENANCE.md`).
+- **Releases 0.15.0 to 0.16.1** added bounded diagnostics for unsupported declarations, compact
+  typed partial answers, the Codex skill and MCP declaration, and Python `async def` mapping.
 
-**0.16.0 release preparation.** Scoped JSX/value/binding repairs and conservative cleanup
-flags now ship with compact typed partial answers. The coding skill and Codex MCP declaration
-support the everyday inspect → edit → review loop. Ordinary CLI configuration, actual native
-use, versioned package artifacts and lifecycle controls are verified separately.
-
-Claude and
-customer benefit remain pending; runtime consumers can be unmapped.
+Planned, not installable: **the hosted Teams build**, a separate service in a separate
+repository, so the local product keeps taking no accounts, no telemetry and no license keys.
+Pricing remains intent (CHARTER R5).
 
 Still parked, still gated on an explicit operator go (charter non-goal 7):
 
@@ -68,6 +62,16 @@ Still parked, still gated on an explicit operator go (charter non-goal 7):
 VS Code Marketplace publish *(non-goal 6, re-examined and reaffirmed 2026-08-17)* · resident
 daemon · embeddings · paper packaging · new languages before their grammars clear provenance.
 
+## Corrections (2026-11-28)
+
+- Ruling R4 withdrew two numbers from every surface until they are re-measured: the
+  blast-radius context-size ratio (its input graph cannot be reproduced) and the
+  independent-oracle comparison receipt (it does not reproduce at the current engine). The 44%→74% caller-recall result stays
+  only as "v0.9.0 pilot, 4 tasks" until a held-out re-run replaces it.
+- This file had gone stale: it called 0.16.0 "release preparation" after 0.16.1 shipped, kept two
+  "Now" sections, and carried a broken sentence. `check-consistency` now fails when the roadmap is
+  older than the latest release, has more than one "Now", or omits the charter's end date for Next.
+
 ## Corrections (2026-08-17)
 
 - The Teams build is no longer parked. Amendment A1 struck charter non-goal 5: the
@@ -77,8 +81,8 @@ daemon · embeddings · paper packaging · new languages before their grammars c
 
 ## Corrections (2026-07-25)
 
-- The efficiency claim: the v0.9.0 budgeted re-run measured **+0.31 caller recall at equal
-  context cost**; the earlier "−44% tokens" framing did not reproduce under budget parity
+- The efficiency claim: the v0.9.0 budgeted re-run measured **+0.31 caller recall at similar
+  total token cost**; the earlier "−44% tokens" framing did not reproduce under budget parity
   (charter C6).
 - "Phase 4 blast-radius pre-flight does not exist yet" was stale: its product half shipped
   (pre-edit hook, sidecar, impact cards); its A/B science never ran (charter C5).

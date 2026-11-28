@@ -5,7 +5,7 @@
   "pagesBase": "https://codeweb-hq.github.io/codeweb/",
   "elevator": "See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works.",
   "philosophy": [
-    "Deterministic — no LLM in the analysis loop; the same repo always yields the same graph.",
+    "Deterministic on the native path — for the native languages there is no LLM in the analysis loop, and the same repo always yields the same graph. A map your agent writes for another language is not deterministic.",
     "Zero required dependencies — the whole pipeline runs on an empty node_modules.",
     "Read-only by default — codeweb never executes the code it maps.",
     "Evidence with limits — inspect findings and unresolved relationships before acting."
@@ -363,7 +363,7 @@
     {
       "claim": "Sub-quadratic scaling",
       "tag": "validated",
-      "metric": "exponent b=0.34, CI [0.11, 0.57]",
+      "metric": "exponent b=0.34, CI [0.11, 0.57] (fit range 100–3,215 symbols, warm; the small end is startup-dominated, so do not extrapolate — large-repo timings are in scale-typescript.json)",
       "sample": "100–3,215 symbols",
       "source": "performance.json"
     },
@@ -398,7 +398,7 @@
     {
       "claim": "Agent runtime tokens / tool-calls on budgeted responses (vs grep) — the current run",
       "tag": "null",
-      "metric": "a wash: totalTokens −84k ± 381k, toolCalls +0.95 ± 3.6 — equal cost, reported plainly",
+      "metric": "a wash: totalTokens −84k ± 381k, toolCalls +0.95 ± 3.6 — similar total token cost (difference within noise), reported plainly",
       "sample": "5 reps, 39/39 agents joined from transcripts",
       "source": "efficiency-pilot.usage-v090.json"
     },
@@ -434,7 +434,7 @@
   "dontClaim": [
     {
       "instead_of": "\"Finds all clones / 100% recall\"",
-      "we_say": "High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 synthetic, 0.98 on real axios) — it deliberately drops ambiguous edges because a false positive costs more than a miss."
+      "we_say": "High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 on synthetic planted clones; on real axios, 3 of 3 reported findings are true duplicates — precision 1.0, 95% CI 0.44–1.0, labeled by an AI agent (Claude), not a human) — it deliberately drops ambiguous edges because a false positive costs more than a miss."
     },
     {
       "instead_of": "\"Replaces human review\"",
@@ -442,7 +442,7 @@
     },
     {
       "instead_of": "\"Agents provably edit better\"",
-      "we_say": "It improves caller-discovery recall (+0.31, all reps positive) at equal token cost on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly."
+      "we_say": "It improves caller-discovery recall (+0.31, all reps positive) at similar total token cost (difference within noise) on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly."
     },
     {
       "instead_of": "\"100% deterministic\"",
@@ -526,7 +526,7 @@
   "faq": [
     {
       "q": "What is codeweb?",
-      "a": "codeweb gives coding agents structural checks for AI code changes. Before an edit, agents query mapped callers and impact over {{toolCount}} deterministic MCP tools. After an edit, the gate checks for new dependency cycles, body-confirmed duplication, and lost callers. Static analysis, no LLM — the same code always produces the same graph. A passing check does not prove the program works. Free &amp; MIT."
+      "a": "codeweb gives coding agents structural checks for AI code changes. Before an edit, agents query mapped callers and impact over {{toolCount}} deterministic MCP tools. After an edit, the gate checks for new dependency cycles, body-confirmed duplication, and lost callers. Static analysis, no LLM, for the native languages — the same code always produces the same graph. A passing check does not prove the program works. Free &amp; MIT."
     },
     {
       "q": "What breaks if I change this function?",
@@ -538,11 +538,11 @@
     },
     {
       "q": "Does codeweb send my code anywhere or execute it?",
-      "a": "No. codeweb runs entirely on your machine: no accounts, no telemetry, zero runtime dependencies — and it reads code, never executes it. No LLM in the analysis loop, so the same repo always yields the same graph."
+      "a": "No. codeweb runs entirely on your machine: no accounts, no telemetry, zero runtime dependencies — and it reads code, never executes it. For the native languages there is no LLM in the analysis loop, so the same repo always yields the same graph."
     },
     {
       "q": "Which languages does codeweb support?",
-      "a": "{{langCount}} languages natively — {{languages_inline}} — with an agent fallback for everything else."
+      "a": "{{langCount}} languages natively — {{languages_inline}} — mapped deterministically, with no LLM. For other languages, the <code>/codeweb</code> command can have your agent write the map instead; an agent-written map is not deterministic."
     },
     {
       "q": "How do I install codeweb?",

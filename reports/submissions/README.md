@@ -146,7 +146,7 @@ with these values.
 **Description** (matches `.claude-plugin/plugin.json`, so the listing and the manifest agree):
 
 ```
-Your agents break less code and burn fewer tokens. codeweb maps the repo into a deterministic call/import graph. Your agents get 28 MCP tools: impact, callers, duplication, risk, dead code, and more. /codeweb builds the map; hooks brief every session and impact-check every edit. You get an interactive HTML map of it all. Also maps any repo you want to review before adopting.
+See what your AI edits affect. Structural checks for AI code changes. Local call/import graphs and 28 MCP tools for impact, callers, and duplication. No LLM in the checks.
 ```
 
 **If the form asks what makes it a good fit:**

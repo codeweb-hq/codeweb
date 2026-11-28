@@ -12,7 +12,7 @@ codeweb: when the session starts in a .codeweb-mapped repo, inject the ~2KB day-
 
 ## PreToolUse — codeweb:pre-edit-impact
 
-codeweb: before an edit in a .codeweb-mapped target, surface one line of blast-radius awareness (symbols + dependents in the file) so contract changes get impact-checked first (advisory; fail-open; inert until /codeweb has mapped the target)
+codeweb: before an edit in a .codeweb-mapped target, inject a blast-radius card of at most 6 lines, under 1 KB (about 200 tokens): symbols and dependents in the file, the edit scope, the top symbol's summary, top callers, tests, and where to expand so contract changes get impact-checked first (advisory; fail-open; inert until /codeweb has mapped the target)
 
 ## PostToolUse — codeweb:post-edit-diff
 

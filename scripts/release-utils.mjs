@@ -10,7 +10,11 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg, auditNpxPins } from './lib/claim-surfaces.mjs';
+import {
+  auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg,
+  auditReceiptValues, auditSpeedClaims, auditRoadmap, auditWithdrawnFeatures,
+  auditNpxPins,
+} from './lib/claim-surfaces.mjs';
 
 export const readText = (p) => readFileSync(p, 'utf8');
 export const writeText = (p, s) => writeFileSync(p, s);
@@ -93,6 +97,8 @@ export const PROSE_FILES = [
   'docs/ROADMAP.md',
   'docs/ci-gate.md',
   'docs/llms.txt',
+  // T8.5 (MCP-15): Pages serves this spec raw; it said "MCP now exposes 20 tools" for months.
+  'docs/agent-tools-v2.md',
 ];
 
 /** Scan one text for tool-count / language-count claims that disagree with the canonical facts. */
@@ -457,6 +463,10 @@ export function checkConsistency(root) {
   problems.push(...auditDemoCounts(root));
   problems.push(...auditOldOrg(root));
   problems.push(...auditNpxPins(root)); // T5.6 (CLI-22, SEC-19)
+  problems.push(...auditReceiptValues(root));
+  problems.push(...auditSpeedClaims(root));
+  problems.push(...auditRoadmap(root));
+  problems.push(...auditWithdrawnFeatures(root));
 
   // VER-F7: the requirements companion (docs/requirements/*.yaml, digest-baselined 2026-07-29)
   // references SPEC ACs by id; a renumbered or dropped AC would silently orphan its trace

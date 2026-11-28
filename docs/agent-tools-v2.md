@@ -1,5 +1,11 @@
 # codeweb agent-capability suite (v2) — spec
 
+> **Historical design spec (July 2026).** It records what was planned and built at the time, not
+> the current product. Since then `lib/shards.mjs` was deleted (2026-07-19, CHARTER C9) and the
+> MCP tool count grew; the current tool list is `site/data/product.json` and
+> [`reference.md`](reference.md). The MCP `codemod` boundary below holds: the server passes caller
+> values after `--`, and `codemod` refuses `--write` under MCP.
+
 Eleven features that make an agent more **capable, efficient, and effective at writing, reviewing,
 and optimizing code**, built on the existing deterministic engine and its contract: *move work off
 the stochastic LLM into the graph, precision over recall, never guess.*
@@ -402,7 +408,8 @@ symbol resurfaces (`lib/annotations.mjs`). `codeweb_reading_order` emits a found
 
 **Scale.** The extractor caches per-file edges behind a global symbol signature (`--full` forces a
 cold derive): a body-only edit re-derives edges for just the changed file, byte-identical to a full
-extract. `lib/shards.mjs` splits a graph into per-shard subgraphs + a boundary index whose
-callers/callees/impact answers equal the monolith — for repos too big to hold in memory.
+extract. A sharding module was built here and later deleted (2026-07-19, CHARTER C9): at 16k
+symbols the monolithic graph loads in about 200 ms, so the need did not exist.
 
-MCP now exposes **20 tools** (`+codeweb_context/refresh/hotspots/campaign/reading_order`).
+This tier added these MCP tools: `codeweb_context`, `refresh`, `hotspots`, `campaign` and
+`reading_order`.

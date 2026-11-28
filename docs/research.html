@@ -172,7 +172,7 @@
       </tr>
       <tr>
         <td class="claim">Sub-quadratic scaling</td>
-        <td class="num">exponent b=0.34, CI [0.11, 0.57]</td>
+        <td class="num">exponent b=0.34, CI [0.11, 0.57] (fit range 100–3,215 symbols, warm; the small end is startup-dominated, so do not extrapolate — large-repo timings are in scale-typescript.json)</td>
         <td class="muted">100–3,215 symbols</td>
         <td class="src">performance.json</td>
         <td><span class="chip chip-validated">Validated</span></td>
@@ -207,7 +207,7 @@
       </tr>
       <tr>
         <td class="claim">Agent runtime tokens / tool-calls on budgeted responses (vs grep) — the current run</td>
-        <td class="num">a wash: totalTokens −84k ± 381k, toolCalls +0.95 ± 3.6 — equal cost, reported plainly</td>
+        <td class="num">a wash: totalTokens −84k ± 381k, toolCalls +0.95 ± 3.6 — similar total token cost (difference within noise), reported plainly</td>
         <td class="muted">5 reps, 39/39 agents joined from transcripts</td>
         <td class="src">efficiency-pilot.usage-v090.json</td>
         <td><span class="chip chip-null">Null (honest)</span></td>
@@ -251,8 +251,8 @@
     <div class="split">
       <div>
         <span class="eyebrow">The efficiency pilot</span>
-        <h2>Frontier agents find more, at equal cost</h2>
-        <p>On a caller-discovery micro-benchmark against a grep baseline — engine frozen, treatment consuming the <strong>budgeted</strong> responses agents actually receive over MCP — codeweb improved a frontier agent's recall by <strong>+0.310 ± 0.039</strong> (every one of the 5 reps positive) and precision by <strong>+0.234 ± 0.080</strong>, at <strong>equal token cost</strong> (v0.9.0 pilot, 4 tasks).</p>
+        <h2>Frontier agents find more, at similar total token cost</h2>
+        <p>On a caller-discovery micro-benchmark against a grep baseline — engine frozen, treatment consuming the <strong>budgeted</strong> responses agents actually receive over MCP — codeweb improved a frontier agent's recall by <strong>+0.310 ± 0.039</strong> (every one of the 5 reps positive) and precision by <strong>+0.234 ± 0.080</strong>, at <strong>similar total token cost</strong> (v0.9.0 pilot, 4 tasks; the token difference was within noise).</p>
         <p class="muted">Runtime tokens and tool-calls were a wash — reported plainly, not rounded up. The mechanism is deterministic: fixing import-alias and member-access resolution took axios <code>AxiosError</code>'s recovered callers from 1 to 20 — no model involved. We label the pilot preliminary because grading is strict at the symbol level. One target regressed (flask, a Python import-edge gap) — since bisected to a real extractor regression and fixed (Spec Q, closed): the same pre-flight now finds every truth site.</p>
       </div>
       <div class="callout callout-good">
@@ -295,7 +295,7 @@
       <h2>What we deliberately don't claim</h2>
       <p class="lead">The fastest way to lose trust is to overstate. Here's where we hold back, and the precise claim we make instead.</p>
     </div>
-    <div class="callout honesty"><ul><li><strong>"Finds all clones / 100% recall"</strong> → High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 synthetic, 0.98 on real axios) — it deliberately drops ambiguous edges because a false positive costs more than a miss.</li><li><strong>"Replaces human review"</strong> → It produces candidate lists and shows which merges are cycle-safe to apply — a structural pre-flight, not a semantic verdict.</li><li><strong>"Agents provably edit better"</strong> → It improves caller-discovery recall (+0.31, all reps positive) at equal token cost on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly.</li><li><strong>"100% deterministic"</strong> → Byte-deterministic, set-valued output — one digest across 20 runs per repo for nodes, edges, domains, and overlaps.</li><li><strong>"Sub-second every time"</strong> → Typical query ~43–50 ms; worst-case p95 51.9 ms on 3,215 symbols, where Node startup (~29 ms) dominates.</li><li><strong>"Beats commercial tools"</strong> → We compare only to stated, reproducible baselines (name-matching, lexical, random, the legacy fallback) — no head-to-head against tools we can't reproduce.</li></ul></div>
+    <div class="callout honesty"><ul><li><strong>"Finds all clones / 100% recall"</strong> → High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 on synthetic planted clones; on real axios, 3 of 3 reported findings are true duplicates — precision 1.0, 95% CI 0.44–1.0, labeled by an AI agent (Claude), not a human) — it deliberately drops ambiguous edges because a false positive costs more than a miss.</li><li><strong>"Replaces human review"</strong> → It produces candidate lists and shows which merges are cycle-safe to apply — a structural pre-flight, not a semantic verdict.</li><li><strong>"Agents provably edit better"</strong> → It improves caller-discovery recall (+0.31, all reps positive) at similar total token cost (difference within noise) on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly.</li><li><strong>"100% deterministic"</strong> → Byte-deterministic, set-valued output — one digest across 20 runs per repo for nodes, edges, domains, and overlaps.</li><li><strong>"Sub-second every time"</strong> → Typical query ~43–50 ms; worst-case p95 51.9 ms on 3,215 symbols, where Node startup (~29 ms) dominates.</li><li><strong>"Beats commercial tools"</strong> → We compare only to stated, reproducible baselines (name-matching, lexical, random, the legacy fallback) — no head-to-head against tools we can't reproduce.</li></ul></div>
     <div class="btn-row" style="margin-top:var(--s-6)">
       <a class="btn btn-primary" href="https://github.com/codeweb-hq/codeweb/tree/main/bench" rel="noopener">Browse the benchmarks</a>
       <a class="btn" href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Inspect the raw results</a>

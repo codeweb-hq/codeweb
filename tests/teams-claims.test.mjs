@@ -17,32 +17,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLUGIN_ROOT } from './helpers.mjs';
 import * as copy from '../scripts/lib/product-copy.mjs';
+import { unhedgedTeamsClaims } from '../scripts/lib/claim-surfaces.mjs';
 
 const read = (p) => readFileSync(join(PLUGIN_ROOT, p), 'utf8');
 const tracked = () => execFileSync('git', ['ls-files'], { cwd: PLUGIN_ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
 
-/** Present-tense verbs that describe a running service doing something for you. */
-const CAPABILITY = /\b(keeps|does|tracks|hosts|runs|gives|provides|stores|holds|aggregates|lets|offers|accepts|includes|delivers|shows|sends|posts|syncs|watches|now exists|is (?:live|available|open))\b/i;
-/** Words that make the same sentence a statement of intent rather than a claim. */
-const HEDGE = /\b(planned|plans?|intended|intends|intent|will|would|in development|not yet|not a live offer|still being built)\b/i;
-
-/** Readable text of a surface: markup, comments, and URLs removed, split into sentences. */
-function sentences(text) {
-  return text
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\]\([^)]*\)/g, ']')
-    .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .split(/(?<=[.!?])\s+|\n\s*\n/)
-    .map((s) => s.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-}
-
-/** Sentences that name Teams with a capability verb and no hedge. */
-function unhedgedTeamsClaims(text) {
-  return sentences(text).filter((s) => /\bTeams\b/.test(s) && CAPABILITY.test(s) && !HEDGE.test(s));
-}
+// The sweep (TEAMS_CAPABILITY, TEAMS_HEDGE, unhedgedTeamsClaims) lives in
+// scripts/lib/claim-surfaces.mjs so the launch drafts share it (T8.5).
 
 /** Every claim-bearing surface a stranger reads: CLI copy, site sources, README, docs, manifests. */
 function claimSurfaces() {
@@ -86,6 +67,9 @@ test('the sweep catches the wording it exists to catch', () => {
   assert.equal(unhedgedTeamsClaims('Tracking this across every repo is what codeweb Teams does.').length, 1);
   assert.equal(unhedgedTeamsClaims('codeweb Teams (planned) will keep this trajectory for every repo.').length, 0);
   assert.equal(unhedgedTeamsClaims('Microsoft Teams is a chat app.').length, 0, 'no capability verb, no hit');
+  // T8.5: an existence claim about the hosted tier is caught even beside a "price intent".
+  assert.equal(unhedgedTeamsClaims('There is a hosted tier for teams; its price intent is EUR 10.').length, 1);
+  assert.equal(unhedgedTeamsClaims('A hosted tier is planned for teams; its price intent is EUR 10.').length, 0);
 });
 
 test('no production surface links a development GitHub App', () => {

@@ -137,14 +137,16 @@ test('the LSP FAQ says the two compose rather than claiming a replacement', () =
 
 // ---- the comparison page carries the replicated result AND the null beside it ------------------
 
-test('the comparison page leads with the replicated recall result, at equal cost', () => {
+test('the comparison page leads with the replicated recall result, at similar total token cost', () => {
   // QA-26: the values come from the receipt, so a re-run moves the expectation with it.
   const pilot = bench('bench/experiments/efficiency-pilot.reps5-v090.json');
   const page = textOf(built('compare'));
   assert.ok(page.includes(pilot.headline.pairedDeltaRecall.mean.toFixed(3)), 'the replicated paired recall delta');
   assert.ok(page.includes(pilot.means.control.recall.toFixed(2)), 'and the absolute control recall it moved from');
   assert.ok(page.includes(pilot.means.treatment.recall.toFixed(2)), 'and the absolute treatment recall it moved to');
-  assert.match(page, /equal (token )?cost|same (token )?(cost|spend)/i, 'the cost framing the receipts support');
+  // UX-36: the receipt's token delta is within noise, which is "similar", not "equal" or "same".
+  assert.match(page, /similar total token cost/i, 'the cost framing the receipts support');
+  assert.doesNotMatch(page, /\b(?:equal|same) (?:token |context )?(?:cost|spend)\b/i, 'a wash is not equality');
 });
 
 test('the comparison page publishes the token null instead of the superseded saving', () => {

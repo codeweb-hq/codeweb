@@ -26,8 +26,8 @@
     <div class="split">
       <div>
         <span class="eyebrow">Fast path</span>
-        <h2>Thirteen languages, parse-free</h2>
-        <p>The deterministic extractor emits atomic nodes and edges for these languages without a heavyweight parser. Everything else routes through an agent fallback that returns the same node/edge shape.</p>
+        <h2>Thirteen native languages</h2>
+        <p>The deterministic extractor emits atomic nodes and edges for these languages with a regex fast path plus optional tree-sitter parsers, which npm installs by default. For other languages, your agent can write a map with the same node/edge shape; that map is not deterministic.</p>
         <p>{{languages}}</p>
         <p class="muted">Engine modes: <code>hybrid</code> (default — uses ctags/ripgrep when available, falls back to regex), <code>tools</code>, and <code>read</code>. Extraction parity across the original five languages is independently verified.</p>
       </div>

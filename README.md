@@ -42,14 +42,14 @@ Pure removals do not count as structural regressions.
 The gate needs a map to compare, and that map is worth reading on its own.
 
 codeweb reads your code. It maps supported functions and the calls it can resolve between them. It maps
-3,000 symbols in approximately 3 seconds. Static analysis produces the same map from the
-same code. No LLM is in the mapping loop.
+3,000 symbols in approximately 3 seconds. For the native languages, static analysis produces the
+same map from the same code, and no LLM is in the mapping loop.
 
 Static extraction can omit unsupported layouts,
 ambiguous calls, and runtime dispatch; the map is not a completeness guarantee.
 
-Your coding agents query the map instead of using grep. In measured tests, agents that used grep
-missed more than half of a function's real callers
+Your coding agents query the map instead of using grep. In the v0.9.0 pilot (4 tasks), agents
+that used grep missed more than half of a function's real callers
 ([see the measurements](https://codeweb-hq.github.io/codeweb/research.html)). An incomplete caller
 list can cause an agent to break code that it did not inspect.
 
@@ -63,7 +63,7 @@ The map also shows relationships that are not visible in one file. These relatio
 **duplicated logic, dead code, hotspots, and tangled domains**.
 
 <div align="center">
-<a href="https://codeweb-hq.github.io/codeweb/research.html"><img src="assets/brand/proof-strip.svg" alt="Measured codeweb results: in the v0.9.0 pilot (4 tasks), agents found 74% of real callers with codeweb and 44% with grep at the same context spend; 20 runs on each of 6 pinned repositories produced one graph digest per repository; exact-clone detection scored F1 1.0 against 0.67 for name-matching" width="100%"></a>
+<a href="https://codeweb-hq.github.io/codeweb/research.html"><img src="assets/brand/proof-strip.svg" alt="Measured codeweb results: in the v0.9.0 pilot (4 tasks), agents found 74% of real callers with codeweb and 44% with grep at similar total token cost; 20 runs on each of 6 pinned repositories produced one graph digest per repository; exact-clone detection scored F1 1.0 against 0.67 for name-matching" width="100%"></a>
 <br><sub>Measured against fixed tasks and committed receipts. Select the proof strip for the methodology and receipts.</sub>
 </div>
 
@@ -174,7 +174,7 @@ a merge.
 ## Benchmarks
 
 - **Find callers before an edit:** In the v0.9.0 efficiency pilot (4 tasks), agents found **74%**
-  of a function's real callers with codeweb and **44%** with grep at the same context spend. A
+  of a function's real callers with codeweb and **44%** with grep at similar total token cost. A
   missed caller can cause an edit to break working code.
 - **Calculate the effect of a change:** One codeweb call returns the transitive blast radius as
   one bounded answer. The earlier context-size comparison with a simulated grep loop is withdrawn
@@ -186,8 +186,11 @@ a merge.
   produced one graph digest per repository. The earlier independent-oracle comparison count is
   withdrawn until it is re-measured, because its receipt does not reproduce at the current engine.
 - **Map and query quickly:** The first map takes approximately **3 seconds** for a repository with
-  3,000 symbols. Queries take approximately **0.1 seconds**. A repository with twice as many
-  symbols takes approximately 1.3 times as long to map.
+  3,000 symbols. In the committed receipts, ripgrep (3,215 symbols) maps in 0.7 s warm, and
+  codeweb's own source (1,573 symbols) took 1.2 s cold. Map time grows with file count as well as
+  symbols, so a large repository takes longer: the TypeScript compiler source (16,468 symbols in
+  635 files) took 6.9 s cold in the latest recorded run; an earlier engine version, measured on a
+  different host, took 32 s (`bench/results/scale-typescript.json`). Queries take approximately **0.1 seconds**.
 - **Understand the limits:** A new map after a very large edit can take more time. Agents also
   completed simple tasks successfully without codeweb.
 
@@ -370,8 +373,8 @@ The server includes these agent-specific features:
 ## How it works
 
 For JavaScript, TypeScript, Python, Rust, Go, Java, C#, Ruby, PHP, Kotlin, Swift, C, and C++,
-codeweb uses a **deterministic Node pipeline** by default. One command creates the map. No LLM is
-in the pipeline, and the same input produces the same bytes.
+codeweb uses a **deterministic Node pipeline** by default. One command creates the map. For these
+native languages no LLM is in the pipeline, and the same input produces the same bytes.
 
 The map pipeline has the four stages in the following diagram. `scripts/run.mjs` also creates
 `optimize.md` after overlap analysis and before report rendering.
@@ -470,8 +473,9 @@ the CLI, the self-hosted gate Action, and every language codeweb learns. MIT, no
 telemetry, no license keys. Nothing here moves behind a payment later.
 
 The planned paid half is a separate hosted service, **codeweb Teams**: the gate run for you, and history
-held across every repo in an org. Billing lives only in that service, so a payment problem
-degrades the hosted tier and **never breaks** your local tooling or your CI.
+held across every repo in an org. Billing will live only in that service, so a payment problem
+would degrade the hosted tier; by the boundary rule it **never breaks** your local tooling or
+your CI.
 
 codeweb Teams is not open for installs yet. To hear when it opens, select
 **Watch → Custom → Releases** on [the GitHub repository](https://github.com/codeweb-hq/codeweb).

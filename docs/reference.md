@@ -39,7 +39,7 @@ using shipped bins from their own repository.
 ## Query the graph (for agents & humans)
 
 Once `graph.json` exists, `scripts/query.mjs` answers the structural questions agents need
-before they edit — read-only, deterministic, no LLM in the loop:
+before they edit — read-only and deterministic; no LLM answers the queries:
 
 ```
 node scripts/query.mjs <graph.json> --impact  <symbol>   # mapped call/inherit/reference consumers + domains
@@ -179,7 +179,7 @@ for machine output; also surfaced as the `codeweb_hotspots` MCP tool.
 `campaign.mjs` composes the three advisors — `optimize`, `deadcode`, `break-cycles` — into **one
 ordered, ROI-ranked worklist**. Applying the steps in order never introduces a new cycle.
 
-The plan is read-only. codeweb never writes source; your agents (plus the gate) execute each step.
+The plan is read-only: `campaign` never writes source; your agents (plus the gate) execute each step.
 
 ```
 $ node scripts/campaign.mjs <graph.json>
@@ -284,7 +284,7 @@ your agents meet them:
   [version-specific snapshot workflow](#guard-agent-edits-diff) for verification; use
   `review`, `fitness`, and `risk` for PR time.
 - **Clean up** — `codeweb_hotspots`, `deadcode`, `break_cycles`, `campaign`, `reading_order`,
-  `codemod` (plan-only over MCP — `--write` is not exposed).
+  `codemod` (plan-only over MCP: the server passes caller values after `--` and `codemod` refuses `--write` under MCP; `--write` is CLI-only).
 - **Housekeeping** — `codeweb_annotate` (false-positive suppressions, kept in a sidecar, never in
   source) and `codeweb_stats` (the local value receipt).
 
