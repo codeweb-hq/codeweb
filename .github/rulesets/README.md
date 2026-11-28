@@ -1,0 +1,49 @@
+# Branch rulesets
+
+Each `*.json` file here is a GitHub repository ruleset in the REST API format
+(`POST /repos/{owner}/{repo}/rulesets`). The same file imports by hand in Settings → Rules →
+Rulesets → New ruleset → Import a ruleset. `.github/workflows/repo-settings.yml` applies every
+file when `REPO_SETTINGS_TOKEN` is set. It looks the ruleset up by its `name` and updates it in
+place, or creates it if no repository ruleset has that name. `OPERATOR-ACTIONS.md` §7 has the
+steps. Audit findings OPS-08 and QA-08 asked for this protection.
+
+## `main.json`
+
+The ruleset applies to the default branch (`~DEFAULT_BRANCH`). It has four rules.
+
+- `pull_request`. Every change reaches `main` through a pull request. No approval count is
+  required, because the project has one maintainer. Code-owner review is on, so a PR that
+  changes a file listed in `.github/CODEOWNERS` needs an approving review from its owner. GitHub
+  does not let you approve your own PR. If the owner opens a PR that touches an owned file,
+  someone else must approve it, or the owner turns the ruleset off for that merge and back on.
+- `required_status_checks`. Three checks must pass on the PR head:
+  - `check`, the `scripts/check` gate in `check.yml`;
+  - `ci-required` in `ci.yml`, which fails unless every other `ci.yml` job succeeded (the test
+    matrix, `test-no-ast`, `bench`, `corpus-smoke` and `consistency`);
+  - `gate`, the structural self-gate in `codeweb-gate.yml`. It runs on every PR and passes at
+    once when the PR changes nothing under `scripts/`.
+
+  Each check is pinned to the GitHub Actions app (`integration_id` 15368), so a commit status
+  posted by any other app or token under the same name does not satisfy it. Matrix legs are not
+  named here, so changing the matrix does not change the ruleset. A new `ci.yml` job joins the
+  requirement by being added to `ci-required`'s `needs:`. `tests/main-ruleset.test.mjs` fails
+  if a job is missing from that list.
+- `non_fast_forward` blocks force-pushes to `main`.
+- `deletion` blocks deleting `main`.
+
+## The GitHub Actions bypass, and what it allows
+
+Two workflows push straight to `main` with the built-in `GITHUB_TOKEN`:
+
+- the `site` job of `release.yml` pushes the published-version stamp and the rebuilt `docs/`;
+- the weekly `acquisition-ledger.yml` pushes the new ledger row.
+
+The ruleset would reject those pushes, so it lists the GitHub Actions integration (actor id
+15368) as a bypass actor with `bypass_mode: always`. The bypass applies to every workflow run in
+this repository, not only to those two jobs. Any workflow that holds `contents: write` can push
+to `main` without a PR or a passing check. That includes a workflow file added on an unmerged
+branch by anyone with write access, because workflows on `push` events run from the branch that
+was pushed. Pull requests from forks get a read-only token and cannot use the bypass.
+
+Task T5.7 tracks removing this bypass. The plan is to move the two pushes to a GitHub App token
+that is the only bypass actor, or to have them open a pull request instead of pushing.

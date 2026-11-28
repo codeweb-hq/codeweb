@@ -143,9 +143,10 @@ gh run rerun <run-id> --failed -R codeweb-hq/codeweb
 The run id is in the run's URL, or comes from `gh run list -R codeweb-hq/codeweb --workflow release.yml --limit 1`.
 
 When you protect `main` (section 7 and task T0.7), the `site` job still has to push the version
-stamp. Without a way through, the release run ends red after npm has already published. A bypass
-for `github-actions[bot]` works, but it is broad: any workflow with `contents: write` could then
-push to `main`.
+stamp. Without a way through, the release run ends red after npm has already published.
+
+The ruleset in `.github/rulesets/main.json` lets the GitHub Actions app bypass it for now. That
+bypass is broad: any workflow with `contents: write` can push to `main`. Task T5.7 replaces it.
 
 Prefer one of these instead:
 
@@ -154,8 +155,8 @@ Prefer one of these instead:
 - A pull-request flow. The `site` job opens a PR with the stamp and rebuilt `docs/`, and you or
   auto-merge merge it once checks pass. Pages then updates on merge, not at publish time.
 
-Either needs a small workflow change; ask an agent when T0.7 is scheduled. The weekly ledger
-commit needs the same decision.
+Either needs a small workflow change (task T5.7). The weekly ledger commit needs the same
+decision.
 
 ## 1. GitHub repo settings (SEO F1 · two browser steps, once · highest reach)
 
@@ -237,22 +238,55 @@ Publishing `editor/vscode-codeweb` to the Marketplace stays **parked until you s
 (standing instruction). The `.vsix` builds in CI; publishing needs a personal Azure DevOps
 publisher token.
 
-## 7. Branch protection: make the `check` gate required (harness install, 2026-07-26)
+## 7. Protect `main` with the ruleset (task T0.7, 2026-11-28)
 
-The goal-prompts harness is installed (ADR-0001 in `DECISIONS.md`; contract at
-`docs/harness.md`): `sh scripts/check` now runs after every agent edit, before every commit,
-and in CI (`.github/workflows/check.yml`). The one enforcement moment only you can wire is
-branch protection — without it, a red `check` can still merge:
+`main` has no protection today (audit findings OPS-08 and QA-08). Red CI has merged, and
+commits have gone straight to `main`. The ruleset is ready as code in
+`.github/rulesets/main.json`. `.github/rulesets/README.md` explains each rule. Applying it needs
+an admin credential, so it is yours to do.
 
-1. Repo → **Settings → Branches → Add branch ruleset** (or classic protection rule) for
-   `main`.
-2. Enable **Require status checks to pass** → search and add **`check`** (the job from
-   `check.yml`). Adding the existing `test` / `consistency` jobs too is your call.
-3. Optional, same dialog: **Require review from Code Owners** — `.github/CODEOWNERS` already
-   routes the harness layer (`scripts/check`, the hooks, `check.yml`, `tests/harness/`,
-   `evals/run.py`) to @GhostlyGawd.
+What it enforces on the default branch:
 
-Note for fresh clones: `core.hooksPath` is per-clone — run
+- every change arrives through a pull request, and files listed in `.github/CODEOWNERS` need the
+  code owner's approval;
+- the checks `check`, `ci-required` and `gate` must pass (`ci-required` fails unless every
+  `ci.yml` job succeeded);
+- no force-push and no deletion;
+- one bypass, the GitHub Actions app, so the release `site` job and the weekly ledger can still
+  push. Read the bypass section of `.github/rulesets/README.md` before you apply it.
+
+**Before you start:** merge the T0.7 change first. The required checks `ci-required` and the
+always-on `gate` exist only after it lands, and a required check that never reports blocks every
+PR.
+
+### Option A. Import it by hand (no token)
+
+1. Download `.github/rulesets/main.json` from `main`.
+2. Repo → **Settings → Rules → Rulesets → New ruleset → Import a ruleset**, and pick the file.
+3. Review the imported rules and the bypass list, then **Create**.
+
+### Option B. Let `repo-settings.yml` apply it
+
+If the `REPO_SETTINGS_TOKEN` secret exists (section 1), run the workflow:
+
+```sh
+gh workflow run repo-settings.yml -R codeweb-hq/codeweb --ref main
+```
+
+It creates the ruleset named `main`, or updates it in place if one exists. Later edits to
+`.github/rulesets/**` re-apply on merge. Without the secret the step prints a notice and does
+nothing.
+
+### Verify
+
+```sh
+gh api repos/codeweb-hq/codeweb/rules/branches/main --jq '[.[].type]'
+# includes "pull_request" and "required_status_checks"
+```
+
+A direct push to `main` from your own account should now fail with a rule violation.
+
+Note for fresh clones: `core.hooksPath` is per-clone. Run
 `git config core.hooksPath .githooks` after cloning (CI backstops either way).
 
 ## 8. Gate-adoption counter needs a search token (`CODE_SEARCH_TOKEN`, 2026-08-18)

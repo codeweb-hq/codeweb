@@ -17,7 +17,7 @@ jobs:
           - os: windows-latest
             node: '24'
         include:
-          # windows ceiling = the shared census 4 + 22 named win32 skips + 1 headroom. The 22:
+          # windows ceiling = the shared census 4 + 26 named win32 skips + 1 headroom. The 26:
           #   3  tests/ctags-batch.test.mjs           ctags shim is a shebang script
           #   2  tests/ctags-isolation.test.mjs       ctags shim is a shebang script
           #   2  tests/report-open.test.mjs           open/xdg-open stub is a shebang script
@@ -25,12 +25,13 @@ jobs:
           #   1  tests/first-use-cycle.test.mjs       ac_25 walkthrough needs a POSIX shell
           #   9  tests/mcp-registry-workflow.test.mjs workflow steps run under bash/jq/sha256sum
           #   4  tests/security-root-confinement.test.mjs  /etc/hosts and POSIX symlink PoCs
+          #   4  tests/main-ruleset.test.mjs          workflow steps run under bash/jq with stub binaries
           # Recount with `grep -n win32 tests/*.mjs` when a platform skip is added or removed.
           # Not in that grep: the 14 symlink tests in tests/security-workspace-symlink.test.mjs skip
           # only when its CAN_SYMLINK probe fails (no symlink rights). GitHub's runners allow
           # symlinks, so they run and are not counted here; if the probe fails they trip this ceiling.
           - os: windows-latest
-            skip_ceiling: 27
+            skip_ceiling: 31
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -57,8 +58,8 @@ jobs:
       #   2x report-scale L1/L2    — playwright not resolvable ("CI stays zero-dep" is that
       #                              guard's own design; the browser harness is dev-side, WS-G)
       # The ubuntu legs share this census exactly (git present on all runners so the git-guarded
-      # tests run; the engine installs on all legs). The windows leg adds exactly 22 named win32 skips — listed
-      # at the matrix include above — hence its per-leg ceiling 27. The tier-wide
+      # tests run; the engine installs on all legs). The windows leg adds exactly 26 named win32 skips — listed
+      # at the matrix include above — hence its per-leg ceiling 31. The tier-wide
       # failure mode adds ~38 skips and trips either ceiling hard.
       # The awk matches BOTH summary formats: node 22 emits TAP ("# skipped N"), node 24's runner
       # emits the spec-style summary ("ℹ skipped N") — with only the TAP pattern the node-24 leg
@@ -238,3 +239,29 @@ jobs:
       # PR makes this step red; only a real site-input change without a rebuild does.
       - name: Committed site is fresh
         run: git diff --exit-code -- docs && test -z "$(git status --porcelain -- docs)"
+
+  # T0.7 (OPS-08, QA-08): the one ci check the main ruleset requires. Requiring the matrix legs by
+  # name ("test (ubuntu-latest, 22)") would break protection whenever the matrix changes, so this
+  # job needs every other job here and fails unless each one succeeded. A new job must be added to
+  # `needs:` (tests/main-ruleset.test.mjs fails otherwise). `always()`, not `!cancelled()`: GitHub
+  # counts a skipped job as a passing required check, so this job must run and fail instead.
+  ci-required:
+    needs: [test, test-no-ast, bench, corpus-smoke, consistency]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every needed ci job succeeded
+        shell: bash
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if ! echo "$NEEDS" | jq -e 'length > 0' >/dev/null; then
+            echo "::error::ci-required needs no jobs, so it would pass vacuously"
+            exit 1
+          fi
+          BAD="$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success") | "\(.key) (\(.value.result))"] | join(", ")')"
+          if [ -n "$BAD" ]; then
+            echo "::error::required ci jobs did not succeed: $BAD"
+            exit 1
+          fi
