@@ -10,7 +10,9 @@ product behavior, public copy, or claims (`CLAUDE.md`).
 ## Problem  *(ratified)*
 Coding agents edit code they can't see: they miss real callers and break working code, and they
 burn outsized tokens grepping toward an understanding the repo could hand them directly.
-Receipts: 44%→74% caller recall vs grep; impact answers at a fraction of grep's tokens.
+Receipts: 44%→74% caller recall vs grep in the v0.9.0 pilot (4 tasks; a held-out re-run is
+pending), at similar total token cost. *(Amended 2026-11-28 under ruling R4: the line no longer
+claims "a fraction of grep's tokens"; that rested on the withdrawn 126× context ratio.)*
 
 ## User  *(ratified)*
 The agent-heavy individual developer working their own repo. The whole surface is theirs —
