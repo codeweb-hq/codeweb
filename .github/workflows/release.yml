@@ -108,6 +108,8 @@ jobs:
   publish:
     needs: gate
     runs-on: ubuntu-latest
+    outputs:
+      npm_tag: ${{ steps.latest.outputs.npm_tag }}
     permissions:
       contents: write   # tag push, draft release, .vsix upload, mark Latest
       id-token: write   # npm trusted publishing (OPS-10): the OIDC token IS the publish credential and signs provenance
@@ -347,9 +349,12 @@ jobs:
   # (the weekly ledger commits prove it), so the push below is the Pages rebuild. A prerelease
   # never becomes the site stamp. Protecting main needs a way for this push through; see the
   # options in OPERATOR-ACTIONS.md section 0.
+  # T5.5: only a version published as npm `latest` moves the stamp and the plugin pin. An older
+  # line's patch (latest-X.Y) skips this job, and stamp-site re-checks dist-tags.latest itself, so a
+  # stamp left behind by a failed site job is never advanced to an older-line patch.
   site:
     needs: [gate, publish]
-    if: needs.gate.outputs.prerelease != 'true'
+    if: needs.gate.outputs.prerelease != 'true' && needs.publish.outputs.npm_tag == 'latest'
     runs-on: ubuntu-latest
     permissions:
       contents: write   # push the stamp and the rebuilt docs/ to main

@@ -607,9 +607,13 @@ const cmpStable = (a, b) => {
 
 /** UX-02: the site stamp after `published` reached npm, or null to leave it alone. Only a stable
  *  version newer than the current stamp moves it: a prerelease, a re-release of the same
- *  version, or a patch to an older line never rolls the site back or onto an RC. */
-export function nextSiteStamp(current, published) {
+ *  version, or a patch to an older line never rolls the site back or onto an RC.
+ *  T5.5: when `npmLatest` (npm's dist-tags.latest) is given, `published` must be it. A failed
+ *  site job can leave the stamp behind latest; a later older-line patch is newer than that stale
+ *  stamp but is not what npm serves, so it must not move the stamp or the plugin pin. */
+export function nextSiteStamp(current, published, npmLatest) {
   if (!STABLE.test(published)) return null;
+  if (npmLatest !== undefined && npmLatest !== published) return null;
   if (STABLE.test(current || '') && cmpStable(published, current) <= 0) return null;
   return published;
 }
