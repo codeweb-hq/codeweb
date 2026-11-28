@@ -250,11 +250,25 @@ export function diffGraphs(before, after, { names = {}, bIx, aIx, onIncomplete =
       const pairKey = (ids) => [...ids].sort().join('\x00');
       const seen = new Set();
       const covered = (x, y) => seen.has(pairKey([x, y])) || aOv.some((o) => (o.nodes || []).includes(x) && o.nodes.includes(y));
-      // A node whose exact body was removed elsewhere in this change moved or changed id; it is not a copy.
-      let removedBodies;
-      const wasRemoved = (id) => (removedBodies ||= new Set(nodesRemoved.map((r) => bodyKey(bReader, bIx, r)))).has(bodyKey(aReader, aIx, id));
+      // An added node is old code under a new id when its exact body was removed in this change, or
+      // when its file (through renames) already held that body under the same label: ids of
+      // same-name declarations carry their line, so a shift can hand one id to a sibling.
+      let removedBodies, sameName;
+      const wasThere = (id) => {
+        if (!removedBodies) {
+          removedBodies = new Set(nodesRemoved.map((r) => bodyKey(bReader, bIx, r)));
+          sameName = new Map(); // after-side file + label -> before ids
+          for (const n of before.nodes) {
+            const k = `${fileMap.get(n.file) || n.file}\x00${n.label}`;
+            if (!sameName.has(k)) sameName.set(k, []);
+            sameName.get(k).push(n.id);
+          }
+        }
+        const n = aIx.byId.get(id), key = bodyKey(aReader, aIx, id);
+        return removedBodies.has(key) || (sameName.get(`${n.file}\x00${n.label}`) || []).some((b) => bodyKey(bReader, bIx, b) === key);
+      };
       for (const { id, dupOf, sim, basis } of findCopies(after, aIx, nodesAdded, aReader())) {
-        if (covered(id, dupOf) || wasRemoved(id)) continue;
+        if (covered(id, dupOf) || wasThere(id)) continue;
         seen.add(pairKey([id, dupOf]));
         const n = aIx.byId.get(id), o = aIx.byId.get(dupOf);
         overlapsAdded.push(ovOut({

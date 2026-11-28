@@ -370,6 +370,41 @@ test('T2.6: removing a call while keeping its import still reports the lost call
     const r = gate(repo, base);
     assert.equal(r.status, 0, shown(r));
     assert.match(r.stdout, /Exported or imported symbols that lost all callers \(not blocking\)/, shown(r));
-    assert.match(r.stdout, /src\/b\.js:1/, shown(r));
+    assert.match(r.stdout, /- `helper` · src\/b\.js:1/, shown(r));
+  } finally { cleanup(repo); }
+});
+
+// T2.6 verifier: ids of same-name declarations carry their line, so a shift can hand an id to a
+// sibling and make an untouched declaration look added. An unchanged body under the same label in
+// the same file is not new code and must not read as a copy.
+const OVERLOAD_7 = (name) => `export function ${name}<
+  Input extends ReadonlyArray<string>,
+  Output extends Record<string, number> = Record<string, number>,
+>(params: {
+  input: Input;
+  output: Output;
+}): Pipeline<Input, Output>;
+`;
+const PIPELINE = `export type Pipeline<I, O> = { input: I; output: O };
+export function pipeline(): Pipeline<[], {}>;
+export function pipeline<Input extends ReadonlyArray<string>>(params: {
+  input: Input;
+}): Pipeline<Input, {}>;
+${OVERLOAD_7('pipeline')}export function pipeline(params?: any): any {
+  return params ?? {};
+}
+`;
+
+test('T2.6: a line shift that swaps same-name overload ids is not a new copy', { skip: hasGit ? false : 'git not available' }, () => {
+  // the 3-line overload sits 3 lines above the 7-line one; mini.ts holds a copy of the 7-line one
+  const { repo, base } = gitFixture({
+    'src/pipeline.ts': PIPELINE,
+    'src/mini.ts': "import type { Pipeline } from './pipeline';\n" + OVERLOAD_7('miniPipeline') + 'export function miniPipeline(params?: any): any {\n  return params ?? null;\n}\n',
+  });
+  try {
+    writeTree(repo, { 'src/pipeline.ts': '// one\n// two\n// three\n' + PIPELINE });
+    const r = gate(repo, base);
+    assert.equal(r.status, 0, shown(r));
+    assert.match(r.stdout, /overlaps \+0 −0/, shown(r));
   } finally { cleanup(repo); }
 });
