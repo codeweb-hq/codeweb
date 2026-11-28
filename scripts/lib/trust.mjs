@@ -109,6 +109,16 @@ export function confinedRead(root, rel) {
 }
 
 /**
+ * True when an absolute path has no "." or ".." segment and no trailing separator (the filesystem
+ * root itself excepted). Separator-agnostic: maps record forward slashes on every platform.
+ */
+export function isNormalizedPath(p) {
+  if (typeof p !== 'string' || !p) return false;
+  if (p.split(/[\\/]/).some((seg) => seg === '.' || seg === '..')) return false;
+  return !/[\\/]$/.test(p) || dirname(p) === p;
+}
+
+/**
  * The root a graph's location vouches for: the parent of the .codeweb directory it sits in
  * (realpath'd), or null when the graph is not inside a .codeweb directory. The lexical name is
  * checked first so a committed `.codeweb` symlink cannot rename its way out of the rule.
@@ -137,6 +147,10 @@ export function checkGraphRoot(graphPath, graph, { allowedRoots = null } = {}) {
   const rebuild = 'Rebuild the map with codeweb_map (or /codeweb).';
   if (typeof recorded !== 'string') return { root: null, problem: `graph meta.root is not a path, so codeweb will not read source through it. ${rebuild}` };
   if (!isAbsolute(recorded)) return { root: null, problem: `graph meta.root (${recorded}) is a relative path, so codeweb will not read source through it: a map records the absolute directory it describes. ${rebuild}` };
+  // The recorded string is what readers join onto, so it must already be normalized. The kernel
+  // resolves `..` AFTER following symlinks while join/resolve treat it as text: with an in-repo
+  // symlink, "<ws>/link/../.." can realpath inside the workspace yet join to its parent.
+  if (!isNormalizedPath(recorded)) return { root: null, problem: `graph meta.root (${recorded}) is not a normalized path (it has a "." or ".." segment or a trailing separator), so codeweb will not read source through it. ${rebuild}` };
   const realRecorded = realpathOrNull(recorded);
   if (!realRecorded) return { root: null, problem: null };
   const ws = workspaceRootOf(graphPath);

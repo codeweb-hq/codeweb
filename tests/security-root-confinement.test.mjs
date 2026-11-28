@@ -404,3 +404,80 @@ test('SEC-11: a server started in the home directory refuses path arguments unti
   const [allowed] = rpc(dir, [{ name: 'codeweb_callers', args: { symbol: 'b', graph: '.codeweb/graph.json' } }], { ...homeEnv, CODEWEB_ALLOW_PATHS: dir });
   assert.notEqual(allowed?.result?.isError, true, textOf(allowed));
 });
+
+// ---- verifier round 2: `..` after a symlink in meta.root; dup-check reads ---------------------
+
+test('SEC-01: a meta.root with ".." after an in-repo symlink is refused (CLI refresh, MCP refresh and context)', { skip: process.platform === 'win32' }, () => {
+  const name = 'dotdot-root';
+  const { dir, gp } = plantedRepo(name, { root: join(REPO, name), targetFile: 'secret.js', callerFile: 'caller.js' });
+  mkdirSync(join(dir, 'd1', 'd2'), { recursive: true });
+  symlinkSync(join('d1', 'd2'), join(dir, 'linkA')); // relative in-repo symlink
+  // realpath(dir/linkA/../..) = dir (inside the workspace); the text form resolves to dir/.. (outside).
+  const graph = JSON.parse(readFileSync(gp, 'utf8'));
+  graph.meta.root = `${dir}/linkA/../..`;
+  writeFileSync(gp, JSON.stringify(graph));
+  const beforeBytes = readFileSync(gp, 'utf8');
+  const rf = runNode(script('refresh.mjs'), ['--json', '--', gp]);
+  assert.equal(rf.status, 2, `refresh must refuse a non-normalized root: ${rf.stdout}${rf.stderr}`);
+  assert.match(rf.stderr, /meta\.root .*normalized/);
+  assert.equal(readFileSync(gp, 'utf8'), beforeBytes);
+  const [mcpRefresh, ctx] = rpc(dir, [
+    { name: 'codeweb_refresh', args: {} },
+    { name: 'codeweb_context', args: { symbol: 'loadConfig', bodies: 'full' } },
+  ]);
+  for (const r of [mcpRefresh, ctx]) {
+    assert.equal(r?.result?.isError, true, textOf(r).slice(0, 300));
+    assert.match(textOf(r), /normalized/);
+  }
+  assert.equal(readFileSync(gp, 'utf8'), beforeBytes, 'MCP refresh wrote nothing');
+});
+
+test('SEC-01: review\'s duplication check never reads a node.file outside the root (CLI and MCP)', () => {
+  const name = 'dup-escape';
+  const dir = join(REPO, name);
+  const up = relative(dir, OUTSIDE).replace(/\\/g, '/');
+  const body = 'export function FNAME(items) {\n  let total = 0;\n  for (const item of items) {\n    if (item && item.price > 0) total += item.price * item.qty;\n  }\n  return Math.round(total * 100) / 100;\n}\n';
+  writeTree(dir, { 'src/a.js': body.replace('FNAME', 'f') });
+  writeFileSync(join(OUTSIDE, 'dup.js'), body.replace('FNAME', 'g'));
+  const graph = {
+    meta: { root: dir, target: name, engine: 'regex', languages: ['javascript'], symbols: 2 },
+    nodes: [node('src/a.js:f', 'src/a.js', 'f', 1, 7), node(`${up}/dup.js:g`, `${up}/dup.js`, 'g', 1, 7)],
+    edges: [], domains: [], overlaps: [],
+  };
+  mkdirSync(join(dir, '.codeweb'), { recursive: true });
+  const gp = join(dir, '.codeweb', 'graph.json');
+  writeFileSync(gp, JSON.stringify(graph));
+  const cli = runNode(script('review.mjs'), ['--changed', 'src/a.js', '--json', '--', gp]);
+  assert.deepEqual(JSON.parse(cli.stdout).verdict.checks.newDuplications, [], `CLI review read the outside file: ${cli.stdout.slice(0, 400)}`);
+  const [mcp] = rpc(dir, [{ name: 'codeweb_review', args: { changed: 'src/a.js' } }]);
+  assert.deepEqual(JSON.parse(textOf(mcp)).verdict.checks.newDuplications, [], textOf(mcp).slice(0, 400));
+});
+
+test('SEC-01: deadcode manifest discovery reads no package.json outside the root', async () => {
+  const { manifestEntryFiles } = await import('../scripts/lib/cli.mjs');
+  const root = join(REPO, 'manifest-root');
+  writeTree(root, { 'src/x.js': '1\n' });
+  const up = relative(root, OUTSIDE).replace(/\\/g, '/');
+  writeFileSync(join(OUTSIDE, 'package.json'), JSON.stringify({ main: 'leak.js' }));
+  const entries = manifestEntryFiles(root, ['src/x.js', `${up}/leak.js`]);
+  assert.equal(entries.has(`${up}/leak.js`), false, 'an outside package.json was read');
+});
+
+test('SEC-01: codemod --write refuses a node.file outside the root and touches nothing', () => {
+  const dir = join(REPO, 'codemod-escape');
+  writeTree(dir, { 'fa.js': 'export function dup() { return 1; }\n' });
+  const up = relative(dir, OUTSIDE).replace(/\\/g, '/');
+  writeFileSync(join(OUTSIDE, 'victim.js'), 'export function dup() { return 1; }\n');
+  const victimBefore = readFileSync(join(OUTSIDE, 'victim.js'), 'utf8');
+  const g = {
+    meta: { root: dir }, domains: [], overlaps: [], edges: [],
+    nodes: [node('fa.js:dup', 'fa.js', 'dup', 1, 1), node(`${up}/victim.js:dup`, `${up}/victim.js`, 'dup', 1, 1)],
+  };
+  mkdirSync(join(dir, '.codeweb'), { recursive: true });
+  const gp = join(dir, '.codeweb', 'graph.json');
+  writeFileSync(gp, JSON.stringify(g));
+  const r = runNode(script('codemod.mjs'), ['--merge', `fa.js:dup,${up}/victim.js:dup`, '--into', 'fa.js:dup', '--write', '--json', '--', gp]);
+  assert.equal(r.status, 2, `codemod --write must refuse: ${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /refuses file paths outside graph\.meta\.root/);
+  assert.equal(readFileSync(join(OUTSIDE, 'victim.js'), 'utf8'), victimBefore, 'the outside file is untouched');
+});

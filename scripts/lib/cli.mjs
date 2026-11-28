@@ -10,7 +10,7 @@ import { readFileSync, existsSync, statSync, writeFileSync, renameSync, rmSync, 
 import { resolve, dirname, join, basename } from 'node:path';
 import { normalizeGraph } from './graph-ops.mjs';
 import { sha1 } from './hash.mjs';
-import { confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
+import { confinedRead, confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
 // finding 24: the pure helpers live in lib/common.mjs (no EPIPE side effect); re-exported
 // here so every existing importer keeps working unchanged.
 export { SRC_RE, SCAN_CACHE_NAME, sign, capList } from './common.mjs';
@@ -220,12 +220,14 @@ export function manifestEntryFiles(root, relFiles) {
   };
   const dirs = new Set(['']);
   for (const f of relFiles) { let d = f; while (d.includes('/')) { d = d.slice(0, d.lastIndexOf('/')); dirs.add(d); } }
+  // MCP-06/SEC-01: the directories come from node.file (graph data), so every manifest read goes
+  // through confinedRead — a "../x" directory or a symlinked manifest reads as absent.
   for (const d of dirs) {
-    const pjPath = join(root, d, 'package.json');
-    if (!existsSync(pjPath)) continue;
     const manifest = d ? `${d}/package.json` : 'package.json';
+    const text = confinedRead(root, manifest);
+    if (text == null) continue;
     try {
-      const pj = JSON.parse(readFileSync(pjPath, 'utf8'));
+      const pj = JSON.parse(text);
       claim(pj.main, manifest, d);
       const binVals = typeof pj.bin === 'string' ? [pj.bin] : Object.values(pj.bin || {});
       for (const v of binVals) claim(v, manifest, d);
@@ -235,10 +237,10 @@ export function manifestEntryFiles(root, relFiles) {
   }
   // Plugin surfaces reference scripts by path inside command strings — extract path-ish tokens.
   for (const manifest of ['hooks/hooks.json', '.claude-plugin/plugin.json']) {
-    const p = join(root, manifest);
-    if (!existsSync(p)) continue;
+    const text = confinedRead(root, manifest);
+    if (text == null) continue;
     try {
-      for (const m of readFileSync(p, 'utf8').matchAll(/[\w@${}./-]+\.(?:mjs|cjs|js)/g)) claim(m[0], manifest, null);
+      for (const m of text.matchAll(/[\w@${}./-]+\.(?:mjs|cjs|js)/g)) claim(m[0], manifest, null);
     } catch { /* fail-open */ }
   }
   return entries;

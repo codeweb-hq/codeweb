@@ -21,7 +21,7 @@ import { isJsTs } from './lib/languages.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: codemod.mjs [graph.json] (--opportunity <ovId> | --merge <ids> [--into <id>]) [--json] [--write]   (or set CODEWEB_WS, or run from a mapped repo)'; // F14a: --into is optional (survivor inferred)
 import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
-import { confinedSourcePath, isInside, realpathOrNull } from './lib/trust.mjs'; // MCP-06/SEC-01: --write stays inside the mapped root
+import { confinedSourcePath, realpathOrNull } from './lib/trust.mjs'; // MCP-06/SEC-01: --write stays inside the mapped root
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -99,21 +99,25 @@ if (doWrite) {
     if (ambiguous.length) { writeResult = { applied: false, reason: `cannot safely rewrite ambiguous label(s): ${ambiguous.map((id) => byId.get(id).label).join(', ')} — apply by hand`, ambiguous }; code = 2; }
     else {
       const touched = [...new Set([...deletions.map((d) => d.file), ...rewrites.map((r) => r.file).filter(Boolean)])];
-      // MCP-06/SEC-01: node.file is graph data — never write through an absolute path, a `..`
-      // escape or a symlink. A missing in-root file keeps its old meaning (skipped below).
+      // MCP-06/SEC-01: node.file is graph data. Every read and write goes through the verified
+      // REAL root, and a file that is absolute, has a `..` segment, or reaches its target through a
+      // symlink is refused before anything is touched. A missing in-root file keeps its old meaning
+      // (skipped below).
       const realRoot = realpathOrNull(root);
-      const escapes = touched.filter((f) => !confinedSourcePath(realRoot, f, { real: true })
-        && (isAbsolute(f) || !isInside(realRoot, resolve(realRoot, f)) || existsSync(resolve(realRoot, f))));
-      if (escapes.length) die(`--write refuses file paths outside graph.meta.root or through a symlink: ${escapes.join(', ')}`, 2);
+      if (!realRoot) die(`--write needs graph.meta.root on disk (got ${root})`, 2);
+      const fileAt = (f) => join(realRoot, f);
+      const untrusted = touched.filter((f) => typeof f !== 'string' || isAbsolute(f) || f.split(/[\\/]/).includes('..')
+        || (existsSync(fileAt(f)) && !confinedSourcePath(realRoot, f, { real: true })));
+      if (untrusted.length) die(`--write refuses file paths outside graph.meta.root or through a symlink: ${untrusted.join(', ')}`, 2);
       const backup = new Map();
-      for (const f of touched) { const p = join(root, f); backup.set(f, existsSync(p) ? readFileSync(p, 'utf8') : null); }
-      const restore = () => { for (const [f, txt] of backup) if (txt != null) writeFileSync(join(root, f), txt); };
+      for (const f of touched) { const p = fileAt(f); backup.set(f, existsSync(p) ? readFileSync(p, 'utf8') : null); }
+      const restore = () => { for (const [f, txt] of backup) if (txt != null) writeFileSync(fileAt(f), txt); };
       try {
         // 1) delete loser definition line-ranges (descending per file so indices stay valid)
         const delByFile = new Map();
         for (const d of deletions) { if (!delByFile.has(d.file)) delByFile.set(d.file, []); delByFile.get(d.file).push(d.range); }
         for (const [f, ranges] of delByFile) {
-          const p = join(root, f); const raw = readFileSync(p, 'utf8');
+          const p = fileAt(f); const raw = readFileSync(p, 'utf8');
           const eol = raw.includes('\r\n') ? '\r\n' : '\n'; // preserve the file's line ending (no silent CRLF->LF)
           const lines = raw.split(/\r?\n/);
           for (const [s, e] of ranges.slice().sort((a, b) => b[0] - a[0])) lines.splice(s - 1, e - s + 1);
@@ -129,7 +133,7 @@ if (doWrite) {
         const renameLabels = [...new Set(renameLosers.map((id) => byId.get(id).label))];
         let commentMentions = 0;
         for (const f of touched) {
-          const p = join(root, f); if (!existsSync(p)) continue;
+          const p = fileAt(f); if (!existsSync(p)) continue;
           let txt = readFileSync(p, 'utf8');
           for (const lab of renameLabels) {
             const re = new RegExp(`\\b${lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
@@ -161,7 +165,7 @@ if (doWrite) {
         const specRe = /\bfrom\s+(['"])([^'"]+)\1/;
         for (const f of touched) {
           if (!isJsTs(f)) continue; // finding #11 (review): .mts/.cts importers repoint too
-          const p = join(root, f); if (!existsSync(p)) continue;
+          const p = fileAt(f); if (!existsSync(p)) continue;
           const raw = readFileSync(p, 'utf8');
           const eol = raw.includes('\r\n') ? '\r\n' : '\n';
           let changed = false;
@@ -181,7 +185,7 @@ if (doWrite) {
         }
         // 3) re-extract + gate; revert on regression. The gate treats a fully-deleted node as a
         //    non-regression by design, so additionally assert the canonical itself survived.
-        const r = spawnSync(process.execPath, [join(HERE, 'extract-symbols.mjs'), root], { encoding: 'utf8', maxBuffer: 1 << 28 });
+        const r = spawnSync(process.execPath, [join(HERE, 'extract-symbols.mjs'), '--', root], { encoding: 'utf8', maxBuffer: 1 << 28 }); // T1.1: the root rides after `--`
         if (r.status !== 0) { restore(); writeResult = { applied: false, reason: `re-extraction failed; reverted` }; code = 1; }
         else {
           const fresh = normalizeGraph(JSON.parse(r.stdout));
