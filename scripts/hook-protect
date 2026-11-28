@@ -1,19 +1,45 @@
 #!/usr/bin/env python3
 """Claude Code PreToolUse hook: block edits to the harness layer.
 
-The verification layer is operator-owned. This hook makes that a blocked
-tool call (exit 2), not an instruction — the agent physically cannot weaken
-the gate it is judged by. If the gate is wrong, the agent's move is to stop
-and report; the fix belongs to the operator.
+The verification layer is operator-owned. This hook turns that rule into a
+blocked tool call (exit 2) for the common ways an agent writes a file. If
+the gate is wrong, the agent's move is to stop and report; the fix belongs
+to the operator.
 
 Instantiated for codeweb (ADR-0001, deviation b): PROTECTED is the explicit
 harness manifest, not the template's directory prefixes — in this repo
 scripts/, .github/, and .claude/ are shipped product surface. Entries ending
 in "/" protect a directory; all other entries protect exactly one file
 (prefix matching would catch product files like scripts/check-consistency.mjs).
+
+What it blocks (ADR-0002, QA-13, PLG-15):
+  - Edit, Write, MultiEdit and NotebookEdit on a manifest path, compared
+    after resolving `..`, relative paths, `~`, environment variables and
+    symlinks, case-insensitively (macOS and Windows file systems are), and
+    by inode, so a hard link or a case alias of a harness file is caught.
+  - Bash commands whose write targets are manifest paths: redirections
+    (`>`, `>>`, `&>`), tee, sed/perl/ruby in-place edits, cp/install/ln/
+    rsync destinations, mv/rm/touch/truncate/chmod/chown operands, dd of=,
+    git checkout/restore/rm/mv paths, find -delete/-exec roots, and inline
+    interpreter code (python -c, node -e, heredoc scripts) that names a
+    harness file next to a write call. `cd` within the command is followed,
+    `sh -c`/`eval` strings are parsed in turn, and removing or moving a
+    directory that contains a harness path counts as a write to it.
+
+What it cannot catch, by design of a pre-call text check:
+  - a path assembled at run time (`f=scripts/chec; echo > ${f}k`), read
+    from stdin (`xargs rm`), or written by a script file the command runs;
+  - git operations that name no path (reset --hard, stash pop, merge,
+    cherry-pick, apply of a patch file) and archive extraction;
+  - anything outside Claude Code's tools. CODEOWNERS review and the
+    required `check` workflow remain the real boundary.
 """
+import fnmatch
+import glob
 import json
 import os
+import re
+import shlex
 import sys
 
 PROTECTED = (
@@ -29,9 +55,31 @@ PROTECTED = (
     "evals/run.py",
 )
 
+SEPARATORS = {";", "&&", "||", "|", "|&", "&", "(", ")", ";;", "\n"}
+WRAPPERS = {"sudo", "env", "command", "builtin", "nice", "nohup", "time",
+            "exec", "xargs", "doas", "stdbuf", "timeout"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+ALL_OPERANDS = {"rm", "unlink", "touch", "truncate", "chmod", "chown",
+                "chgrp", "shred", "tee", "mv", "rmdir"}
+LAST_OPERAND = {"cp", "install", "ln", "rsync"}
+TREE = {"rm", "mv", "chmod", "chown", "chgrp", "rmdir", "rsync", "find"}
+IN_PLACE = {"sed", "gsed", "perl", "ruby"}
+GIT_WRITES = {"checkout", "restore", "rm", "mv"}
+INTERPRETER = re.compile(r"^(python[\d.]*|node|nodejs|deno|bun|perl|ruby|php)$")
+INLINE_FLAGS = {"-c", "-e", "-E", "--eval", "-p", "--print", "-r", "-"}
+WRITE_CALL = re.compile(
+    r"write|unlink|remove|rename|replace|rmtree|copy|move|chmod|symlink|"
+    r"truncate|open\([^)]*['\"][wax+]", re.I)
+
+
+def _fold(text: str) -> str:
+    return text.replace(os.sep, "/").casefold()
+
 
 def _blocked(rel: str) -> bool:
+    rel = _fold(rel)
     for p in PROTECTED:
+        p = _fold(p)
         if p.endswith("/"):
             if rel == p.rstrip("/") or rel.startswith(p):
                 return True
@@ -40,23 +88,206 @@ def _blocked(rel: str) -> bool:
     return False
 
 
+def _contains_protected(rel: str) -> bool:
+    """rel is the root or a directory holding a manifest path."""
+    rel = _fold(rel)
+    if rel == ".":
+        return True
+    return any(_fold(p).startswith(rel + "/") for p in PROTECTED)
+
+
+class Guard:
+    def __init__(self, root: str):
+        self.root = os.path.realpath(root)
+        self._inodes = None
+
+    def _protected_inodes(self) -> dict:
+        if self._inodes is None:
+            self._inodes = {}
+            for p in PROTECTED:
+                full = os.path.join(self.root, p)
+                files = [full] if os.path.isfile(full) else [
+                    os.path.join(d, f) for d, _s, fs in os.walk(full) for f in fs]
+                for f in files:
+                    st = os.stat(f)
+                    self._inodes[(st.st_dev, st.st_ino)] = os.path.relpath(
+                        f, self.root).replace(os.sep, "/")
+        return self._inodes
+
+    def resolve(self, path: str, cwd: str) -> str:
+        path = os.path.expanduser(os.path.expandvars(path))
+        if not os.path.isabs(path):
+            path = os.path.join(cwd, path)
+        return os.path.realpath(path)
+
+    def hit(self, path: str, cwd: str, tree: bool = False):
+        """The manifest path `path` writes to, or None."""
+        if not path:
+            return None
+        if any(c in path for c in "*?["):
+            return self._hit_glob(path, cwd, tree)
+        real = self.resolve(path, cwd)
+        rel = os.path.relpath(real, self.root).replace(os.sep, "/")
+        if _blocked(rel) or (tree and _contains_protected(rel)):
+            return rel
+        try:
+            st = os.stat(real)
+        except OSError:
+            return None
+        return self._protected_inodes().get((st.st_dev, st.st_ino))
+
+    def _hit_glob(self, pattern: str, cwd: str, tree: bool):
+        for match in glob.glob(self.resolve(pattern, cwd).replace("\\", "/")):
+            found = self.hit(match, cwd, tree)
+            if found:
+                return found
+        absolute = os.path.normpath(os.path.join(
+            cwd, os.path.expanduser(os.path.expandvars(pattern))))
+        rel = _fold(os.path.relpath(absolute, self.root))
+        for p in PROTECTED:
+            if fnmatch.fnmatchcase(_fold(p.rstrip("/")), rel):
+                return p.rstrip("/")
+        return None
+
+
+def _tokens(command: str):
+    """[(token, is_operator)] with newlines kept as separators."""
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n")
+        lex.whitespace = " \t\r"
+        lex.whitespace_split = True
+        lex.commenters = ""
+        out = []
+        for tok in lex:
+            is_op = bool(tok) and all(c in "();<>|&\n" for c in tok)
+            out.append((tok, is_op))
+        return out
+    except ValueError:  # unbalanced quotes: fall back to a rough split
+        return [(t.strip("'\""), bool(re.fullmatch(r"[;&|()<>\n]+", t)))
+                for t in re.findall(r"[^\s;&|()<>]+|[;&|()<>\n]+", command)]
+
+
+def _segments(tokens):
+    seg = []
+    for tok, op in tokens:
+        if op and (tok in SEPARATORS or tok.strip("\n") in SEPARATORS
+                   or set(tok) <= {"\n"}):
+            if seg:
+                yield seg
+            seg = []
+        else:
+            seg.append((tok, op))
+    if seg:
+        yield seg
+
+
+def bash_hit(guard: Guard, command: str, cwd: str, depth: int = 0):
+    if depth > 3:
+        return None
+    for seg in _segments(_tokens(command)):
+        targets, args, i = [], [], 0
+        while i < len(seg):
+            tok, op = seg[i]
+            if op:
+                nxt = seg[i + 1] if i + 1 < len(seg) else None
+                if ">" in tok and nxt and not nxt[1]:
+                    dup = tok.endswith("&") and (nxt[0].isdigit() or nxt[0] == "-")
+                    if not dup:
+                        targets.append((nxt[0], False))
+                    i += 2
+                    continue
+                if tok.startswith("<") and nxt and not nxt[1]:
+                    i += 2  # input file or heredoc delimiter: a read
+                    continue
+                i += 1
+                continue
+            args.append(tok)
+            i += 1
+        while args and (args[0] in WRAPPERS
+                        or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", args[0])):
+            args.pop(0)
+            while args and args[0].startswith("-"):
+                args.pop(0)
+        if args:
+            cmd, rest = os.path.basename(args[0]), args[1:]
+            operands = [a for a in rest if a and not a.startswith("-")]
+            if cmd == "cd":
+                cwd = guard.resolve(operands[0] if operands else "~", cwd)
+            elif cmd in SHELLS and "-c" in rest[:-1]:
+                found = bash_hit(guard, rest[rest.index("-c") + 1], cwd, depth + 1)
+                if found:
+                    return found
+            elif cmd == "eval":
+                found = bash_hit(guard, " ".join(rest), cwd, depth + 1)
+                if found:
+                    return found
+            elif cmd in ALL_OPERANDS:
+                targets += [(a, cmd in TREE) for a in operands]
+            elif cmd in LAST_OPERAND:
+                if "-t" in rest[:-1]:
+                    targets.append((rest[rest.index("-t") + 1], cmd in TREE))
+                elif operands:
+                    dest = operands[-1]
+                    if len(operands) > 1 and os.path.isdir(guard.resolve(dest, cwd)):
+                        targets += [(os.path.join(dest, os.path.basename(src)), False)
+                                    for src in operands[:-1]]
+                    targets.append((dest, cmd in TREE))
+            elif cmd in IN_PLACE and any(
+                    a == "--in-place" or a.startswith("--in-place=")
+                    or re.match(r"^-[A-Za-z]*i", a) for a in rest):
+                targets += [(a, False) for a in operands]
+            elif cmd == "dd":
+                targets += [(a[3:], False) for a in rest if a.startswith("of=")]
+            elif cmd == "git" and operands and operands[0] in GIT_WRITES:
+                targets += [(a, False) for a in operands[1:]]
+                targets += [(a.split("=", 1)[1], False) for a in rest
+                            if a.startswith("--pathspec-from-file=")]
+            elif cmd == "find" and any(a in ("-delete", "-exec", "-execdir",
+                                             "-ok") for a in rest):
+                roots = []
+                for a in rest:
+                    if a.startswith("-") or a in ("!", "("):
+                        break
+                    roots.append(a)
+                targets += [(a, True) for a in roots or ["."]]
+            elif INTERPRETER.match(cmd) and (not operands or any(
+                    a in INLINE_FLAGS for a in rest)):
+                if WRITE_CALL.search(command):
+                    low = _fold(command)
+                    for p in PROTECTED:
+                        if _fold(p.rstrip("/")) in low:
+                            return p.rstrip("/")
+        for path, tree in targets:
+            found = guard.hit(path, cwd, tree)
+            if found:
+                return found
+    return None
+
+
+def _refuse(rel: str, how: str) -> int:
+    print(f"BLOCKED: {how} {rel}, which is the harness layer — operator-owned, "
+          f"agent-read-only. If the gate itself is wrong, stop and report it "
+          f"to the operator (see CLAUDE.md).", file=sys.stderr)
+    return 2
+
+
 def main() -> int:
     try:
         data = json.load(sys.stdin)
     except Exception:
         return 0  # malformed input: never block blindly
-    tool_input = data.get("tool_input") or {}
-    path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-    if not path:
+    if not isinstance(data, dict):
         return 0
-    root = os.path.abspath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-    rel = os.path.relpath(os.path.abspath(path), root).replace(os.sep, "/")
-    if _blocked(rel):
-        print(f"BLOCKED: {rel} is the harness layer — operator-owned, "
-              f"agent-read-only. If the gate itself is wrong, stop and "
-              f"report it to the operator (see CLAUDE.md).", file=sys.stderr)
-        return 2
-    return 0
+    tool_input = data.get("tool_input") or {}
+    guard = Guard(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    cwd = data.get("cwd") or guard.root
+    command = tool_input.get("command")
+    if data.get("tool_name") == "Bash" or isinstance(command, str):
+        found = bash_hit(guard, command or "", cwd)
+        return _refuse(found, "this command writes") if found else 0
+    path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    found = guard.hit(path, cwd)
+    return _refuse(found, "this edit targets") if found else 0
 
 
 if __name__ == "__main__":

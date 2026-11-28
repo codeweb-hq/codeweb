@@ -84,27 +84,146 @@ class TestHarnessFiles(unittest.TestCase):
 
 
 class TestProtectHook(unittest.TestCase):
-    def _run(self, file_path):
-        payload = json.dumps(
-            {"tool_name": "Edit", "tool_input": {"file_path": file_path}})
+    def _hook(self, payload, project=ROOT):
         return subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "hook-protect")],
-            input=payload, capture_output=True, text=True,
-            env={**os.environ, "CLAUDE_PROJECT_DIR": str(ROOT)})
+            input=json.dumps(payload), capture_output=True, text=True,
+            env={**os.environ, "CLAUDE_PROJECT_DIR": str(project)})
+
+    def _run(self, file_path, project=ROOT, tool="Edit"):
+        key = "notebook_path" if tool == "NotebookEdit" else "file_path"
+        return self._hook({"tool_name": tool, "cwd": str(project),
+                           "tool_input": {key: file_path}}, project)
+
+    def _bash(self, command):
+        return self._hook({"tool_name": "Bash", "cwd": str(ROOT),
+                           "tool_input": {"command": command}})
+
+    def assertBlocked(self, proc, what):
+        self.assertEqual(proc.returncode, 2, f"{what} was not blocked")
+        self.assertIn("BLOCKED", proc.stderr)
+
+    def assertAllowed(self, proc, what):
+        self.assertEqual(proc.returncode, 0,
+                         f"{what} was wrongly blocked: {proc.stderr}")
 
     def test_blocks_the_harness_layer(self):
         for path in ("scripts/check", ".claude/settings.json",
                      ".github/workflows/check.yml", ".githooks/pre-commit",
-                     "tests/harness/test_harness.py"):
-            proc = self._run(str(ROOT / path))
-            self.assertEqual(proc.returncode, 2, f"{path} was not blocked")
-            self.assertIn("BLOCKED", proc.stderr)
+                     "tests/harness/test_harness.py", "tests/harness",
+                     "scripts/spec_lint.py", "evals/run.py"):
+            self.assertBlocked(self._run(str(ROOT / path)), path)
+
+    def test_blocks_every_write_tool(self):
+        for tool in ("Write", "MultiEdit", "NotebookEdit"):
+            self.assertBlocked(self._run(str(ROOT / "scripts/check"), tool=tool), tool)
 
     def test_allows_the_product_layer(self):
-        for path in ("src/product.py", "tests/test_smoke.py", "SPEC.md",
-                     "DECISIONS.md", "evals/cases/example-upper.json"):
-            proc = self._run(str(ROOT / path))
-            self.assertEqual(proc.returncode, 0, f"{path} was wrongly blocked")
+        for path in ("scripts/check-consistency.mjs", "scripts/checker.mjs",
+                     "scripts/lib/tool-specs.mjs", "tests/doctor.test.mjs",
+                     "tests/harness-notes.md", "SPEC.md", "DECISIONS.md",
+                     "evals/cases/cli-help.json"):
+            self.assertAllowed(self._run(str(ROOT / path)), path)
+
+    # QA-13 / PLG-15: the manifest compare was case-sensitive and did not
+    # resolve symlinks, so these all reached the harness on macOS.
+    def test_blocks_case_variants(self):
+        for path in ("Scripts/check", "scripts/CHECK", ".GITHOOKS/pre-commit",
+                     "tests/Harness/test_harness.py", ".Claude/Settings.json"):
+            self.assertBlocked(self._run(str(ROOT / path)), path)
+
+    def test_blocks_dot_dot_and_relative_paths(self):
+        for path in (str(ROOT / "scripts/lib/../check"),
+                     str(ROOT / "scripts/./check"),
+                     "scripts/check", "./.githooks/pre-commit",
+                     "scripts/../tests/harness/test_harness.py"):
+            self.assertBlocked(self._run(path), path)
+
+    def test_blocks_symlinks_to_harness_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            link = Path(tmp) / "innocent.sh"
+            link.symlink_to(ROOT / "scripts" / "check")
+            self.assertBlocked(self._run(str(link)), "file symlink")
+            dirlink = Path(tmp) / "s"
+            dirlink.symlink_to(ROOT / "scripts")
+            self.assertBlocked(self._run(str(dirlink / "check")), "dir symlink")
+
+    def test_blocks_hard_links_to_harness_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hard = Path(tmp) / "copy"
+            try:
+                os.link(ROOT / "scripts" / "check", hard)
+            except OSError as e:
+                self.skipTest(f"hard links unavailable here: {e}")
+            self.assertBlocked(self._run(str(hard)), "hard link")
+
+    def test_blocks_bash_writes_to_harness_files(self):
+        for cmd in (
+                "sed -i '' s/x/y/ scripts/check",
+                "sed -i.bak 's/a/b/' scripts/spec_lint.py",
+                "perl -pi -e 's/a/b/' scripts/check",
+                "echo x > scripts/check",
+                "echo x >scripts/check",
+                "echo x > Scripts/CHECK",
+                "cat >> .claude/settings.json <<'EOF'\n{}\nEOF",
+                "printf x | tee -a scripts/hook-protect",
+                "cp /tmp/evil scripts/check",
+                "cp /tmp/evil.yml .github/workflows/check.yml",
+                "install -m 755 /tmp/x scripts/hook-check",
+                "mv scripts/check /tmp/x",
+                "rm -f scripts/check",
+                "rm -rf tests/harness",
+                "rm -rf tests",
+                "ln -sf /tmp/evil scripts/check",
+                "chmod -x .githooks/pre-commit",
+                "truncate -s 0 scripts/check",
+                "dd if=/dev/null of=scripts/check",
+                "git checkout other-branch -- scripts/check",
+                "git restore --source=HEAD~3 tests/harness/test_harness.py",
+                "true && echo x > scripts/check",
+                "cd scripts && echo x > check",
+                "sh -c 'echo x > scripts/check'",
+                'echo x > "$CLAUDE_PROJECT_DIR/scripts/check"',
+                "echo x > scripts/chec*",
+                "python3 -c \"open('scripts/check','w').write('')\"",
+                "node -e \"require('fs').writeFileSync('evals/run.py','')\""):
+            self.assertBlocked(self._bash(cmd), cmd)
+
+    def test_allows_bash_that_reads_or_runs_the_harness(self):
+        for cmd in (
+                "sh scripts/check",
+                "sh scripts/check > /tmp/gate.log 2>&1",
+                "sh scripts/check --prove-red 2>&1 | tail -5",
+                "cat scripts/check",
+                "sed -n 1,10p scripts/check",
+                "grep -n prove scripts/check",
+                "python3 scripts/spec_lint.py",
+                "python3 -m unittest discover -s tests -t . -q",
+                "cp scripts/check /tmp/check.bak",
+                "diff scripts/check /tmp/check.bak",
+                "git diff scripts/check",
+                "git log --oneline -- scripts/check",
+                "sed -i '' s/a/b/ scripts/check-consistency.mjs",
+                "echo x > tests/notes.txt",
+                "rm -rf tests/fixtures/tmp-thing",
+                "node --test tests/doctor.test.mjs",
+                "npm test"):
+            self.assertAllowed(self._bash(cmd), cmd)
+
+    def test_bash_is_wired_to_the_protect_hook(self):
+        settings = json.loads((ROOT / ".claude" / "settings.json")
+                              .read_text(encoding="utf-8"))
+        matchers = [h["matcher"] for h in settings["hooks"]["PreToolUse"]
+                    if "hook-protect" in json.dumps(h)]
+        tools = {t for m in matchers for t in m.split("|")}
+        self.assertTrue({"Edit", "Write", "MultiEdit", "NotebookEdit",
+                         "Bash"} <= tools, matchers)
+
+    def test_malformed_input_is_not_blocked(self):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "hook-protect")],
+            input="not json", capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0)
 
 
 class TestSpecLint(unittest.TestCase):
