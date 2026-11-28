@@ -1,5 +1,6 @@
 # FUNNEL §5 / RETENTION §4.5: the acquisition ledger — a weekly snapshot of the PUBLIC counters
-# the maintainer can ethically read (npm weekly downloads, stars/forks). GitHub traffic data
+# the maintainer can ethically read (npm weekly downloads, stars/forks, public code and issue
+# search). It is the sensor for CHARTER.md's "Market kill criteria". GitHub traffic data
 # expires in 14 days and npm shows only a point-in-time number; this series is the only way
 # acquisition/retention SHAPE ever becomes visible. No beacon, no user data — public APIs only.
 name: acquisition ledger
@@ -12,62 +13,38 @@ permissions:
 jobs:
   snapshot:
     runs-on: ubuntu-latest
+    # Worst case from bounded retries is ~29 min (7 requests x 2 capped waits + search spacing);
+    # each request also aborts after 30 s. 40 caps a hung run well below GitHub's 6 h default.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Append this week's public counters
         # Tokens arrive as env vars, never inline ${{ }} interpolation — the same rule the gate
         # Action follows: an interpolated secret is expanded into the script text before the shell
         # ever sees it. CODE_SEARCH_TOKEN is optional and resolves to '' when unset.
+        #
+        # T11.2 (PRD-02, PRD-22, CHARTER "Market kill criteria"): `snapshot` fetches every public
+        # payload and builds the row with the tested fetchLedgerSources and buildLedgerRow in
+        # scripts/render-acquisition.mjs.
+        #   - this repo is excluded by ${GITHUB_REPOSITORY} and both known names, so the project's
+        #     own gate workflow can never count as an external adopter
+        #   - openIssues comes from an issues-only search; open_issues_count includes PRs
+        #   - npm publish dates come from the public registry document, so release-spike weeks are
+        #     flagged and npmNonReleaseWeek carries only the weeks without a publish
+        #   - externalConfigRefs and externalIssueAuthors are the kill criteria's two numbers
+        # Every request's HTTP status is checked. A rate limit (429, or 403 with Retry-After) is
+        # retried up to 3 times with backoff, and the four searches are spaced 10 s apart: runs
+        # 43888621677 and 45226455033 recorded null from HTTP 429, not from a refused token. A
+        # failure is announced with its cause and recorded as null (NOT zero); two null weeks in a
+        # row fail the final step.
         env:
           CODE_SEARCH_TOKEN: ${{ secrets.CODE_SEARCH_TOKEN }}
           DEFAULT_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          NPM=$(curl -sf 'https://api.npmjs.org/downloads/point/last-week/@ghostlygawd/codeweb' || echo '{}')
-          REPO=$(curl -sf -H "Authorization: Bearer ${{ github.token }}" 'https://api.github.com/repos/${{ github.repository }}' || echo '{}')
-          # CHARTER non-goal 5, trigger arm 2 (">10 external repos on the gate Action") was
-          # UNMEASURED — the parked Teams tier's own trigger could never be observed firing
-          # (PLAN finding 6; REVENUE §2 defined it as countable via public code search).
-          # Public API only, same ethics as every other counter. Fail-soft: null on API error.
-          #
-          # Measured 2026-08-18 (run 32143218144): this search failed under the built-in token and
-          # the row recorded null, while the identical query answers 200 from a user token. `-sf`
-          # swallowed the status, so "search refused us" and "genuinely zero adoption" produced the
-          # same silent null — the counter could read unknown forever and nobody would notice.
-          # Now the status is captured and announced. CODE_SEARCH_TOKEN is the operator's opt-in
-          # override (the NPM_TOKEN/REPO_SETTINGS_TOKEN pattern: absent = falls back, never fails).
-          SEARCH_TOKEN="${CODE_SEARCH_TOKEN:-$DEFAULT_TOKEN}"
-          # `|| echo` would APPEND to the status curl already wrote (curl -w prints 000 on a
-          # transport failure), announcing an impossible "HTTP 000000". Swallow curl's non-zero
-          # exit instead and keep the single status it emitted.
-          GATE_CODE=$(curl -s -o /tmp/gate-search.json -w '%{http_code}' \
-            -H "Authorization: Bearer $SEARCH_TOKEN" -H "Accept: application/vnd.github+json" \
-            'https://api.github.com/search/code?q=%22codeweb-gate%22+path%3A.github%2Fworkflows+-repo%3AGhostlyGawd%2Fcodeweb&per_page=100' || true)
-          if [ "$GATE_CODE" = "200" ]; then
-            GATE=$(cat /tmp/gate-search.json)
-          else
-            GATE='{}'
-            echo "::warning::gate adoption search unavailable (HTTP $GATE_CODE) — gateReposExternal recorded as null (not measured, NOT zero). The built-in token has not worked for this search; set the CODE_SEARCH_TOKEN secret (a fine-grained PAT, no permissions required) to record a real count. See OPERATOR-ACTIONS.md §8."
-          fi
-          node -e '
-            const npm = JSON.parse(process.argv[1] || "{}"), repo = JSON.parse(process.argv[2] || "{}"), gate = JSON.parse(process.argv[3] || "{}");
-            const row = {
-              at: new Date().toISOString().slice(0, 10),
-              npmWeeklyDownloads: npm.downloads ?? null,
-              npmPeriodStart: npm.start ?? null,
-              npmPeriodEnd: npm.end ?? null,
-              stars: repo.stargazers_count ?? null,
-              forks: repo.forks_count ?? null,
-              openIssues: repo.open_issues_count ?? null,
-              // unique external repos referencing the gate in a workflow file (first page of 100
-              // matches — exact until adoption far exceeds the >10 trigger it exists to watch)
-              gateReposExternal: gate.total_count != null
-                ? new Set((gate.items || []).map((i) => i.repository && i.repository.full_name).filter(Boolean)).size
-                : null,
-            };
-            require("fs").appendFileSync("bench/acquisition-ledger.jsonl", JSON.stringify(row) + "\n");
-            console.log("appended:", JSON.stringify(row));
-          ' "$NPM" "$REPO" "$GATE"
+          # Accounts whose issues are not external demand. The human maintainer must be listed:
+          # the repo is org-owned and the org has no public members, so their author_association
+          # does not reliably read OWNER or MEMBER to the built-in token.
+          LEDGER_MAINTAINERS: rhen-bot,GhostlyGawd
+        run: node scripts/render-acquisition.mjs snapshot --repo "$GITHUB_REPOSITORY" --ledger bench/acquisition-ledger.jsonl
       - name: Render the public npm trend
         run: |
           set -euo pipefail
@@ -82,3 +59,6 @@ jobs:
           git add bench/acquisition-ledger.jsonl assets/metrics/npm-downloads.svg
           git diff --cached --quiet || git commit -m 'ledger: weekly acquisition snapshot [skip ci]'
           git push
+      # After the commit, so the null row still lands in the series before the job goes red.
+      - name: Fail if a demand counter has been unmeasured two weeks running
+        run: node scripts/render-acquisition.mjs check-measured bench/acquisition-ledger.jsonl

@@ -162,14 +162,11 @@ test('B9: terminal replay is evidence-backed, sanitized, and placed in the quick
   assert.doesNotMatch(terminal, /<circle|<ellipse|\brx="/);
 
   const readme = read('README.md');
-  const openingCommand = readme.indexOf('npx -y @ghostlygawd/codeweb .');
-  const downloadChart = readme.indexOf('assets/metrics/npm-downloads.svg');
   const quickstart = readme.indexOf('## Try it on your repo');
   const terminalReplay = readme.indexOf('assets/screens/zod-terminal-run.svg');
   const productDemo = readme.indexOf('## See it in action');
-  assert.ok(openingCommand > -1 && openingCommand < downloadChart, 'copyable npx command must precede the download chart');
   assert.ok(
     quickstart < terminalReplay && terminalReplay < productDemo,
-    'real terminal replay must support the quickstart without displacing the opening download chart',
+    'real terminal replay must support the quickstart',
   );
 });

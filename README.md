@@ -22,11 +22,6 @@
 npx -y @ghostlygawd/codeweb .
 ```
 
-<div align="center">
-<a href="https://codeweb-hq.github.io/codeweb/downloads.html"><img src="assets/metrics/npm-downloads.svg" alt="Latest seven-day npm download total with a line chart of completed daily downloads for @ghostlygawd/codeweb, generated from the public npm downloads API" width="100%"></a>
-<br><sub>The large number is the latest seven completed days; the line shows daily downloads. Package downloads are retrievals, not a count of users. Select the chart for the live data and reporting cutoff.</sub>
-</div>
-
 **Structural checks for AI code changes.** codeweb's gate builds
 the call graph before and after a change, then fails the pull request on three regressions: a new
 dependency cycle, a new body-confirmed duplication, or an existing non-exported symbol that

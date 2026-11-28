@@ -143,11 +143,57 @@ science (H22) stay parked, still gated on an explicit operator go per non-goal 7
 after the identity milestone lands. Candidates on the table: the measurement batch (P1+P3) ·
 edit-quality science (H22) · the next language (C/C++ is the loudest gap) · publish the
 free-forever/Teams boundary statement.~~)*
+*(**Dated 2026-11-28 (delegated owner, under ruling R1 of the 2026-11-28 owner delegation).**
+Next ends on **2027-02-28**. Its measurable exit is the Market kill criteria section below: if
+both thresholds are met on that date, Next closes as succeeded and the owner picks the following
+milestone; if either is unmet, Next closes as failed, feature work stops, and the pivot review
+runs. Until then the work follows R1's remediation order.)*
 
 **Not-now:** ~~Teams build~~ *(green-lit 2026-08-17 — non-goal 5)* · VS Code Marketplace
 *(reaffirmed 2026-08-17 — non-goal 6)* · daemon · embeddings · paper packaging ·
 new languages until their grammars clear provenance *(the bar itself is unchanged; its trusted
 sources gained the tree-sitter org releases, 2026-08-18 — non-goal 8)*.
+
+## Market kill criteria  *(ruled 2026-11-28, delegated owner)*
+Ruling R1 of the 2026-11-28 owner delegation (see Amendments) requires a dated market kill
+criterion before any new feature work. This is it. `SPEC.md`'s kill criteria are engineering
+tripwires; this one is about the market. It replaces nothing: the trigger struck from non-goal 5
+stays struck, and this criterion does not gate the Teams build. It decides whether feature work
+continues at all.
+
+**Deadline: 2027-02-28.** By that date codeweb must show both:
+1. **At least 25 external repos with the gate or MCP configured** (ledger field `externalConfigRefs`).
+2. **At least 5 external issue authors** (ledger field `externalIssueAuthors`).
+
+**If either is unmet on the deadline, feature work stops** and the owner runs a pivot review. Fixes
+to false claims, security and the trust boundary continue during the review; new features do not.
+The review ends in a dated ruling in this charter: continue under a new dated criterion, narrow
+the product, or wind it down.
+
+**How the numbers are measured.** Public, read-only signals only: no telemetry, and invariant 1
+is untouched. `.github/workflows/acquisition-ledger.yml` appends one row a week to
+`bench/acquisition-ledger.jsonl`, built by `buildLedgerRow` in `scripts/render-acquisition.mjs`:
+- `externalConfigRefs` counts distinct public repos, other than this one under either of its
+  names, that name `@ghostlygawd/codeweb` in an MCP config (`.mcp.json`, `mcp.json`,
+  `claude_desktop_config.json`), `.claude/settings.json`, `.claude/settings.local.json`,
+  `.codex/config.toml`, `package.json` or a GitHub workflow, plus repos whose workflows reference
+  `codeweb-gate`. The source is GitHub code search. Forks, and directory and scraper pages that
+  only mention the package, do not count. One page of 100 results is read, so above 100 the count
+  is a lower bound.
+- `externalIssueAuthors` counts distinct authors of issues (not pull requests) in this repo,
+  cumulative. Maintainers, bots, members and collaborators are excluded, and so are issues closed
+  as not planned or labelled spam or invalid. The count errs low on purpose.
+- `npmNonReleaseWeek` is context, not a criterion. It holds the npm weekly downloads when no
+  version was published in that week's window, and null otherwise, because release weeks are
+  registry mirrors pulling the new version, not demand.
+
+Baseline, measured 2026-11-28 with these rules against the public APIs: 0 external repos
+configured, 1 external issue author.
+
+`.github/workflows/weekly-vitals.yml` prints progress against both numbers and the last eight
+ledger rows every Monday, and fails once the deadline passes with either unmet. A null in any of
+the demand fields for two weeks running fails the ledger job, so "not measured" cannot pass for
+"no adoption".
 
 ## Amendments
 
@@ -186,6 +232,9 @@ stop-and-ask step for this program only. Each is dated and attributed to the del
 
 **Untouched by the 2026-11-28 rulings:** the problem, user and job lines, the headline, the
 invariants, the free-forever boundary, and non-goals 1 to 4 and 6 to 10.
+
+**R1's kill criterion landed 2026-11-28** (delegated owner): see Market kill criteria, and the
+dated exit added under Next.
 
 ### 2026-09-05 — product clarity implementation *(user-authorized)*
 The user requested a specification, task list, independent validation, implementation,
