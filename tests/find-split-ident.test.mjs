@@ -46,10 +46,11 @@ test('splitIdent: identical to the old split on random strings (property test)',
   }
 });
 
-test('splitIdent: linear on long uppercase runs (200k chars in well under a second)', () => {
-  for (const s of ['A'.repeat(200_000), 'AB'.repeat(100_000) + 'c', ('ABC'.repeat(1000) + 'd').repeat(60)]) {
-    const t0 = Date.now();
-    splitIdent(s);
-    assert.ok(Date.now() - t0 < 500, `${s.length} chars took ${Date.now() - t0} ms`);
+// QA-07: no wall-clock budget. At 2M characters the linear split takes milliseconds and the old
+// quadratic regex would take tens of minutes (it took 15 s at 200k), so finishing is the
+// assertion and the test timeout turns a regression into a red test instead of a hung suite.
+test('splitIdent: linear on long uppercase runs (2M chars finish; the quadratic regex never would)', { timeout: 60_000 }, () => {
+  for (const s of ['A'.repeat(2_000_000), 'AB'.repeat(1_000_000) + 'c', ('ABC'.repeat(1000) + 'd').repeat(600)]) {
+    assert.ok(Array.isArray(splitIdent(s)), `${s.length} chars split`);
   }
 });

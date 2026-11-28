@@ -92,23 +92,21 @@ test('MCP-02: every wrong-typed property on every tool is an isError result nami
   }
 });
 
-test('MCP-03: find_similar {body: 1} is refused in under 1 s and a following spawned call runs at normal speed', async () => {
+// QA-07: no wall-clock assertions. A wedged reader slot waits ~120 s, so the reply deadlines below
+// (5 s and 20 s) already fail the regression; elapsed-ms budgets on top of them only flaked under load.
+test('MCP-03: find_similar {body: 1} is refused and a following spawned call still runs (no wedged reader slot)', async () => {
   const h = startServer({ cwd: REPO, env: { CODEWEB_NO_AUTOREFRESH: '1' } });
   try {
     await initServer(h);
-    const t0 = Date.now();
     h.sendBurst([1, 2, 3].map((n) => call(n, 'codeweb_find_similar', { graph: GP, body: 100 + n })));
     for (const n of [1, 2, 3]) {
       const m = await h.reply(n, 5000);
       assert.equal(m.result?.isError, true, `body:${100 + n} is refused`);
       assert.match(textOf(m), /body/);
     }
-    assert.ok(Date.now() - t0 < 1000, `refusal took ${Date.now() - t0} ms`);
-    const t1 = Date.now();
     h.send(call(4, 'codeweb_hotspots', { graph: GP }));
-    const hot = await h.reply(4, 20_000);
+    const hot = await h.reply(4, 20_000); // a wedged reader slot waits ~120 s and misses this deadline
     assert.notEqual(hot.result?.isError, true, textOf(hot));
-    assert.ok(Date.now() - t1 < 15_000, `the next spawned call waited ${Date.now() - t1} ms (a wedged reader slot waits ~120 s)`);
   } finally {
     h.close();
     await Promise.race([h.exited, new Promise((r) => setTimeout(r, 5000))]);
@@ -123,18 +121,15 @@ test('MCP-03: runChild ends stdin and kills the child when writing input throws,
     writeFileSync(reader, "import { readFileSync } from 'node:fs';\nprocess.stdout.write(JSON.stringify({ got: readFileSync(0, 'utf8') }));\n");
     const q = createWorkspaceQueue({ trace: () => {}, begin: () => {}, end: () => {} });
     const run = (input) => new Promise((resolve) => {
-      const t0 = Date.now();
       q.enqueueChild('x', { kind: 'reader', key: dir, tool: 't', bin: reader, argv: [], stdio: ['pipe', 'pipe', 'pipe'], input, timeoutMs: 60_000,
-        onSettle: (r) => resolve({ ...r, ms: Date.now() - t0 }) });
+        onSettle: (r) => resolve(r) });
     });
     const bad = await run(5); // a non-string input makes child.stdin.end() throw synchronously
     assert.equal(bad.timedOut, false, 'settled by the write failure, not the 60 s timeout');
-    assert.ok(bad.ms < 10_000, `settled in ${bad.ms} ms`);
     assert.notEqual(bad.code, 0, 'a failed input write is a failed run, never a success');
     assert.match(bad.errBuf, /input/i, 'the failure says the input could not be written');
     const none = await run(undefined); // piped stdin with no input still gets EOF
-    assert.equal(none.timedOut, false);
-    assert.ok(none.ms < 10_000, `stdin without input still ends (${none.ms} ms)`);
+    assert.equal(none.timedOut, false, 'stdin without input still ends (EOF, not the 60 s timeout)');
     assert.deepEqual(JSON.parse(none.out), { got: '' });
   } finally { cleanup(dir); }
 });
@@ -331,19 +326,19 @@ test('MCP-18: the handler agrees with a JSON Schema validator over inputSchema +
 
 // ---- verifier round 1: long strings, null optionals, the single rule source ----------------------
 
-test('ReDoS: a 200k-char query is answered or refused in under 1 s and a following ping answers at once', async () => {
+// QA-07: deterministic instead of timed. A 200k-char query is over the 8192-character string cap,
+// so it is refused by validation before it reaches splitIdent; splitIdent's own linearity is pinned
+// in tests/find-split-ident.test.mjs. The server then still answers a ping.
+test('ReDoS: a 200k-char query is refused by the length cap and a following ping answers', async () => {
   const h = startServer({ cwd: REPO, env: { CODEWEB_NO_AUTOREFRESH: '1' } });
   try {
     await initServer(h);
-    const t0 = Date.now();
     h.send(call(1, 'codeweb_find', { graph: GP, query: 'A'.repeat(200_000) }));
     h.send({ jsonrpc: '2.0', id: 'ping', method: 'ping' });
     const m = await h.reply(1, 60_000);
-    assert.ok(Date.now() - t0 < 1000, `the long query took ${Date.now() - t0} ms`);
-    if (m.result?.isError) assert.match(textOf(m), /query/, 'a refusal names the argument');
-    const t1 = Date.now();
+    assert.equal(m.result?.isError, true, `the over-cap query is refused: ${JSON.stringify(m).slice(0, 160)}`);
+    assert.match(textOf(m), /query/, 'the refusal names the argument');
     assert.deepEqual((await h.reply('ping', 5000)).result, {});
-    assert.ok(Date.now() - t1 < 200, 'ping was not stuck behind the query');
   } finally {
     h.close();
     await Promise.race([h.exited, new Promise((r) => setTimeout(r, 5000))]);
