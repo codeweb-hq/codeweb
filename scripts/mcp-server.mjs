@@ -18,7 +18,7 @@
 // protocol, and every trace write is try/catch-guarded (a client may close stderr — the #29 lesson).
 
 import { createInterface } from 'node:readline';
-import { readFileSync, existsSync, writeFileSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { dirname, join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGraph, resolveSymbol, suggestSymbols, findingBuckets, bucketsLine } from './lib/graph-ops.mjs';
@@ -38,7 +38,7 @@ import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './l
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
 import { argumentProblem, crossArgumentProblem } from './lib/arg-schema.mjs'; // MCP-02/MCP-18: validation reads the published schema + RULES
 import { discoverGraph, discoverUnsupported, NO_GRAPH, cachedGraph, staleOnce, useAllowedRoots } from './lib/mcp-graphs.mjs'; // D2: graph serving state
-import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot } from './lib/trust.mjs'; // MCP-06/MCP-09: where reads and writes may go
+import { allowedRoots, broadImplicitRoot, confineToRoots, trustGraphRoot, safeWrite } from './lib/trust.mjs'; // MCP-06/MCP-09/SEC-06: where reads and writes may go
 import { createWorkspaceQueue, queueKeyFor, WRITER_TOOLS } from './lib/mcp-queue.mjs'; // D2: the I1-I7 queue
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -124,7 +124,6 @@ function trace(ev, obj) {
   try { process.stderr.write(JSON.stringify({ ev, ...obj }) + '\n'); } catch { /* client closed stderr */ }
 }
 
-const atomicWriteJson = (p, obj) => writeFileSync(p, JSON.stringify(obj)); // marker-sized writes only
 
 // D1: the six query tools' interface lives in lib/tool-specs.mjs — one declaration, two
 // transports (query.mjs derives its mode flags from the same specs). Derived, never restated.
@@ -382,7 +381,7 @@ function handleMap(id, args, meta) {
       // memory. Leave a marker the NO_GRAPH path reads, so the next session routes straight to
       // the agent fallback instead of hitting the same wall. Best-effort.
       if (/no supported source files/.test(errBuf || '')) {
-        try { atomicWriteJson(join(out, 'unsupported.json'), { at: new Date().toISOString(), reason: 'no supported source files', hint: 'use the /codeweb agent fallback (agent-based mapping); delete this file to retry codeweb_map' }); } catch { /* marker only */ }
+        try { safeWrite(out, 'unsupported.json', JSON.stringify({ at: new Date().toISOString(), reason: 'no supported source files', hint: 'use the /codeweb agent fallback (agent-based mapping); delete this file to retry codeweb_map' })); } catch { /* marker only (SEC-06: refused in a symlinked workspace) */ }
         // ERRORS.md #2/R2: this is the FIRST MCP error on any unsupported-language or wrong-root
         // repo — say the marker path's own words now instead of a beheaded stderr tail whose only
         // surviving hint was a flag this tool cannot even pass.
@@ -415,7 +414,9 @@ function handleMap(id, args, meta) {
     reply(id, { content: [{ type: 'text', text: JSON.stringify({ ok: analysis?.status !== 'incomplete', ...(analysis ? { analysis } : {}), graph: graphPath, summary: `mapped ${target}: ${stats}`, artifacts: { report: join(out, 'report.html'), optimize: join(out, 'optimize.md') } }) }] });
   };
   // map is a WRITER keyed by resolve(out) — two maps on one out serialize; queued readers wait (I2).
-  enqueueChild(id, { kind: 'writer', key: out, tool: 'codeweb_map', bin: scriptOf('run.mjs'), argv: ['--out-dir', out, '--', target], stdio: ['ignore', 'ignore', 'pipe'], timeoutMs: 300_000, onStderr, onSettle });
+  // SEC-06: only a caller-chosen out is passed as --out-dir; the default <target>/.codeweb is vetted
+  // as a default, so a committed .codeweb symlink is refused instead of written through.
+  enqueueChild(id, { kind: 'writer', key: out, tool: 'codeweb_map', bin: scriptOf('run.mjs'), argv: [...(args.out ? ['--out-dir', out] : []), '--', target], stdio: ['ignore', 'ignore', 'pipe'], timeoutMs: 300_000, onStderr, onSettle });
 }
 
 // THE spawned-tool reply shaper (shared by the generic tool path and the #33 diff spawn fallback):

@@ -18,12 +18,13 @@ import { execFileSync } from 'node:child_process';
 import { structuralRegressions, regressionsAgainstSummary } from '../scripts/lib/graph-ops.mjs';
 import { loadHookBaseline } from '../scripts/lib/hook-baseline.mjs';
 import { bump, correlateEdit } from '../scripts/lib/stats.mjs';
-import { atomicWrite, sameFile } from '../scripts/lib/cli.mjs';
+import { sameFile } from '../scripts/lib/cli.mjs';
 import { hookFileInScope, readHookGraph, hookIssue, formatHookIssue } from '../scripts/lib/hook-evidence.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EXTRACT = join(HERE, '..', 'scripts', 'extract-symbols.mjs');
 import { SRC_RE, SCAN_CACHE_NAME, findTarget } from '../scripts/lib/cli.mjs'; // Spec E: one truth (was a stale local copy missing five languages)
+import { safeWritePath } from '../scripts/lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
 
 
 // Incremental: THE per-file scan cache (finding 17: one shared name — the hook used its own
@@ -120,7 +121,7 @@ export function dedupeFlags(baselinePath, out) {
     const keys = [...out.newCycles.map(keyOfCycle), ...out.lostCallers.map((id) => 'lost:' + id)];
     const fresh = new Set(keys.filter((k) => !known.has(k)));
     for (const k of keys) known.add(k);
-    atomicWrite(p, JSON.stringify({ baseline: cur, keys: [...known].sort() }));
+    safeWritePath(p, JSON.stringify({ baseline: cur, keys: [...known].sort() }));
     if (!fresh.size) return null; // everything here was already surfaced against this baseline
     return {
       ...out,

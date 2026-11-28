@@ -12,7 +12,8 @@ import { resolve } from 'node:path';
 import { parseLcov, parseIstanbul, annotateCoverage } from './lib/coverage.mjs';
 
 const USAGE = 'usage: coverage.mjs <graph.json> <lcov.info|coverage-final.json> [more...] [--json]';
-import { die, emitJson, emitText, finish, loadGraph, atomicWrite, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, emitText, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
 
 // finding #39: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy (reject with usage, exit 2).
 const { opts: { json }, pos } = parseArgs(process.argv.slice(2), {
@@ -45,7 +46,7 @@ for (const reportPath of pos.slice(1)) {
 }
 
 const summary = annotateCoverage(graph, covFiles, labels.join('+'));
-atomicWrite(abs, JSON.stringify(graph)); // finding #42: compact (was the last pretty-printed graph.json — 20.6 → 13.0 MB)
+safeWritePath(abs, JSON.stringify(graph)); // finding #42: compact (was the last pretty-printed graph.json — 20.6 → 13.0 MB)
 
 const line = `codeweb coverage: ${summary.filesMapped} file(s) mapped, ${summary.symbolsCovered}/${summary.symbolsSeen} instrumented symbol(s) covered — annotated ${abs}`;
 if (json) { emitJson({ ok: true, graph: abs, ...summary, note: 'explain/tests/context answers now carry measured-coverage facts; re-annotate after codeweb_refresh' }); }

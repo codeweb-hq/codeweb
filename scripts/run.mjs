@@ -20,8 +20,9 @@
 // works and `codeweb . 2>/dev/null` shows the results, like every other tool in the fleet.
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, existsSync, readFileSync, statSync } from 'node:fs';
-import { atomicWrite, SCAN_CACHE_NAME, parseArgs } from './lib/cli.mjs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { SCAN_CACHE_NAME, parseArgs } from './lib/cli.mjs';
+import { ensureWorkspace, safeWrite } from './lib/trust.mjs'; // SEC-06: no write follows a symlink out of the workspace
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
 import { recordMap } from './lib/stats.mjs';                   // RETENTION §4: firstMapAt/lastMapAt/mapCount
@@ -122,16 +123,18 @@ if (opts.coverage && !existsSync(resolve(opts.coverage))) {
 // orphaned maps in the npx cache where nothing could ever find them.
 // CLI.md 7.2: created only AFTER the target validation above — mkdirSync({recursive}) on an
 // unvalidated <SRC> would fabricate the missing target directory itself just to die inside it.
-const ws = opts.outDir ? resolve(opts.outDir) : join(opts.src, '.codeweb');
-mkdirSync(ws, { recursive: true });
+// SEC-06: a cloned repo can commit `.codeweb` (or a file inside it) as a symlink that points
+// outside the repo. ensureWorkspace refuses that before anything is written; an explicit
+// --out-dir may be a link the user made, and its real path is what the stages write into.
+const { ws, problem: wsProblem } = ensureWorkspace(opts.outDir ? resolve(opts.outDir) : join(opts.src, '.codeweb'), { explicitOutDir: !!opts.outDir, target: opts.src });
+if (wsProblem) { console.error(`[run] ${wsProblem}`); process.exit(2); }
 // RETENTION R6: the workspace self-declares what is cache and what is MEMORY. `rm -rf .codeweb`
 // is the natural clean-rebuild move — and it used to destroy the only two non-regenerable
 // artifacts (annotations.json = triaged judgement, history.jsonl = the progression ledger).
 // With this contract in place, git-tracked cleanup has a safe boundary. Never overwritten.
 try {
-  const gi = join(ws, '.gitignore');
-  if (!existsSync(gi)) {
-    atomicWrite(gi, [
+  if (!existsSync(join(ws, '.gitignore'))) {
+    safeWrite(ws, '.gitignore', [
       '# codeweb workspace — everything here is regenerable cache EXCEPT the whitelisted memory:',
       '# commit annotations.json (team judgement) and history.jsonl (progression); stats.json stays local.',
       '*',
@@ -225,7 +228,8 @@ const levers = Object.keys(process.env)
 const memoKey = createHash('sha1')
   .update(`v${MEMO_VERSION}|${levers}|`).update(readFileSync(join(ws, 'fragment.json')))
   .digest('hex');
-const memoPath = join(ws, '.stages.json');
+const MEMO_NAME = '.stages.json';
+const memoPath = join(ws, MEMO_NAME);
 const sha1hex = (buf) => createHash('sha1').update(buf).digest('hex');
 // Round 2, finding #19 (T-19.3): the memo records {s: byteLen, h: sha1} per output, hashed from
 // each output's FINAL bytes (post-rename) just before the memo write. Reuse then requires the key
@@ -299,7 +303,7 @@ if (reusable) {
     try {
       const outputs = {};
       for (const f of STAGE_OUTPUTS) { const b = readFileSync(join(ws, f)); outputs[f] = { s: b.length, h: sha1hex(b) }; }
-      atomicWrite(memoPath, JSON.stringify({ key: memoKey, at: new Date().toISOString(), outputs, ...(banner ? { banner } : {}) }) + '\n');
+      safeWrite(ws, MEMO_NAME, JSON.stringify({ key: memoKey, at: new Date().toISOString(), outputs, ...(banner ? { banner } : {}) }) + '\n');
     } catch { /* memo is best-effort */ }
   }
 }

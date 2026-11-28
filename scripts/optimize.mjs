@@ -29,7 +29,8 @@ import { normalizeGraph, buildIndex, callersOf, impactOf, fileCycles, applyEdit,
 
 const USAGE = 'usage: optimize.mjs <graph.json> [--json] [--json-out <file>] [--out <optimize.md>]   (or set CODEWEB_WS)';
 import { BANDS } from './lib/shingles.mjs';
-import { die, emitJson, finish, loadGraph, atomicWrite, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
 const READY_BODYSIM = BANDS.high; // body-confirmed "high" floor — THE band (lib/shingles.mjs, finding 27)
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
@@ -146,10 +147,10 @@ if (outMd) {
     section('Blocked — the gate would reject a naive merge', 'The simulated merge introduces a new file-level dependency cycle. Host the canonical in a neutral module first, then route both sides there.', 'blocked'),
     section('Judgement calls — read before acting', 'Drifted copies, merely-structural confidence, or non-duplicate-logic findings (the tier the JSON calls `review`).', 'review'),
   ].join('\n');
-  atomicWrite(resolve(outMd), md);
+  safeWritePath(resolve(outMd), md);
 }
 
-if (jsonOut) atomicWrite(resolve(jsonOut), JSON.stringify(payload) + '\n');
+if (jsonOut) safeWritePath(resolve(jsonOut), JSON.stringify(payload) + '\n');
 
 if (json) { emitJson(payload); } else if (jsonOut) { finish(); } else {
 

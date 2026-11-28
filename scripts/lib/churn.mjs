@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnGit } from './external-tools.mjs';
-import { atomicWrite } from './cli.mjs';
+import { safeWritePath } from './trust.mjs'; // SEC-06: workspace writes never follow a symlink
 
 export const CHURN_WINDOW = 5000; // commits
 
@@ -33,6 +33,6 @@ export function churnFromGit(root, { cacheDir = null, maxCommits = CHURN_WINDOW 
   const counts = {};
   const r = git(['log', `--max-count=${maxCommits}`, '--format=', '--name-only']);
   if (r.status === 0) for (const f of r.stdout.split(/\r?\n/)) if (f.trim()) counts[f.trim()] = (counts[f.trim()] || 0) + 1;
-  if (cachePath && r.status === 0) { try { atomicWrite(cachePath, JSON.stringify({ head: headSha, window: maxCommits, counts })); } catch { /* cache is best-effort */ } }
+  if (cachePath && r.status === 0) { try { safeWritePath(cachePath, JSON.stringify({ head: headSha, window: maxCommits, counts })); } catch { /* cache is best-effort */ } }
   return counts;
 }

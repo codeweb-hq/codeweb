@@ -18,10 +18,10 @@
 // buildSimilarIndex stamp their own version; brief keeps the caller-written v1 the loader checks) —
 // never a fresh literal here for the ones a lib owns.
 
-import { existsSync, statSync, rmSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { sourceReader, atomicWrite } from './cli.mjs';
-import { checkGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: sidecars read source only through a verified root
+import { existsSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { sourceReader } from './cli.mjs';
+import { safeWrite, safeRemove, checkGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: sidecars read source only through a verified root; SEC-06: writes never follow a symlink
 import { buildIndex } from './graph-ops.mjs';
 import { buildBrief } from './brief-core.mjs';
 import { buildIndexLite, SIDECAR_NAME } from './index-lite.mjs';
@@ -53,21 +53,21 @@ export function writeSidecars(absGraphPath, graph) {
     if ((graph.meta?.root ?? null) !== root) graph = { ...graph, meta: { ...graph.meta, root } };
     const reader = sourceReader(root);
     // brief.json — the SessionStart payload; version literal is the loader's contract (brief-sidecar.mjs).
-    atomicWrite(join(dir, BRIEF_SIDECAR), JSON.stringify({ version: 1, stamp, brief: buildBrief(graph, buildIndex(graph)) }));
+    safeWrite(dir, BRIEF_SIDECAR, JSON.stringify({ version: 1, stamp, brief: buildBrief(graph, buildIndex(graph)) }));
     written.push('brief');
     // index-lite.json — the pre-edit hook's slim sidecar (its version is owned by buildIndexLite).
-    atomicWrite(join(dir, SIDECAR_NAME), JSON.stringify(buildIndexLite(graph, stamp, reader)));
+    safeWrite(dir, SIDECAR_NAME, JSON.stringify(buildIndexLite(graph, stamp, reader)));
     written.push('index-lite');
     // stale-stamps.json (R3) — {root, sources, dirs} so the SessionStart hook can run the
     // change-based staleness sweep at the sidecar boot floor (never parsing the multi-MB graph).
-    atomicWrite(join(dir, STALE_SIDECAR), JSON.stringify({ version: 1, stamp, root: graph.meta?.root || null, sources: graph.meta?.sources || null, dirs: graph.meta?.dirs || null }));
+    safeWrite(dir, STALE_SIDECAR, JSON.stringify({ version: 1, stamp, root: graph.meta?.root || null, sources: graph.meta?.sources || null, dirs: graph.meta?.dirs || null }));
     written.push('stale-stamps');
     // similar-index.json — find-similar's shingle sets (version owned by buildSimilarIndex / v2).
     if (graph.meta?.root && existsSync(graph.meta.root)) {
-      atomicWrite(join(dir, SIMILAR_SIDECAR), JSON.stringify(buildSimilarIndex(graph, stamp, reader)));
+      safeWrite(dir, SIMILAR_SIDECAR, JSON.stringify(buildSimilarIndex(graph, stamp, reader)));
       written.push('similar-index');
     } else {
-      rmSync(join(dir, SIMILAR_SIDECAR), { force: true }); // root gone → remove, never serve a stale file
+      safeRemove(dir, SIMILAR_SIDECAR); // root gone → remove, never serve a stale file
       written.push('similar-index removed');
     }
   } catch { /* the consumers fall back to their live paths — a sidecar failure must not fail the caller */ }

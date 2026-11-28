@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: refresh.mjs [graph.json] [--cache <path>] [--snapshot | --baseline] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
-import { die, emitJson, finish, atomicWrite, SCAN_CACHE_NAME, loadGraph, parseArgs } from './lib/cli.mjs';
-import { checkGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
+import { die, emitJson, finish, SCAN_CACHE_NAME, loadGraph, parseArgs } from './lib/cli.mjs';
+import { safeWritePath, checkGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
 import { analysisSummary } from './lib/analysis-completeness.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
@@ -46,7 +46,7 @@ if (rootProblem) die(`cannot refresh: ${rootProblem}`, 2);
 // MCP-only client can complete the prescribed loop (refresh {snapshot:true} → diff {before:"prev"})
 // without a shell copy step. Written first (atomic), from the exact bytes just read.
 const prevPath = join(dirname(abs), 'graph.prev.json');
-if (snapshot) atomicWrite(prevPath, rawBefore);
+if (snapshot) safeWritePath(prevPath, rawBefore);
 
 if (!root) die(`cannot refresh: graph.meta.root is missing or not on disk (got ${(graph.meta && graph.meta.root) || 'none'}) — refresh re-extracts from the recorded target root`, 2);
 
@@ -80,11 +80,11 @@ const updated = {
 const hadCoverage = !!updated.meta.coverage;
 if (hadCoverage) delete updated.meta.coverage;
 const updatedJson = JSON.stringify(updated);
-atomicWrite(abs, updatedJson); // finding 3: a SIGTERM mid-write (MCP's 60s timeout) must not truncate the graph
+safeWritePath(abs, updatedJson); // finding 3: a SIGTERM mid-write (MCP's 60s timeout) must not truncate the graph
 // AC-23: save the freshly extracted PRE-EDIT map only on an explicit baseline request.
 // Ordinary/automatic refreshes and legacy --snapshot never touch this separate file.
 const baselinePath = join(dirname(abs), 'graph.baseline.json');
-if (baseline) atomicWrite(baselinePath, updatedJson);
+if (baseline) safeWritePath(baselinePath, updatedJson);
 
 // Round 2, finding #18a: refresh re-baselines the post-edit hook's sidecar — `h`/`s` from the
 // in-memory string just written (free), `m` from a post-rename stat. Best-effort by contract.

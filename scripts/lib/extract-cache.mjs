@@ -4,7 +4,7 @@
 // stage that owns each product (extract-scan / extract-bind / extract-derive).
 
 import { join, resolve } from 'node:path';
-import { atomicWrite } from './cli.mjs'; // finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
+import { safeWritePath } from './trust.mjs'; // SEC-06 (no symlink is followed); finding 3: cache/fragment writes are rename-atomic (hooks + refresh read them concurrently)
 import { sha1 } from './hash.mjs';
 
 /**
@@ -71,6 +71,6 @@ export function writeScanCache(cachePath, newCache, { absByRel, fileSyms, resolv
       // edges in memory (the edge loop (re)assigns them each run), encoded here in one pass.
       if (e.edges) { const enc = encodeEntryEdges(e.edges); e.ids = enc.ids; e.edges = enc.edges; }
     }
-    atomicWrite(resolve(cachePath), JSON.stringify(newCache));
+    safeWritePath(resolve(cachePath), JSON.stringify(newCache));
   } catch { /* cache is best-effort */ }
 }
