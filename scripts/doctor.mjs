@@ -124,7 +124,7 @@ export function runDoctor({ target = '.', graph = null, json = false } = {}) {
 }
 
 
-import { getClientRecipe, inspectClientConfig } from './lib/client-setup.mjs';
+import { getClientRecipe, inspectClientConfig, npxCommand, packageSpec, pinWarning } from './lib/client-setup.mjs';
 
 export function runDoctorCommand(args = process.argv.slice(2)) {
   // Preserve explicit-target diagnostics; bare doctor performs the full setup check.
@@ -166,7 +166,7 @@ try {
   if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) throw new Error('shape');
   trustGraphRoot(graph, graphPath);
   add('graph', 'pass', 'A readable graph with nodes and edges is present.');
-} catch { add('graph', 'fail', 'No valid graph is available. Run: npx -y @ghostlygawd/codeweb .'); }
+} catch { add('graph', 'fail', `No valid graph is available. Run: ${npxCommand()} .`); }
 const sources = graph?.meta?.sources;
 const stamped = sources && typeof sources === 'object' && !Array.isArray(sources) && Object.keys(sources).length > 0
   && Object.values(sources).every(st => st && Number.isFinite(st.s) && Number.isFinite(st.m));
@@ -183,6 +183,8 @@ if (opts.client) {
   try { result = inspectClientConfig(getClientRecipe(opts.client), readFileSync(resolve(opts.config), 'utf8')); }
   catch { result = { status: 'fail', message: 'Cannot read the supplied configuration file.' }; }
   add('configuration', result.status, result.message);
+  // CLI-22: the unpinned recipe still launches, but runs whatever npm serves as latest on each start.
+  if (result.pinned === false) add('pin', 'warn', `The recipe has no fixed version (none, or a dist-tag such as latest), so each client start runs whatever npm serves for it. Pin it: replace the package with ${packageSpec()}.`, false);
 }
 // CLI-26: version skew and incomplete analysis, from the same diagnosis --doctor prints.
 const setup = diagnoseSetup({ graphPath: opts.graph });
@@ -193,6 +195,8 @@ if (incompleteIssue) add('analysis', 'warn', incompleteIssue.next, false);
 else if (setup.graph.analysis) add('analysis', 'pass', 'The map records no known extraction limits.', false);
 add('editor', 'unknown', 'Editor connection is unverified. A local server check does not establish an editor connection. Run a caller query in your client.', false);
 const ok = checks.every(check => !check.required || check.status === 'pass');
+// CLI-22: a check that prints a codeweb command says so when the command cannot be pinned.
+if (checks.some(check => check.message.includes('@ghostlygawd/codeweb'))) { const unpinned = pinWarning(); if (unpinned) console.error(unpinned); }
 const report = { ...setup, ok, checks, editorConnection: 'unverified' };
 if (opts.json) emitJson(report, ok ? 0 : 2);
 else emitText(checks.map(check => `${check.status.toUpperCase()} ${check.name}: ${check.message}`).join('\n'), ok ? 0 : 2);

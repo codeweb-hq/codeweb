@@ -58,12 +58,12 @@
     </div>
     <h2>1. Map your project</h2>
     <p>Run this package command from the project directory. It creates <code>.codeweb/graph.json</code> and a supporting <code>.codeweb/report.html</code>.</p>
-<pre><code>npx -y @ghostlygawd/codeweb .</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@0.16.0 .</code></pre>
     <p>For a temporary evaluation, use this npx command without a permanent installation.</p>
     <h2 id="other-clients">2. Choose your client</h2>
     <p>Select the client that your agents use. Add the displayed entry to its configuration; preserve your other server entries.</p>
     <label for="setup-client">MCP client</label>
-    <select id="setup-client"><option value="claude">Claude Code</option><option value="cursor">Cursor</option><option value="windsurf">Windsurf</option><option value="gemini">Gemini CLI</option><option value="codex">Codex</option></select>
+    <select id="setup-client" data-package="@ghostlygawd/codeweb@0.16.0"><option value="claude">Claude Code</option><option value="cursor">Cursor</option><option value="windsurf">Windsurf</option><option value="gemini">Gemini CLI</option><option value="codex">Codex</option></select>
     <div class="setup-recipe" data-setup-client="claude" data-config-path=".mcp.json">
       <h3>Claude Code</h3>
       <p>Add the json entry to <code>.mcp.json</code>. Merge it with existing settings.</p>
@@ -74,7 +74,7 @@
       "args": [
         "-y",
         "-p",
-        "@ghostlygawd/codeweb",
+        "@ghostlygawd/codeweb@0.16.0",
         "codeweb-mcp"
       ]
     }
@@ -92,7 +92,7 @@
       "args": [
         "-y",
         "-p",
-        "@ghostlygawd/codeweb",
+        "@ghostlygawd/codeweb@0.16.0",
         "codeweb-mcp"
       ]
     }
@@ -110,7 +110,7 @@
       "args": [
         "-y",
         "-p",
-        "@ghostlygawd/codeweb",
+        "@ghostlygawd/codeweb@0.16.0",
         "codeweb-mcp"
       ]
     }
@@ -128,7 +128,7 @@
       "args": [
         "-y",
         "-p",
-        "@ghostlygawd/codeweb",
+        "@ghostlygawd/codeweb@0.16.0",
         "codeweb-mcp"
       ]
     }
@@ -141,12 +141,12 @@
       <p>Add the toml entry to <code>~/.codex/config.toml</code>. Merge it with existing settings.</p>
       <pre tabindex="0" aria-label="Codex recipe"><code>[mcp_servers.codeweb]
 command = "npx"
-args = ["-y","-p","@ghostlygawd/codeweb","codeweb-mcp"]
+args = ["-y","-p","@ghostlygawd/codeweb@0.16.0","codeweb-mcp"]
 </code></pre>
       <button type="button" class="btn" data-copy-recipe hidden>Copy recipe</button>
       <p role="status" aria-live="polite"></p>
     </div>
-    <p>You can print the same recipe locally with <code id="setup-command">npx -y @ghostlygawd/codeweb setup --client claude</code>. The setup command does not write or replace configuration.</p>
+    <p>You can print the same recipe locally with <code id="setup-command">npx -y @ghostlygawd/codeweb@0.16.0 setup --client claude</code>. The setup command does not write or replace configuration.</p>
     <details class="card"><summary>Claude Code plugin alternative</summary>
       <p>The plugin adds the <code>/codeweb</code> command, automatic pre-edit impact cards, and all 28 tools.</p>
 <pre><code>/plugin marketplace add codeweb-hq/codeweb
@@ -154,10 +154,10 @@ args = ["-y","-p","@ghostlygawd/codeweb","codeweb-mcp"]
       <p>Restart Claude Code, then run <code>/codeweb</code> in the project.</p>
     </details>
     <h2>3. Check local setup</h2>
-<pre><code>npx -y @ghostlygawd/codeweb doctor</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@0.16.0 doctor</code></pre>
     <p><strong>Local success:</strong> Node is compatible, the local MCP server initializes, and the graph is present and fresh. The check does not confirm an editor connection.</p>
     <p>For an explicit configuration check, supply the selected client and file. This inspects the entry without running commands from that file.</p>
-<pre><code id="doctor-command">npx -y @ghostlygawd/codeweb doctor --client claude --config .mcp.json</code></pre>
+<pre><code id="doctor-command">npx -y @ghostlygawd/codeweb@0.16.0 doctor --client claude --config .mcp.json</code></pre>
     <p>If the graph is missing or stale, repeat step 1. If a required check fails, follow the named remedy and run doctor again.</p>
     <h2>4. Ask your agents one caller question</h2>
     <p>Restart your client or reload its MCP servers. In that client, ask:</p>
@@ -174,9 +174,9 @@ export function welcome() { return greet('Ada'); }</code></pre>
     </figure>
     <h2>5. Review your change</h2>
     <p>From your Git project, use the package commands to inspect changed symbols and callers, then run the structural gate against a base ref that exists locally.</p>
-<pre><code>npx -y @ghostlygawd/codeweb .
-npx -y @ghostlygawd/codeweb review .codeweb/graph.json --range origin/main --html .codeweb/review.html
-npx -y @ghostlygawd/codeweb gate --base origin/main --target . --report-only</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@0.16.0 .
+npx -y @ghostlygawd/codeweb@0.16.0 review .codeweb/graph.json --range origin/main --html .codeweb/review.html
+npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target . --report-only</code></pre>
     <p>Open <code>.codeweb/review.html</code> to inspect the result. Without a prior graph supplied with <code>--before</code>, the review marks structural delta analysis as incomplete. The gate builds both snapshots from the Git base and working tree.</p>
     <p>Report-only records the finding verdict without blocking on findings. Setup and analysis errors still fail; remove <code>--report-only</code> to block on structural regressions.</p>
     <p>A passing check does not prove the program works. Inspect analysis limits and run the relevant tests. See <a href="product.html#ci-gate">gate setup</a>.</p>

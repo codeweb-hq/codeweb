@@ -28,6 +28,7 @@ import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R
 import { recordMap } from './lib/stats.mjs';                   // RETENTION §4: firstMapAt/lastMapAt/mapCount
 import { openFile, openHint } from './lib/open-file.mjs';
 import { mapAnalysisSummary, incompleteNotice, NOT_BLOCKING_NOTE } from './lib/analysis-completeness.mjs'; // CLI-04: completeness rides the result
+import { packageSpec, pinWarning } from './lib/client-setup.mjs'; // CLI-22: the banner's MCP recipe names a version
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -389,7 +390,9 @@ if (opts.json) {
       // First use leads with the agent's edit/check loop; the map supports it.
       const openCmd = openHint();
       console.log(`[run] next:`);
-      console.log(`[run]   1. connect your agent: claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp (other clients: https://codeweb-hq.github.io/codeweb/start.html#other-clients)`);
+      const unpinned = pinWarning();
+      if (unpinned) console.error(unpinned);
+      console.log(`[run]   1. connect your agent: claude mcp add codeweb -- npx -y -p ${packageSpec()} codeweb-mcp (other clients: https://codeweb-hq.github.io/codeweb/start.html#other-clients)`);
       console.log(`[run]   2. BEFORE edits: codeweb_refresh {baseline:true}, then codeweb_explain / codeweb_dependents for the symbol`);
       console.log(`[run]   3. AFTER edits: codeweb_diff {before:"baseline",refresh:true}; repair and re-run this diff against the same baseline — do not capture another baseline during repair`);
       console.log(`[run]      Read analysis.checks for skipped checks; green structure does not prove behavior. Run your product tests.`);

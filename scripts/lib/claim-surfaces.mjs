@@ -6,7 +6,7 @@
 // surface and the drafts test imports the same list. Pure functions over a repo root, so tests
 // can pin them on fixture trees.
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (root, rel) => readFileSync(join(root, rel), 'utf8');
@@ -253,4 +253,87 @@ export function auditOldOrg(root) {
     });
   }
   return problems;
+}
+
+// T5.6 (CLI-22, SEC-19): an npx recipe that launches codeweb names the version npm serves
+// (site/data/published-version.json). An unpinned recipe runs npm's `latest` on every agent start,
+// so one bad publish reaches every configured editor; a pin npm does not serve fails to install.
+// Built pages and product.json carry `{{version}}`, filled by site/build.mjs from the same stamp;
+// literal pins (README, docs/*.md, the editor lens) move with the stamp in release-steps stamp-site.
+// Two shapes launch the package: a shell command (`npx`, `npm exec`, with or without -y/-p), and a
+// quoted element of an args array (the JSON and TOML recipes setup prints, often pasted multi-line).
+// An array element sits after `[` or `,` and before `,` or `]`, so a package name used as a JSON key
+// or value (package.json name, marketplace.json, server.json) is not a recipe.
+// Group `pin` is whatever follows `@` after the package name, or undefined when nothing does.
+const NPX_RECIPE_RES = [
+  /(?:npx|npm\s+exec)\s+(?:(?:-y|--yes)\s+)?(?:(?:-p|--package)(?:\s+|=))?@ghostlygawd\/codeweb(?![\w-])(?:@(?<pin>[^\s`'"<>)\]]*))?/g,
+  /(?<=[[,]\s*)(["'])@ghostlygawd\/codeweb(?:@(?<pin>[^"'\s]*))?(?=\1\s*[,\]])/g,
+];
+const recipeMatches = (text) => NPX_RECIPE_RES.flatMap((re) => [...text.matchAll(re)]).sort((x, y) => x.index - y.index);
+const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
+// Dated records keep the command they recorded: audits, specs, reviews, receipts, the changelog,
+// the ADR log, and the terminal recordings under assets/screens.
+const PIN_SKIP_DIRS = new Set([...OLD_ORG_SKIP_DIRS, 'bench', 'reports', 'evidence', 'docs/specs', 'docs/decisions',
+  'docs/proposals', 'assets/screens']);
+const PIN_SKIP_FILES = new Set([...OLD_ORG_SKIP_FILES, 'DECISIONS.md']);
+const isPinRecord = (rel) => PIN_SKIP_FILES.has(rel) || /^docs\/[\w-]*review-\d{4}-\d{2}-\d{2}\.md$/.test(rel);
+
+function walkPinSurfaces(root, rel = '', out = []) {
+  for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) { if (!PIN_SKIP_DIRS.has(r)) walkPinSurfaces(root, r, out); }
+    else if (e.isFile() && OLD_ORG_TEXT.test(e.name) && !isPinRecord(r)) out.push(r);
+  }
+  return out;
+}
+
+const publishedVersion = (root) => JSON.parse(read(root, 'site/data/published-version.json')).version;
+
+/** Every npx recipe outside the records that is unpinned, floating, or pinned to another version
+ *  than the one npm serves, as `rel:line …`. Skipped when the repo has no stamp (fixture trees). */
+export function auditNpxPins(root) {
+  if (!existsSync(join(root, 'site', 'data', 'published-version.json'))) return [];
+  const want = publishedVersion(root);
+  const fix = `pin @ghostlygawd/codeweb@${want}, the version npm serves (site/data/published-version.json); in site/content and product.json write @{{version}}`;
+  const problems = [];
+  for (const rel of walkPinSurfaces(root).sort()) {
+    const text = read(root, rel);
+    if (!text.includes('@ghostlygawd/codeweb')) continue;
+    for (const m of recipeMatches(text)) {
+      const pin = m.groups.pin;
+      if (pin === want || pin === '{{version}}' || pin?.startsWith('${')) continue;
+      const what = pin === undefined || pin === '' ? 'has no version, so it runs npm latest on every start'
+        : SEMVER.test(pin) ? `pins ${pin}, which is not the version npm serves` : `pins the floating tag "${pin}"`;
+      const line = text.slice(0, m.index).split('\n').length;
+      problems.push(`${rel}:${line} npx recipe "${m[0].replace(/^["']/, '')}" ${what} — ${fix}`);
+    }
+  }
+  return problems;
+}
+
+const repin = (text, version) => NPX_RECIPE_RES.reduce((t, re) => t.replace(re, (...a) => {
+  const m = a[0], pin = a.at(-1).pin;
+  return pin && SEMVER.test(pin) ? m.slice(0, m.length - pin.length) + version : m;
+}), text);
+
+/** Files carrying a literal release pin, the files stamp-site rewrites. The release workflow's site
+ *  job commits a reviewed list of paths; tests/pinned-recipes.test.mjs checks it covers these. */
+export function npxPinFiles(root) {
+  return walkPinSurfaces(root).filter((rel) => {
+    const text = read(root, rel);
+    return text.includes('@ghostlygawd/codeweb@') && recipeMatches(text).some((m) => SEMVER.test(m.groups.pin || ''));
+  }).sort();
+}
+
+/** release-steps stamp-site: move every literal recipe pin on the audited surfaces to `version`.
+ *  Unpinned and floating recipes are left for auditNpxPins to report. Returns the changed files.
+ *  Refuses, before writing anything, to touch .github/: GITHUB_TOKEN cannot push workflow changes,
+ *  and a workflow pin should move in a reviewed change. */
+export function writeNpxPins(root, version) {
+  const edits = npxPinFiles(root).map((rel) => [rel, read(root, rel)]).map(([rel, before]) => [rel, before, repin(before, version)])
+    .filter(([, before, after]) => after !== before);
+  const workflows = edits.filter(([rel]) => rel.startsWith('.github/')).map(([rel]) => rel);
+  if (workflows.length) throw new Error(`refusing to rewrite npx recipe pins under .github/ (${workflows.join(', ')}): the release job cannot push workflow changes; move them in a reviewed commit`);
+  for (const [rel, , after] of edits) writeFileSync(join(root, rel), after);
+  return edits.map(([rel]) => rel);
 }

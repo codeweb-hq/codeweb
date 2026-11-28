@@ -23,7 +23,7 @@ test('AC-14 built setup offers a labeled selector and canonical full-width recip
   assert.match(html,/aria-live="polite"/);
   assert.match(html,/Copy recipe/);
   assert.match(html,/Source checkout alternative/);
-  assert.match(html,/codeweb doctor/);
+  assert.match(html,/codeweb(?:@\d+\.\d+\.\d+)? doctor/);
   assert.match(html,/does not (?:confirm|prove|establish) an editor connection/i);
   assert.match(html,/codeweb_callers/);
   const beforeSource=html.slice(0,html.indexOf('Source checkout alternative'));
@@ -43,7 +43,7 @@ test('AC-14 setup copy reports failure and allows manual selection; styles prese
 test('AC-14 client selection and copy feedback work with clipboard success and failure', async () => {
   const { runInNewContext } = await import('node:vm');
   let clipboardText, selectedText, focused = false;
-  const selector = {value:'claude',addEventListener(type,fn){this[type]=fn;}};
+  const selector = {value:'claude',dataset:{package:'@ghostlygawd/codeweb@0.16.0'},addEventListener(type,fn){this[type]=fn;}};
   const {clientRecipes}=await import('../scripts/lib/client-setup.mjs');
   const setupCommand={textContent:''}, doctorCommand={textContent:''};
   const panels=clientRecipes.map(({id,configPath})=>{
@@ -65,8 +65,8 @@ test('AC-14 client selection and copy feedback work with clipboard success and f
     assert.equal(panels.filter(p=>!p.hidden).length,1);
     assert.equal(panel.hidden,false);
     assert.equal(panel.button.hidden,false);
-    assert.equal(setupCommand.textContent,`npx -y @ghostlygawd/codeweb setup --client ${panel.dataset.setupClient}`);
-    assert.equal(doctorCommand.textContent,`npx -y @ghostlygawd/codeweb doctor --client ${panel.dataset.setupClient} --config ${panel.dataset.configPath}`);
+    assert.equal(setupCommand.textContent,`npx -y @ghostlygawd/codeweb@0.16.0 setup --client ${panel.dataset.setupClient}`);
+    assert.equal(doctorCommand.textContent,`npx -y @ghostlygawd/codeweb@0.16.0 doctor --client ${panel.dataset.setupClient} --config ${panel.dataset.configPath}`);
     await panel.button.click();
     assert.equal(clipboardText,panel.code.textContent);
     assert.match(panel.status.textContent,/Copied/);

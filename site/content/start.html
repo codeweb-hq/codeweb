@@ -8,7 +8,7 @@
     </div>
     <h2>1. Map your project</h2>
     <p>Run this package command from the project directory. It creates <code>.codeweb/graph.json</code> and a supporting <code>.codeweb/report.html</code>.</p>
-<pre><code>npx -y @ghostlygawd/codeweb .</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@{{version}} .</code></pre>
     <p>For a temporary evaluation, use this npx command without a permanent installation.</p>
     <h2 id="other-clients">2. Choose your client</h2>
     <p>Select the client that your agents use. Add the displayed entry to its configuration; preserve your other server entries.</p>
@@ -21,7 +21,7 @@
       <p>Restart Claude Code, then run <code>/codeweb</code> in the project.</p>
     </details>
     <h2>3. Check local setup</h2>
-<pre><code>npx -y @ghostlygawd/codeweb doctor</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@{{version}} doctor</code></pre>
     <p><strong>Local success:</strong> Node is compatible, the local MCP server initializes, and the graph is present and fresh. The check does not confirm an editor connection.</p>
     <p>For an explicit configuration check, supply the selected client and file. This inspects the entry without running commands from that file.</p>
 <pre><code id="doctor-command">{{doctor_command}}</code></pre>
@@ -41,9 +41,9 @@ export function welcome() { return greet('Ada'); }</code></pre>
     </figure>
     <h2>5. Review your change</h2>
     <p>From your Git project, use the package commands to inspect changed symbols and callers, then run the structural gate against a base ref that exists locally.</p>
-<pre><code>npx -y @ghostlygawd/codeweb .
-npx -y @ghostlygawd/codeweb review .codeweb/graph.json --range origin/main --html .codeweb/review.html
-npx -y @ghostlygawd/codeweb gate --base origin/main --target . --report-only</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@{{version}} .
+npx -y @ghostlygawd/codeweb@{{version}} review .codeweb/graph.json --range origin/main --html .codeweb/review.html
+npx -y @ghostlygawd/codeweb@{{version}} gate --base origin/main --target . --report-only</code></pre>
     <p>Open <code>.codeweb/review.html</code> to inspect the result. Without a prior graph supplied with <code>--before</code>, the review marks structural delta analysis as incomplete. The gate builds both snapshots from the Git base and working tree.</p>
     <p>Report-only records the finding verdict without blocking on findings. Setup and analysis errors still fail; remove <code>--report-only</code> to block on structural regressions.</p>
     <p>A passing check does not prove the program works. Inspect analysis limits and run the relevant tests. See <a href="product.html#ci-gate">gate setup</a>.</p>

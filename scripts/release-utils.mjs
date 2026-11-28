@@ -10,7 +10,7 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg } from './lib/claim-surfaces.mjs';
+import { auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg, auditNpxPins } from './lib/claim-surfaces.mjs';
 
 export const readText = (p) => readFileSync(p, 'utf8');
 export const writeText = (p, s) => writeFileSync(p, s);
@@ -189,6 +189,9 @@ export function syncTargets(version, count) {
       file: 'server.json',
       subs: [
         [/("version":\s*")[^"]+(")/g, `$1${version}$2`],
+        // T5.6: the npx package argument pins the listing's own version. Unlike the site stamp, this
+        // may lead npm: the mcp-registry workflow publishes the listing only once npm serves it.
+        [/("value":\s*"@ghostlygawd\/codeweb@)[^"]+(")/, `$1${version}$2`],
         [/(\d+)(\s+MCP tools)/, `${count}$2`],
       ],
     },
@@ -379,6 +382,22 @@ export function checkConsistency(root) {
     }
   }
 
+  // T5.6 (SEC-19): an MCP registry client launches `npx <runtimeArguments>`. The package argument
+  // pins the listing's version, which the registry publishes only after npm serves it.
+  const serverPath = join(root, 'server.json');
+  if (existsSync(serverPath)) {
+    try {
+      const server = JSON.parse(readText(serverPath));
+      for (const p of server.packages || []) {
+        for (const a of p.runtimeArguments || []) {
+          if (typeof a.value === 'string' && /^@ghostlygawd\/codeweb(?:@|$)/.test(a.value) && a.value !== `@ghostlygawd/codeweb@${p.version}`) {
+            problems.push(`server.json runtimeArguments launch "${a.value}"; pin @ghostlygawd/codeweb@${p.version}, the listing's version (node scripts/version-sync.mjs)`);
+          }
+        }
+      }
+    } catch { /* an unparseable server.json is reported by the registry workflow's validate step */ }
+  }
+
   // The MCP handshake surface: serverInfo.version must agree with package.json. The shipped server
   // derives it dynamically (no literal — nothing to drift); a hardcoded literal is tolerated only
   // while it matches, and version-sync repairs it. (A literal '0.1.0' drifted for a whole release
@@ -437,6 +456,7 @@ export function checkConsistency(root) {
   problems.push(...auditPilotFraming(root));
   problems.push(...auditDemoCounts(root));
   problems.push(...auditOldOrg(root));
+  problems.push(...auditNpxPins(root)); // T5.6 (CLI-22, SEC-19)
 
   // VER-F7: the requirements companion (docs/requirements/*.yaml, digest-baselined 2026-07-29)
   // references SPEC ACs by id; a renumbered or dropped AC would silently orphan its trace

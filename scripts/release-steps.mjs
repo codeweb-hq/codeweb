@@ -15,7 +15,8 @@
  *       print HEAD (the release job's package.json guard then fails the run).
  *   node scripts/release-steps.mjs stamp-site <version> [--root <dir>] [--npm-latest <version>]
  *       Move site/data/published-version.json to <version> if it is a newer stable version
- *       (UX-02), and the plugin's npm pin in .claude-plugin/marketplace.json with it (PLG-10).
+ *       (UX-02), and the plugin's npm pin in .claude-plugin/marketplace.json with it (PLG-10),
+ *       and every literal npx recipe pin (README, docs/*.md, the editor lens) with them (T5.6).
  *       Only when npm's dist-tags.latest is <version> (T5.5): stamp-site reads it with
  *       `npm view <pkg> dist-tags.latest` unless --npm-latest supplies it (tests). The release job
  *       runs this only after `npm view` confirms npm serves the version.
@@ -29,6 +30,7 @@ import { execGit } from './lib/external-tools.mjs';
 import {
   npmDistTag, ciVerdict, RELEASE_CI_WORKFLOWS, nextSiteStamp, readPublishedVersion, writePublishedVersion, writePluginPin,
 } from './release-utils.mjs';
+import { writeNpxPins } from './lib/claim-surfaces.mjs';
 
 const USAGE = [
   'usage: release-steps.mjs dist-tag <version>',
@@ -76,9 +78,13 @@ if (cmd === 'dist-tag') {
   }
   const next = nextSiteStamp(current, version, latest);
   if (next) {
+    // Recipe pins first: writeNpxPins refuses a .github/ pin before writing anything, so a refusal
+    // leaves the stamp and the plugin pin unmoved too.
+    let recipes;
+    try { recipes = writeNpxPins(opts.root, next); } catch (e) { die(e.message, 1); }
     writePublishedVersion(opts.root, next);
     writePluginPin(opts.root, next);
-    console.log(`site stamp and plugin pin: ${current} -> ${next}`);
+    console.log(`site stamp, plugin pin and npx recipe pins: ${current} -> ${next}${recipes.length ? ` (${recipes.join(', ')})` : ''}`);
   } else if (latest !== version) {
     console.log(`site stamp unchanged at ${current} (npm latest is ${latest}, not ${version})`);
   } else {

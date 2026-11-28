@@ -22,7 +22,7 @@
       "runtimeArguments": [
         { "type": "positional", "value": "-y", "isRequired": true },
         { "type": "positional", "value": "-p", "isRequired": true },
-        { "type": "positional", "value": "@ghostlygawd/codeweb", "isRequired": true },
+        { "type": "positional", "value": "@ghostlygawd/codeweb@0.16.1", "isRequired": true },
         { "type": "positional", "value": "codeweb-mcp", "isRequired": true }
       ]
     }

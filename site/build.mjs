@@ -15,7 +15,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mcpToolCount, readPublishedVersion } from '../scripts/release-utils.mjs';
 import { parseArgs } from '../scripts/lib/cli.mjs';
-import { clientRecipes } from '../scripts/lib/client-setup.mjs';
+import { clientRecipes, npxCommand, packageSpec } from '../scripts/lib/client-setup.mjs';
 
 const SITE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SITE, '..');
@@ -76,6 +76,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // UX-05: claim strings (page metadata, FAQ, JSON-LD, llms.txt, demo metadata) live in
 // product.json, where the consistency gate reads them. They name derived facts by placeholder.
 const copyVars = () => ({
+  version: VERSION, // T5.6: npx recipes in product.json pin @{{version}}, the version npm serves
   toolCount: String(TOOLS),
   langCount: String(LANGS),
   tagline: product.tagline,
@@ -91,7 +92,7 @@ const copy = (s) => fill(s, copyVars());
 
 function renderSetupRecipes() {
   return `<label for="setup-client">MCP client</label>
-    <select id="setup-client">${clientRecipes.map(r => `<option value="${esc(r.id)}">${esc(r.label)}</option>`).join('')}</select>
+    <select id="setup-client" data-package="${esc(packageSpec())}">${clientRecipes.map(r => `<option value="${esc(r.id)}">${esc(r.label)}</option>`).join('')}</select>
     ${clientRecipes.map(r => `<div class="setup-recipe" data-setup-client="${esc(r.id)}" data-config-path="${esc(r.configPath).replace(/"/g, '&quot;')}">
       <h3>${esc(r.label)}</h3>
       <p>Add the ${esc(r.format)} entry to <code>${esc(r.configPath)}</code>. Merge it with existing settings.</p>
@@ -264,8 +265,8 @@ const blocks = () => ({
   tagline: product.tagline,
   descriptor: product.descriptor,
   setup_recipes: renderSetupRecipes(),
-  setup_command: `npx -y @ghostlygawd/codeweb setup --client ${clientRecipes[0].id}`,
-  doctor_command: `npx -y @ghostlygawd/codeweb doctor --client ${clientRecipes[0].id} --config ${clientRecipes[0].configPath}`,
+  setup_command: `${npxCommand()} setup --client ${clientRecipes[0].id}`,
+  doctor_command: `${npxCommand()} doctor --client ${clientRecipes[0].id} --config ${clientRecipes[0].configPath}`,
   elevator: product.elevator,
   repo: product.repo,
   headline_stats: renderStats(),

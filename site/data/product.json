@@ -546,7 +546,7 @@
     },
     {
       "q": "How do I install codeweb?",
-      "a": "Three ways: the Claude Code plugin (<code>/plugin marketplace add codeweb-hq/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp</code>). Node ≥ 22."
+      "a": "Three ways: the Claude Code plugin (<code>/plugin marketplace add codeweb-hq/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb@{{version}} .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@{{version}} codeweb-mcp</code>). Node ≥ 22."
     }
   ],
   "llms": {
@@ -559,8 +559,8 @@
     ],
     "install": [
       "Claude Code plugin: `/plugin marketplace add codeweb-hq/codeweb` then `/plugin install codeweb`",
-      "One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`",
-      "MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`"
+      "One-shot map of the current repo: `npx -y @ghostlygawd/codeweb@{{version}} .`",
+      "MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@{{version}} codeweb-mcp`"
     ],
     "demo": "A real interactive codeweb map of axios — {{demoSymbols}} symbols, {{demoDomains}} domains, body-confirmed duplication findings. No mockups.",
     "sources": [

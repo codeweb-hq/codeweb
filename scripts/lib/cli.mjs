@@ -13,6 +13,7 @@ import { sha1 } from './hash.mjs';
 import { confinedRead, confinedReader, confinedStatter, trustGraphRoot } from './trust.mjs'; // MCP-06/SEC-01: graph data never picks what gets read
 // SEC-06: the crash-safe writer lives with the other write guards; re-exported for its importers.
 export { atomicWrite } from './trust.mjs';
+import { npxCommand } from './client-setup.mjs'; // CLI-22: the no-map remedy names a version
 // finding 24: the pure helpers live in lib/common.mjs (no EPIPE side effect); re-exported
 // here so every existing importer keeps working unchanged.
 export { SRC_RE, SCAN_CACHE_NAME, sign, capList } from './common.mjs';
@@ -169,7 +170,7 @@ export function loadGraph(pathArg, { usage = null, trustRoot = true, analysisNot
     // usage wall — syntax-blame for an environment problem. Append, never substitute.
     die([
       `no map found — checked the graph argument, CODEWEB_WS, and every .codeweb/ above ${process.cwd()}.`,
-      'map this repo first: npx -y @ghostlygawd/codeweb <repo root>   (in Claude Code: /codeweb)',
+      `map this repo first: ${npxCommand()} <repo root>   (in Claude Code: /codeweb)`,
       `then: ${speakUsage(usage || 'usage: <graph.json> [flags]')}`,
     ].join('\n'), 2);
   }

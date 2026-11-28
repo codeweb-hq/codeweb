@@ -151,7 +151,7 @@ wiring them).
 From the project directory, use the installed package:
 
 ```sh
-npx -y @ghostlygawd/codeweb gate --base origin/main --target src
+npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target src
 ```
 
 `--base` is any git ref (a branch, tag, or sha) to compare the current working tree against.
@@ -165,7 +165,7 @@ A passing gate means only that the named structural rules found no regression. I
 Use report-only mode to inspect findings before you enable blocking:
 
 ```sh
-npx -y @ghostlygawd/codeweb gate --base origin/main --target src --report-only
+npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target src --report-only
 ```
 
 The structural verdict and Markdown digest keep the regression finding. A completed regression changes from exit 1 to exit 0 in report-only mode.
@@ -183,9 +183,9 @@ The Action keeps the original gate exit code in its `verdict-code` output: 0 for
 Run these commands from your project directory:
 
 ```sh
-npx -y @ghostlygawd/codeweb setup --client cursor
-npx -y @ghostlygawd/codeweb .
-npx -y @ghostlygawd/codeweb doctor --client cursor --config .cursor/mcp.json --json
+npx -y @ghostlygawd/codeweb@0.16.0 setup --client cursor
+npx -y @ghostlygawd/codeweb@0.16.0 .
+npx -y @ghostlygawd/codeweb@0.16.0 doctor --client cursor --config .cursor/mcp.json --json
 ```
 
 `setup` prints a recipe without writing configuration. Choose `claude`, `cursor`, `windsurf`, `gemini`, or `codex`; merge the printed server entry into the named file and keep existing entries.
@@ -206,5 +206,5 @@ export function add(a, b) { return a + b; }
 export function twice(x) { return add(x, x); }
 ```
 
-Build its map with `npx -y @ghostlygawd/codeweb src --out-dir .codeweb`, then ask your connected agent to call `codeweb_callers` with `{"symbol":"add"}`.
+Build its map with `npx -y @ghostlygawd/codeweb@0.16.0 src --out-dir .codeweb`, then ask your connected agent to call `codeweb_callers` with `{"symbol":"add"}`.
 The result must name `twice` as a caller. This query checks the editor connection and the map answer; the local doctor handshake alone cannot check the editor connection.

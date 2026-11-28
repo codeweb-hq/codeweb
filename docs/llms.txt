@@ -9,8 +9,8 @@ Key measured facts (each traces to a published result file in the evidence ledge
 
 Install:
 - Claude Code plugin: `/plugin marketplace add codeweb-hq/codeweb` then `/plugin install codeweb`
-- One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`
-- MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`
+- One-shot map of the current repo: `npx -y @ghostlygawd/codeweb@0.16.0 .`
+- MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp`
 
 ## Pages
 - [Home](https://codeweb-hq.github.io/codeweb/): See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works.
