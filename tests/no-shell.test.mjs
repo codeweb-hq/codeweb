@@ -1,8 +1,9 @@
-// SEC-05 / SEC-20 / SEC-23: source-level guards for how codeweb starts child processes.
-//  1. No shell anywhere under scripts/: no `shell: true`, no `execSync(`. A shell re-parses its
+// SEC-05 / SEC-20 / SEC-23: source-level guards for how codeweb starts child processes, over
+// everything that ships code: scripts/, bin/ and hooks/.
+//  1. No shell anywhere: no `shell: true`, no `execSync(`. A shell re-parses its
 //     command line, so any repo-derived path in it can run commands (SEC-05 was `open "<path>"`).
 //  2. git and ctags are spawned only by scripts/lib/external-tools.mjs, which disables the
-//     repository's own config for them (core.fsmonitor, hooks, .ctags.d).
+//     repository's own config for them (fsmonitor, hooks, filter drivers, .ctags.d).
 // Each allowlist entry names a maintainer-only file (excluded from the npm package by
 // package.json `files`) and why it may differ. Stale entries fail, so the lists cannot rot.
 
@@ -12,8 +13,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { SCRIPTS, PLUGIN_ROOT } from './helpers.mjs';
 
+const ROOTS = [SCRIPTS, join(PLUGIN_ROOT, 'bin'), join(PLUGIN_ROOT, 'hooks')];
+
 const SHELL_ALLOW = {
-  // none: no file under scripts/ needs a shell.
+  // none: no shipped file needs a shell.
 };
 
 const TOOL_ALLOW = {
@@ -21,14 +24,15 @@ const TOOL_ALLOW = {
 };
 
 const files = [];
-(function walk(dir) {
+function walk(dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (name === 'node_modules' || name === '__pycache__') continue;
     if (statSync(p).isDirectory()) walk(p);
     else files.push(p);
   }
-})(SCRIPTS);
+}
+for (const r of ROOTS) walk(r);
 
 const text = (p) => {
   const buf = readFileSync(p);
@@ -55,7 +59,7 @@ function staleEntries(re, allow) {
 const SHELL_RE = /shell\s*:\s*true|\bexecSync\s*\(/;
 const TOOL_RE = /\b(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|tryExec|toolExists)\s*\(\s*['"`](?:git|ctags)['"`]/;
 
-test('no file under scripts/ starts a shell (shell: true or execSync)', () => {
+test('no file under scripts/, bin/ or hooks/ starts a shell (shell: true or execSync)', () => {
   assert.deepEqual(offenders(SHELL_RE, SHELL_ALLOW), []);
   assert.deepEqual(staleEntries(SHELL_RE, SHELL_ALLOW), [], 'allowlisted file no longer needs its entry');
 });
@@ -66,7 +70,9 @@ test('git and ctags are spawned only through lib/external-tools.mjs', () => {
   assert.deepEqual(staleEntries(TOOL_RE, TOOL_ALLOW), [], 'allowlisted file no longer needs its entry');
 });
 
-test('the scan actually covers scripts/ (guards against a vacuous pass)', () => {
+test('the scan actually covers scripts/, bin/ and hooks/ (guards against a vacuous pass)', () => {
+  assert.ok(files.some((f) => rel(f) === 'bin/codeweb.mjs'));
+  assert.ok(files.some((f) => rel(f) === 'hooks/session-brief.mjs'));
   assert.ok(files.some((f) => rel(f) === 'scripts/build-report.mjs'));
   assert.ok(files.some((f) => rel(f) === 'scripts/lib/churn.mjs'));
 });
