@@ -68,6 +68,7 @@
 </ul>
 <h3 class="cl-grp">Fixed</h3>
 <ul>
+<li>The gate Action runs codeweb from its own pinned checkout instead of cloning <code>main</code>, so <code>uses: …/codeweb-gate@&lt;tag&gt;</code> pins the engine too. <code>codeweb-ref</code> is now a deprecated, validated override that warns, and the Action keeps the job's Node when it is 22 or newer. Releases up to v0.16.1 still clone <code>main</code> unless <code>codeweb-ref</code> is set (OPS-07, SEC-07, OPS-35).</li>
 <li>A large optimize result no longer kills a run. The stage writes its JSON through <code>--json-out</code> instead of a pipe, and a failed stage prints one line naming its exit status or error code instead of dumping its output (UX-01).</li>
 <li>The MCP registry publish no longer loses a release to one transient error. <code>mcp-registry.yml</code> retries <code>mcp-publisher publish</code> 10 times, 30 s apart, and stops early with a clear error when the npm version's <code>mcpName</code> does not match <code>server.json</code>. It runs a pinned <code>mcp-publisher</code> (v1.8.21) only after its sha256 matches, because the job holds <code>id-token: write</code>. The post-publish check now passes only when the registry marks <code>server.json</code>'s own name and version as latest.</li>
 <li><code>server.json</code> declares the 2025-12-11 schema. The current <code>mcp-publisher</code> rejects the 2025-07-09 schema it named before.</li>

@@ -17,6 +17,7 @@ notes so validated results, papers, and new tools never get lost in commit histo
 - New `corpus-smoke` CI job over the six pinned real repositories, with committed diagnostic budgets. The golden suite runs on every platform from a synthetic fixture, and CI fails when a test file SPEC cites executes nothing (QA-01, QA-09).
 
 ### Fixed
+- The gate Action runs codeweb from its own pinned checkout instead of cloning `main`, so `uses: …/codeweb-gate@<tag>` pins the engine too. `codeweb-ref` is now a deprecated, validated override that warns, and the Action keeps the job's Node when it is 22 or newer. Releases up to v0.16.1 still clone `main` unless `codeweb-ref` is set (OPS-07, SEC-07, OPS-35).
 - A large optimize result no longer kills a run. The stage writes its JSON through `--json-out` instead of a pipe, and a failed stage prints one line naming its exit status or error code instead of dumping its output (UX-01).
 - The MCP registry publish no longer loses a release to one transient error. `mcp-registry.yml` retries `mcp-publisher publish` 10 times, 30 s apart, and stops early with a clear error when the npm version's `mcpName` does not match `server.json`. It runs a pinned `mcp-publisher` (v1.8.21) only after its sha256 matches, because the job holds `id-token: write`. The post-publish check now passes only when the registry marks `server.json`'s own name and version as latest.
 - `server.json` declares the 2025-12-11 schema. The current `mcp-publisher` rejects the 2025-07-09 schema it named before.
