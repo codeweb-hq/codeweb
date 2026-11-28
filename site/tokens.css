@@ -18,7 +18,7 @@
   font-style: normal;
   font-weight: 900;
   font-display: swap;
-  src: url("doto.ttf") format("truetype");
+  src: url("doto.woff2") format("woff2");
 }
 
 :root {
@@ -33,7 +33,7 @@
   /* ---- text ---- */
   --fg: #e8e7ee;          /* primary text */
   --muted: #8a8794;       /* secondary text */
-  --faint: #6f6c7a;       /* tertiary / labels */
+  --faint: #807d8b;       /* tertiary / labels — 4.6:1 on --panel-2, WCAG AA (UX-17) */
 
   /* ---- brand accent (the only voice of color) ---- */
   --accent: #c6f24e;

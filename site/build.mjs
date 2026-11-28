@@ -10,12 +10,13 @@
  * Output is deterministic: same inputs -> byte-identical docs/ (see tests/site-build.test.mjs).
  * Run:  node site/build.mjs [--out <dir>]   (or: npm run build:site)
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mcpToolCount, readPublishedVersion } from '../scripts/release-utils.mjs';
 import { parseArgs } from '../scripts/lib/cli.mjs';
 import { clientRecipes, npxCommand, packageSpec } from '../scripts/lib/client-setup.mjs';
+import { imageSize } from './image-size.mjs';
 
 const SITE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SITE, '..');
@@ -64,6 +65,10 @@ const LANGS = product.languages.length;
 const DEMO_GRAPH = JSON.parse(read(join(ROOT, 'docs', 'demo', 'axios.graph.json')));
 const DEMO_SYMBOLS = DEMO_GRAPH.nodes.length;
 const DEMO_DOMAINS = new Set(DEMO_GRAPH.nodes.map((n) => n.domain)).size;
+// UX-29: og:image declared 1280x640 while the shipped card is 1774x887. The size comes from the
+// file now, so a re-exported card can't drift from what the page claims.
+const OG_SOURCE = join(ROOT, 'assets', 'brand', 'social-preview.jpg');
+const OG_SIZE = imageSize(readFileSync(OG_SOURCE));
 
 // ---------------------------------------------------------------- helpers
 function fill(tpl, vars) {
@@ -235,7 +240,23 @@ function changelogToHtml(md) {
   let inList = false;
   let started = false; // begin only at the first version heading
   let skipping = false; // inside [Unreleased]
-  const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+  // UX-33: the full history is one 200 KB page. The newest OPEN_RELEASES stay expanded; each older
+  // release is a collapsed <details> whose summary is its version heading.
+  const OPEN_RELEASES = 3;
+  let releases = 0;
+  let inDetails = false;
+  // UX-33: a bullet or paragraph that wraps over several source lines is ONE element. Each wrapped
+  // line used to render as its own <p>, which split most entries in two and broke any `code`,
+  // **bold** or [link](url) span that crossed a line. The block's text is buffered until it ends.
+  let block = null; // { tag: 'li' | 'p', text }
+  const flush = () => {
+    if (!block) return;
+    const text = block.tag === 'p' ? block.text.replace(/^_|_$/g, '') : block.text;
+    out.push(`<${block.tag}>${inline(text)}</${block.tag}>`);
+    block = null;
+  };
+  const closeList = () => { flush(); if (inList) { out.push('</ul>'); inList = false; } };
+  const closeDetails = () => { if (inDetails) { out.push('</details>'); inDetails = false; } };
   const inline = (s) => esc(s)
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" rel="noopener">$1</a>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -245,15 +266,23 @@ function changelogToHtml(md) {
     .replace(/\{\{/g, '&#123;&#123;');
   for (const ln of lines) {
     if (/^##\s+\[Unreleased\]/i.test(ln)) { started = true; skipping = true; closeList(); continue; }
-    if (/^##\s+/.test(ln)) { started = true; skipping = false; closeList(); out.push(`<h2 class="cl-ver">${inline(ln.replace(/^##\s+/, ''))}</h2>`); continue; }
+    if (/^##\s+/.test(ln)) {
+      started = true; skipping = false; closeList(); closeDetails();
+      const heading = `<h2 class="cl-ver">${inline(ln.replace(/^##\s+/, ''))}</h2>`;
+      if (++releases > OPEN_RELEASES) { out.push(`<details class="cl-old"><summary>${heading}</summary>`); inDetails = true; }
+      else out.push(heading);
+      continue;
+    }
     if (!started || skipping) continue;
     if (/^\[[^\]]+\]:\s+\S+/.test(ln)) continue; // link-reference definition
     if (/^###\s+/.test(ln)) { closeList(); out.push(`<h3 class="cl-grp">${inline(ln.replace(/^###\s+/, ''))}</h3>`); }
-    else if (/^\s*[-*]\s+/.test(ln)) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${inline(ln.replace(/^\s*[-*]\s+/, ''))}</li>`); }
+    else if (/^\s*[-*]\s+/.test(ln)) { flush(); if (!inList) { out.push('<ul>'); inList = true; } block = { tag: 'li', text: ln.replace(/^\s*[-*]\s+/, '') }; }
     else if (ln.trim() === '') { closeList(); }
-    else { closeList(); out.push(`<p>${inline(ln.replace(/^_|_$/g, ''))}</p>`); }
+    else if (block && (block.tag === 'p' || /^\s/.test(ln))) block.text += ` ${ln.trim()}`; // a wrapped line
+    else { closeList(); block = { tag: 'p', text: ln }; }
   }
   closeList();
+  closeDetails();
   return out.join('\n');
 }
 
@@ -381,6 +410,10 @@ function buildPage(page) {
   const html = fill(baseTpl, {
     title: esc(page.title),
     description: escAttr(page.description),
+    // UX-22: an unlisted page (the operator's downloads dashboard) stays out of search results.
+    robotsMeta: page.unlisted ? '<meta name="robots" content="noindex">\n' : '',
+    ogImageWidth: String(OG_SIZE.width),
+    ogImageHeight: String(OG_SIZE.height),
     ogTitle: escAttr(page.ogTitle),
     canonical,
     ogImage: `${BASE}assets/og.jpg`,
@@ -390,20 +423,52 @@ function buildPage(page) {
     footer,
     content,
   });
-  writeFileSync(join(DOCS, `${page.slug}.html`), html);
+  writeFileSync(join(DOCS, `${page.slug}.html`), finishMarkup(html, page.slug));
   return true;
+}
+
+// UX-17 + UX-28: markup rules every page follows, applied once here instead of by hand in each
+// content file. A <pre> or ledger table scrolls sideways on a phone, so a keyboard user must be
+// able to focus it (axe scrollable-region-focusable); a labelled one becomes a named region, because aria-label is
+// prohibited on a bare <pre>. Every <img> gets the intrinsic width and height of its file, so
+// the page doesn't shift as images load.
+function finishMarkup(html, slug) {
+  return html
+    .replace(/<pre\b([^>]*)>/g, (tag, attrs) => {
+      let a = attrs;
+      if (!/\stabindex=/.test(a)) a += ' tabindex="0"';
+      if (/\saria-label=/.test(a) && !/\srole=/.test(a)) a += ' role="region"';
+      return `<pre${a}>`;
+    })
+    // table.ledger is display:block with overflow-x:auto (mobile robustness), so it scrolls too.
+    .replace(/<table\b([^>]*\bclass="[^"]*\bledger\b[^"]*"[^>]*)>/g, (tag, attrs) => (/\stabindex=/.test(attrs) ? tag : `<table${attrs} tabindex="0">`))
+    .replace(/<img\b[^>]*>/g, (tag) => {
+      const src = (tag.match(/\ssrc="assets\/([\w.-]+)"/) || [])[1];
+      if (!src) throw new Error(`build: ${slug}.html has an <img> outside assets/: ${tag}`);
+      if (/\swidth=/.test(tag) || src.endsWith('.svg')) return tag;
+      const file = assetSource(src);
+      if (!file) throw new Error(`build: ${slug}.html references assets/${src}, which no asset source provides`);
+      const { width, height } = imageSize(readFileSync(file));
+      return tag.replace(/^<img\b/, `<img width="${width}" height="${height}"`);
+    });
 }
 
 // SEO F6 + F8: the site's first crawl path in — robots.txt (allow all, exclude the internal
 // working markdown that shares the publish root) + sitemap.xml from the same PAGES table.
 function emitCrawlFiles() {
   const urls = [BASE, ...PAGES.filter((p) => p.slug !== 'index' && !p.unlisted).map((p) => `${BASE}${p.slug}.html`), `${BASE}demo/`];
+  // UX-22: crawlers read robots.txt only at the host root, and this site lives under a project
+  // path, so these rules carry that path: they are right if the file is ever served from the
+  // root. They do nothing at /codeweb/robots.txt; site/publish.mjs is what keeps the working
+  // docs off the deployed site, and the sitemap reaches engines through IndexNow and Search Console.
+  const path = new URL(BASE).pathname;
   writeFileSync(join(DOCS, 'robots.txt'), [
     'User-agent: *',
-    'Allow: /',
-    'Disallow: /*.md$',
-    'Disallow: /decisions/',
-    'Disallow: /specs/',
+    `Allow: ${path}`,
+    `Disallow: ${path}*.md$`,
+    `Disallow: ${path}decisions/`,
+    `Disallow: ${path}specs/`,
+    `Disallow: ${path}proposals/`,
     `Sitemap: ${BASE}sitemap.xml`,
     '',
   ].join('\n'));
@@ -459,12 +524,12 @@ const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fil
 <rect x="22.9" y="11.4" width="4.2" height="9.2" fill="#c6f24e"/>
 </svg>`;
 
-function copyDir(srcDir, pattern) {
-  if (!existsSync(srcDir)) return;
-  for (const f of readdirSync(srcDir).sort()) {
-    if (pattern.test(f)) copyFileSync(join(srcDir, f), join(ASSETS, f));
-  }
-}
+// UX-28: assets/ used to receive every file in assets/brand and assets/screens, so 1.4 MB that no
+// page loads (banner.png, axios-blast-radius.png, …) deployed with each build. Now the build
+// writes its generated assets, then copies only the files a built page or the stylesheet points
+// at, and removes anything else from assets/.
+const ASSET_SOURCES = [join(SITE, 'assets'), join(ROOT, 'assets', 'brand'), join(ROOT, 'assets', 'screens')];
+const assetSource = (name) => ASSET_SOURCES.map((d) => join(d, name)).find((p) => existsSync(p));
 
 function liveMapData(graph) {
   const degree = new Map(graph.nodes.map(n => [n.id, 0]));
@@ -490,17 +555,46 @@ function liveMapData(graph) {
   return { domains, nodes: selected.map(n => ({id: n.id, l: n.label, f: n.file, d: domains.indexOf(n.domain), loc: n.loc})), edges };
 }
 
+/** Writes the generated assets; returns their names. */
 function buildAssets() {
   // one same-origin stylesheet, cached across pages — design system in one place
   writeFileSync(join(ASSETS, 'site.css'), `${readSite('tokens.css')}\n${readSite('styles.css')}`);
   writeFileSync(join(ASSETS, 'favicon.svg'), FAVICON);
-  copyDir(join(SITE, 'assets'), /\.(js|woff2|ttf)$/);   // interactive engine + self-hosted fonts — same-origin, zero-dep
   const liveScript = readSite('assets', 'livemap.js').replace('/* CODEWEB_LIVE_DATA */ null', JSON.stringify(liveMapData(DEMO_GRAPH)));
   writeFileSync(join(ASSETS, 'livemap.js'), liveScript);
-  copyDir(join(ROOT, 'assets', 'brand'), /\.(svg|png|jpg)$/);
-  copyDir(join(ROOT, 'assets', 'screens'), /\.png$/);
-  const og = join(ROOT, 'assets', 'brand', 'social-preview.jpg');
-  if (existsSync(og)) copyFileSync(og, join(ASSETS, 'og.jpg'));
+  copyFileSync(OG_SOURCE, join(ASSETS, 'og.jpg'));
+  return ['site.css', 'favicon.svg', 'livemap.js', 'og.jpg'];
+}
+
+/** Asset names the built pages, the demo and the stylesheet point at. */
+function referencedAssets() {
+  const names = new Set();
+  const own = (url) => !/^[a-z]+:/i.test(url) || url.startsWith(BASE);
+  const htmlFiles = readdirSync(DOCS).filter((f) => f.endsWith('.html')).map((f) => join(DOCS, f));
+  const demo = join(DOCS, 'demo', 'index.html');
+  if (existsSync(demo)) htmlFiles.push(demo);
+  for (const file of htmlFiles) {
+    for (const [, value] of read(file).matchAll(/\s(?:src|href|srcset|content)="([^"]+)"/g)) {
+      for (const url of value.split(',').map((c) => c.trim().split(/\s+/)[0])) {
+        const m = own(url) && url.match(/(?:^|\/)assets\/([\w.-]+\.[a-z0-9]+)$/i);
+        if (m) names.add(m[1]);
+      }
+    }
+  }
+  for (const [, url] of read(join(ASSETS, 'site.css')).matchAll(/url\("?([\w.-]+\.[a-z0-9]+)"?\)/gi)) names.add(url);
+  return names;
+}
+
+function copyReferencedAssets(generated) {
+  const keep = new Set(generated);
+  for (const name of [...referencedAssets()].sort()) {
+    if (keep.has(name)) continue;
+    const src = assetSource(name);
+    if (!src) throw new Error(`build: a page references assets/${name}, which no asset source provides`);
+    copyFileSync(src, join(ASSETS, name));
+    keep.add(name);
+  }
+  for (const f of readdirSync(ASSETS)) if (!keep.has(f)) rmSync(join(ASSETS, f), { recursive: true });
 }
 
 // ---------------------------------------------------------------- wrap demo
@@ -550,8 +644,8 @@ function injectDemoNav() {
 <meta property="og:description" content="${escAttr(copy(product.demo.ogDescription))}">
 <meta property="og:url" content="${BASE}demo/">
 <meta property="og:image" content="${BASE}assets/og.jpg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="${escAttr(OG_SIZE.width)}">
+<meta property="og:image:height" content="${escAttr(OG_SIZE.height)}">
 <meta property="og:image:alt" content="codeweb — interactive call-graph map of a codebase">
 <meta name="twitter:card" content="summary_large_image"><!--/cw-head-->`);
   writeFileSync(p, html);
@@ -561,11 +655,12 @@ function injectDemoNav() {
 // ---------------------------------------------------------------- run
 function main() {
   mkdirSync(ASSETS, { recursive: true });
-  buildAssets();
+  const generated = buildAssets();
   let n = 0;
   for (const p of PAGES) if (buildPage(p)) n++;
   emitCrawlFiles(); // F6: robots.txt + sitemap.xml, derived from the same PAGES table
   const wrapped = [injectDemoNav() && 'demo'].filter(Boolean);
+  copyReferencedAssets(generated); // UX-28: after every page exists, so the scan sees them all
   process.stdout.write(`codeweb site: built ${n} page(s) + assets into ${DOCS} (v${VERSION})\n`);
   if (wrapped.length) process.stdout.write(`  wrapped with shared nav: ${wrapped.join(', ')}\n`);
 }

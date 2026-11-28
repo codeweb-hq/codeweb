@@ -114,6 +114,8 @@ system. `tests/brand-sync.test.mjs` fails the build when they drift:
 - **Screenshots are stamped.** `assets/screens/.template-stamp` records the template hash the
   screenshots were shot from. A template change fails the gate until you re-shoot from
   `docs/demo/` (and *look at every image*), then run `node scripts/stamp-screens.mjs`.
+  The site serves WebP copies of the screenshots: after a re-shoot, run
+  `node site/make-screens.mjs` (needs `cwebp`) and `node site/build.mjs`.
 - **Captions are receipts.** Every "N symbols … M domains" / "N callers" caption in the README
   and site is checked against `docs/demo/axios.graph.json`. Never type a number the graph
   doesn't contain.
