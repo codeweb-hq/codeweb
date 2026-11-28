@@ -19,7 +19,8 @@ const { opts: { json }, pos } = parseArgs(process.argv.slice(2), {
   flags: { json: { type: 'bool', default: false } },
 });
 
-const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
+// CLI-28: the text brief leads with the incomplete step itself, so stderr does not repeat it.
+const { graph, abs } = loadGraph(pos[0], { usage: USAGE, analysisNotice: json });
 const brief = attachActivity(buildBrief(graph, buildIndex(graph)), abs);
 const stale = checkStaleness(graph);
 if (stale) brief.stale = stale;

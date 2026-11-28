@@ -71,11 +71,13 @@ export { EXTRACTION_MANIFESTS } from './lib/extract-discover.mjs';
 // what EXISTING C++ files resolve to, because a quoted `#include "x.h"` had no candidate before.
 // v21: COD-9 cached declaration diagnostics; invalidate unqualified old caches.
 // v22: multiline control-head regex masking in diagnostic scanning.
-const SCANNER_VERSION = 26; // per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
+export const SCANNER_VERSION = 26; // per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
 // the bare-name fallback excludes closure-local targets (closureLocalIds), and symbolSig annotates
 // eligibility so a nesting flip invalidates cached edges. A previous-version cache is discarded at
 // load (one cold rebuild, never a crash) — the read gate (lib/extract-cache.mjs) only accepts an exact
 // version match.
+// CLI-26: the package version stamped into graph.meta beside the scanner version.
+const CODEWEB_VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; } catch { return null; } })();
 
 const USAGE = 'usage: extract-symbols.mjs <path> [--out f.json] [--target label] [--cache f.json] [--full] [--allow-empty] [--no-ctags] [--engine regex|tree-sitter]';
 // finding #40 (WS-H T-40.3): argv parsing, ALL process exits, and the --out/stdout writes live in
@@ -139,6 +141,7 @@ export async function runExtract(opts = {}) {
   // read path, any per-file product is (re)computed rather than replayed, or any signature moves.
   const run = {
     opts, input, fs, root, rel, roleFor, files, jsonFiles, useCtags, ast, ...cache,
+    scannerVersion: SCANNER_VERSION, codewebVersion: CODEWEB_VERSION,
     pkgOf: createPkgOf(root, fs),
     maskedOnce: createMaskCache(), // finding 8: one mask per file per language
     ctagsSymbols: createCtags(files, () => cache.oldCache == null),

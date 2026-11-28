@@ -25,6 +25,7 @@ import { atomicWrite, SCAN_CACHE_NAME, parseArgs } from './lib/cli.mjs';
 import { findingBuckets } from './lib/graph-ops.mjs'; // ACTIVATION A3/A4: banner speaks the one findings vocabulary
 import { metricsRow, appendHistory } from './lib/history.mjs'; // RETENTION R1/R8: the since-last-map delta + per-map ledger
 import { recordMap } from './lib/stats.mjs';                   // RETENTION §4: firstMapAt/lastMapAt/mapCount
+import { mapAnalysisSummary, incompleteNotice, NOT_BLOCKING_NOTE } from './lib/analysis-completeness.mjs'; // CLI-04: completeness rides the result
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
@@ -48,7 +49,7 @@ const USAGE = `usage: run.mjs [<SRC>] [--target <label>] [--out-dir <dir>] [--op
   --full           recompute every stage (skip the fragment memo + edge cache)
   --allow-empty    permit a target with no supported source (writes an empty map)
   --json           machine mode: one JSON result line on stdout ({ws, symbols, actionable,
-                   reused, version}); stage progress stays on stderr
+                   reused, version, analysis}); stage progress stays on stderr
   --stages <phase> partial pipeline; only 'through-overlap' (extract+cluster+overlap, skip
                    optimize+report) — the trend fast path; never writes the stage memo
   --coverage <p>   annotate the graph with a coverage report (lcov or c8 JSON) after mapping
@@ -141,7 +142,9 @@ try {
   }
 } catch { /* the contract is best-effort — never fail a map over it */ }
 
-const env = { ...process.env, CODEWEB_WS: ws };
+// CLI-28: stages stay quiet about incomplete analysis; this run reports it once, with the result.
+const QUIET = { CODEWEB_QUIET_ANALYSIS: '1' };
+const env = { ...process.env, CODEWEB_WS: ws, ...QUIET };
 const node = process.execPath;
 const S = (p) => join(ROOT, p);
 // One clean failure line per stage, never a raw execFileSync stack or the child's output. UX-01:
@@ -158,7 +161,7 @@ const run = (label, file, args, useEnv) => {
   try {
     // CLI.md 6.1: children's stdout is progress by definition — route it to OUR stderr so stdout
     // stays the result channel (and --json stays one parseable line). Child stderr passes through.
-    execFileSync(node, [file, ...args], { stdio: ['ignore', 2, 'inherit'], env: useEnv ? env : process.env, cwd: ROOT });
+    execFileSync(node, [file, ...args], { stdio: ['ignore', 2, 'inherit'], env: useEnv ? env : { ...process.env, ...QUIET }, cwd: ROOT });
   } catch (e) {
     // The stage already printed its own diagnostics (stdout -> our stderr, stderr inherited) —
     // add one clean line, not a raw execFileSync stack dump.
@@ -181,7 +184,7 @@ const runJsonStage = (label, file, args, jsonPath, render) => {
   const t0 = Date.now();
   try {
     // Any stdout the stage prints is progress (CLI.md 6.1) — straight to our stderr, uncaptured.
-    execFileSync(node, [file, '--json-out', jsonPath, ...args], { stdio: ['ignore', 2, 'inherit'], env: process.env, cwd: ROOT });
+    execFileSync(node, [file, '--json-out', jsonPath, ...args], { stdio: ['ignore', 2, 'inherit'], env: { ...process.env, ...QUIET }, cwd: ROOT });
   } catch (e) { stageFailed(label, e); }
   let out = '';
   try { out = readFileSync(jsonPath, 'utf8'); } catch (e) { stageFailed(label, e); }
@@ -196,7 +199,7 @@ const runJsonStage = (label, file, args, jsonPath, render) => {
 const bannerFromGraph = () => {
   try {
     const g = JSON.parse(readFileSync(join(ws, 'graph.json'), 'utf8'));
-    return { symbols: g.meta?.stats?.nodes ?? (g.nodes || []).length, ...findingBuckets(g.overlaps) };
+    return { symbols: g.meta?.stats?.nodes ?? (g.nodes || []).length, ...findingBuckets(g.overlaps), analysis: mapAnalysisSummary(g.meta?.analysis) };
   } catch { return null; }
 };
 let banner = null;
@@ -250,7 +253,7 @@ const reusable = !opts.full && prevMemo?.key === memoKey && outputsIntact();
 
 if (reusable) {
   console.error('\n[run] stages reused (fragment unchanged) — skipping downstream recompute; --full forces');
-  banner = prevMemo.banner || bannerFromGraph(); // pre-banner memos: one parse, this run only
+  banner = prevMemo.banner?.analysis ? prevMemo.banner : bannerFromGraph(); // pre-analysis memos: one parse, this run only
 } else {
   // RETENTION R1: hold the PREVIOUS map's metrics BEFORE cluster overwrites graph.json — the
   // re-map summary then leads with what changed since, instead of repeating the first run.
@@ -281,7 +284,7 @@ if (reusable) {
     let freshGraph = null;
     try { freshGraph = JSON.parse(readFileSync(join(ws, 'graph.json'), 'utf8')); } catch { /* banner/delta degrade */ }
     if (freshGraph) {
-      banner = { symbols: freshGraph.meta?.stats?.nodes ?? (freshGraph.nodes || []).length, ...findingBuckets(freshGraph.overlaps) };
+      banner = { symbols: freshGraph.meta?.stats?.nodes ?? (freshGraph.nodes || []).length, ...findingBuckets(freshGraph.overlaps), analysis: mapAnalysisSummary(freshGraph.meta?.analysis) };
       if (optTotals) { banner.ready = optTotals.ready; if (optTotals.locReclaimable) banner.loc = optTotals.locReclaimable; }
       // R1/R8: one appended row per FULL map — brief/trend/report read the series; reused
       // (memo-hit) runs never reach here, so the ledger records real recomputes only.
@@ -319,6 +322,10 @@ if (opts.coverage) run('coverage', S('scripts/coverage.mjs'), [join(ws, 'graph.j
 // `2>/dev/null` both work. --json replaces the whole text block with ONE machine-readable line
 // (symbols/actionable are null when no banner exists, e.g. a --stages through-overlap run;
 // reused mirrors the stage memo: true when the downstream stages did not execute this run).
+// CLI-04: `analysis` is always present ({status, diagnosticCount, recallLimitCount}); a partial run
+// has no banner, so it reads the graph once for it.
+const analysis = banner?.analysis || bannerFromGraph()?.analysis || mapAnalysisSummary(null);
+const incomplete = analysis.status === 'incomplete';
 if (opts.json) {
   console.log(JSON.stringify({
     ws,
@@ -326,19 +333,23 @@ if (opts.json) {
     actionable: banner ? banner.actionable : null,
     reused: reusable,
     version: VERSION,
+    analysis,
   }));
+  // The one human notice of this run (stages were quiet); stdout stays a single JSON line.
+  if (incomplete) console.error(`[run] analysis incomplete: ${analysis.diagnosticCount} known extraction limit(s) — see graph.meta.analysis.diagnostics; ${NOT_BLOCKING_NOTE}, only limits a change touches do.`);
 } else {
   console.log(`\n[run] done -> ${ws} · codeweb v${VERSION}`);
   if (partial) {
     console.log(`[run]   ${ws}/graph.json · overlap.md · fragment.json (through-overlap: no report)`);
+    if (incomplete) console.log(`[run]   ${incompleteNotice(analysis.diagnosticCount)}`);
   } else {
     // ACTIVATION A3: the banner leads with the RESULT (what the map found), not logistics. Numbers
     // come from the graph itself (memo-cached on reuse) + optimize's headline; never recomputed here.
     if (banner) {
       const ready = banner.ready > 0 ? ` · ${banner.ready} ready merge(s)` : '';
       const loc = banner.loc > 0 ? ` (~${banner.loc} LOC reclaimable)` : '';
-      console.log(`[run] mapped ${banner.symbols} symbols -> ${banner.actionable} actionable finding(s)${ready}${loc} — details: optimize.md`);
-    }
+      console.log(`[run] mapped ${banner.symbols} symbols -> ${banner.actionable} actionable finding(s)${ready}${loc} — details: optimize.md${incomplete ? ` · ${incompleteNotice(analysis.diagnosticCount)}` : ''}`);
+    } else if (incomplete) console.log(`[run]   ${incompleteNotice(analysis.diagnosticCount)}`);
     // RETENTION R1: the re-map is a PROGRESS REPORT — measured deltas only, never projections.
     if (sinceLast) {
       const { prev, cur } = sinceLast;

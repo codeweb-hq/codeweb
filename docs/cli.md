@@ -24,7 +24,7 @@ for "regression found").
 | `--out-dir <dir>` | artifact directory (default `<SRC>/.codeweb` — where MCP + hooks look) |
 | `--open` | open `report.html` when built |
 | `--serve` | after mapping, serve the workspace at `http://127.0.0.1:<port>` (localhost only) |
-| `--json` | one machine-readable result line on stdout (`{ws, symbols, actionable, reused, version}`); progress stays on stderr |
+| `--json` | one machine-readable result line on stdout (`{ws, symbols, actionable, reused, version, analysis}`); progress stays on stderr |
 | `--full` | recompute every stage (skip the fragment memo + edge cache) |
 | `--allow-empty` | permit a target with no supported source (writes an empty map) |
 | `--stages through-overlap` | partial pipeline (skip optimize+report) — the trend fast path |
@@ -32,6 +32,20 @@ for "regression found").
 
 Streams: results (the `done ->` block, or the `--json` line) are **stdout**; stage progress and
 children's output are **stderr** — `codeweb . | grep mapped` and `codeweb . 2>/dev/null` both work.
+
+Every map result reports analysis completeness. The `--json` line always carries
+`analysis: {status, diagnosticCount, recallLimitCount}`. `status` is `incomplete` or
+`no-known-incompleteness`, read from `graph.meta.analysis`. `diagnosticCount` counts every known
+extraction limit, uncapped. `recallLimitCount` counts the `ambiguous-call-target` limits among
+them.
+
+An incomplete map appends one note to the stdout `mapped` line:
+` · analysis incomplete (N limits — see graph.meta.analysis.diagnostics; pre-existing limits do not block gates)`.
+With `--json`, the same note prints once on stderr.
+
+Gates block only on limits a change touches (see
+[Known incomplete extraction](#known-incomplete-extraction)). Other tools print their stderr
+notice at most once per run.
 
 ## Package subcommands
 
@@ -41,7 +55,7 @@ Each subcommand supports `--help`.
 | Command | Required input | Result |
 |---|---|---|
 | `codeweb setup --client cursor` | `claude`, `cursor`, `windsurf`, `gemini`, or `codex` | Prints one client recipe without changing configuration; `--json` returns the recipe and steps |
-| `codeweb doctor --json` | A local map; optional `--graph <file>` | Checks runtime, local MCP initialization, graph presence, and recorded freshness |
+| `codeweb doctor --json` | A local map; optional `--graph <file>` | Checks runtime, local MCP initialization, graph presence, recorded freshness, version skew, and analysis completeness |
 | `codeweb doctor --client cursor --config .cursor/mcp.json` | Both flags for an explicit configuration check | Inspects only that file; does not execute its command or print its values |
 | `codeweb review .codeweb/graph.json --changed a.js --json --html review.html` | A graph and `--changed <file[:start-end],...>` or `--range <gitref>` | Reports changed symbols, affected callers, findings, coverage, and analysis limits |
 | `codeweb gate --base origin/main --target src` | A base git ref; full local history | Compares the base with the working tree and reports structural regressions |
@@ -49,7 +63,13 @@ Each subcommand supports `--help`.
 `review` accepts `--before <graph.json>` for a baseline and `--gate` to block on findings. Analysis states are `complete`, `incomplete`, or `stale` for the checks named in the report.
 A clean structural verdict does not prove runtime correctness. Unknown coverage stays unknown.
 
-`doctor --json` returns `ok`, named `pass`, `fail`, or `unknown` checks, and an unverified editor connection. Required failures or unknown freshness return exit 2.
+`doctor --json` returns `ok`, named `pass`, `fail`, `warn`, or `unknown` checks, and an unverified editor connection. Required failures or unknown freshness return exit 2.
+
+The `version` and `analysis` checks are warnings and never fail doctor:
+
+- `version` warns when a PATH `codeweb` or `codeweb-mcp` belongs to another installed version, or when the graph records a different codeweb or scanner version (`graph.meta.codewebVersion`, `graph.meta.scannerVersion`).
+- `analysis` warns when the map has known extraction limits and gives their count.
+- `codeweb --doctor` reports the same conditions as the `version-skew`, `graph-version-skew`, and `graph-incomplete` issues.
 Successful local diagnostics return exit 0. Use a caller query inside your client to check its connection.
 
 `gate --report-only` retains the regression verdict but returns exit 0 for a completed, validated finding, and for an inconclusive result caused only by pre-existing limits under `--on-incomplete fail`. Usage errors, failed analysis, change-scoped incompleteness, missing refs, and interruptions still fail.
