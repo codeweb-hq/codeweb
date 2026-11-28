@@ -40,6 +40,39 @@ test('release.yml: vsce is exact-pinned, never @latest, and no Marketplace publi
   assert.match(release, /non-goal 6/, 'the removal is recorded where the step lived');
 });
 
+// ---- OPS-10 / OPS-11: npm trusted publishing, and a reused tag publishes its own commit ---------
+
+// The npm CLI version the publish job installs, parsed from its exact `npm@X.Y.Z` pin.
+const npmPin = () => {
+  const m = release.match(/npm (?:install|i) -g npm@(\d+)\.(\d+)\.(\d+)/);
+  return m ? m.slice(1).map(Number) : null;
+};
+
+test('release.yml: npm publishes through trusted publishing — no token, npm >= 11.5.1, OIDC kept', () => {
+  // OPS-10: the 0.16.1 E404 was an expired NPM_TOKEN. Trusted publishing (OIDC) has no secret to
+  // expire, so no token may reach the publish step, from a secret or from setup-node.
+  assert.doesNotMatch(release, /NODE_AUTH_TOKEN/, 'no NODE_AUTH_TOKEN anywhere in the release workflow');
+  assert.doesNotMatch(release, /secrets\.NPM_TOKEN/, 'the expired-token secret is no longer read');
+  assert.doesNotMatch(release, /registry-url:/, "setup-node's registry-url writes a token placeholder into .npmrc; OIDC needs none");
+  const pin = npmPin();
+  assert.ok(pin, 'the publish job installs an exact npm@X.Y.Z (the runner npm 10 cannot do trusted publishing)');
+  const [maj, min, pat] = pin;
+  assert.ok(maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1))), `npm ${pin.join('.')} is older than 11.5.1`);
+  assert.match(release, /id-token: write/, 'OIDC needs id-token: write');
+  assert.match(release, /npm publish --provenance --access public/);
+});
+
+test('release.yml: a dispatch that reuses an existing tag publishes from the tag commit, not main', () => {
+  // OPS-11: re-dispatching 0.16.1 from main's tip (4 ledger commits ahead) would have packed
+  // main's tree under the 0.16.1 version.
+  assert.match(release, /git checkout --detach "v\$\{?VERSION\}?\^\{commit\}"/, 'an existing tag is checked out before packing');
+  const checkoutAt = release.search(/git checkout --detach "v/);
+  const guardAt = release.indexOf('Verify version matches package.json');
+  const publishAt = release.indexOf('npm publish --provenance');
+  assert.ok(checkoutAt !== -1 && checkoutAt < guardAt, 'the tag checkout happens before the package.json version guard');
+  assert.ok(checkoutAt < publishAt, 'the tag checkout happens before npm publish');
+});
+
 // ---- finding #3: CI breadth (matrix), AST tier can't silently un-test itself, gate sees deps ---
 
 test('ci.yml: the test job runs an os x node matrix', () => {

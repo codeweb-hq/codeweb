@@ -21,7 +21,7 @@ on:
 
 permissions:
   contents: write
-  id-token: write   # npm publish --provenance mints an OIDC attestation; without this the gated publish step fails
+  id-token: write   # npm trusted publishing (OPS-10): the OIDC token IS the publish credential and signs provenance
 
 jobs:
   # Round 2 finding #2: every publish path — tag push AND dispatch — flows through the full suite
@@ -65,6 +65,20 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # OPS-11: a dispatch that reuses an existing tag (the repair path, e.g. re-dispatching 0.16.1)
+      # must pack the TAGGED commit, not the dispatched ref. main's tip can be commits ahead with
+      # package.json still at the old version, so the guard below would pass and npm would get
+      # main's tree under the old version number. Every later step runs at the tag commit.
+      - name: Check out the tag commit when the tag already exists (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if git ls-remote --exit-code origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            git fetch --force origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
+            git checkout --detach "v$VERSION^{commit}"
+            echo "tag v$VERSION already exists — releasing its commit $(git rev-parse HEAD)"
+          fi
+
       # The tag must point at a commit whose package.json agrees with it — the lock-step rule
       # check-consistency enforces everywhere else, applied to the tag itself. Catches tagging
       # (or dispatching against) the wrong commit.
@@ -79,19 +93,21 @@ jobs:
 
       # Round 2 finding #2: a dispatched ref must already be on main — checked BEFORE tag creation,
       # so a stray branch can never become a tagged release. A commit is its own ancestor, so
-      # dispatching main's tip passes; `a && b || c` also fails closed when the fetch itself fails.
+      # dispatching main's tip passes; the guard also fails closed when the fetch itself fails.
       # The tag-push trigger bypasses this by design: pushing a tag already requires repo write.
       - name: Dispatch guard — ref must be an ancestor of main
         if: github.event_name == 'workflow_dispatch'
         run: |
-          git fetch origin main && git merge-base --is-ancestor HEAD origin/main || { echo "::error::dispatched ref is not on main"; exit 1; }
+          if ! { git fetch origin main && git merge-base --is-ancestor HEAD origin/main; }; then
+            echo "::error::dispatched ref is not on main"; exit 1
+          fi
 
       - name: Create tag (dispatch only)
         if: github.event_name == 'workflow_dispatch'
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
-          if git ls-remote --exit-code --tags origin "v$VERSION" >/dev/null 2>&1; then
-            echo "tag v$VERSION already exists on origin — reusing it"
+          if git ls-remote --exit-code origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            echo "tag v$VERSION already exists on origin — reusing it (checked out above)"
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -135,13 +151,13 @@ jobs:
             --verify-tag $PRE
 
       # Spec J: distributable artifacts ride every release.
-      # The .vsix always builds and attaches (no credentials needed); the npm and Marketplace
-      # publishes are PREPARED but gated — they no-op with a notice until the maintainer
-      # configures NPM_TOKEN / VSCE_PAT. Prep is shipped; publishing stays a human decision.
+      # The .vsix always builds and attaches (no credentials needed). npm publishes through
+      # trusted publishing below. No registry-url here: setup-node would write an .npmrc auth-token
+      # line and a placeholder token variable, and OIDC needs neither (npm's default registry
+      # is registry.npmjs.org).
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          registry-url: 'https://registry.npmjs.org'
           cache: 'npm'
 
       - name: Package VS Code extension (.vsix) and attach to the release
@@ -154,14 +170,19 @@ jobs:
           npx --yes @vscode/vsce@3.9.2 package --no-dependencies --out "codeweb-lens.vsix"
           gh release upload "$TAG" codeweb-lens.vsix --repo "$GITHUB_REPOSITORY" --clobber
 
-      - name: Publish to npm (gated on NPM_TOKEN)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # OPS-10: npm trusted publishing. The 0.16.1 publish died with E404 on PUT because the
+      # long-lived NPM_TOKEN had expired (write tokens cap at 90 days). The trusted publisher on
+      # npmjs.com (codeweb-hq/codeweb + release.yml, see OPERATOR-ACTIONS.md) exchanges this job's
+      # OIDC token for a short-lived publish credential, so there is no secret to expire or leak.
+      # It needs npm >= 11.5.1; the runner's bundled npm 10 cannot do the exchange. Exact pin,
+      # bumped deliberately like vsce above.
+      - name: Install npm with trusted publishing support (>= 11.5.1)
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::notice::NPM_TOKEN not configured — npm publish skipped (prep only)"
-            exit 0
-          fi
+          npm install -g npm@11.21.3
+          echo "npm $(npm --version)"
+
+      - name: Publish to npm (trusted publishing)
+        run: |
           # Idempotent like the release step above: a notes-repair re-dispatch must not die on
           # npm's "cannot publish over previously published versions".
           VERSION="${{ steps.ver.outputs.version }}"
