@@ -97,7 +97,7 @@ runs:
           root="$RUNNER_TEMP/codeweb"
           if ! git clone --depth 1 --branch "$CODEWEB_REF" https://github.com/codeweb-hq/codeweb.git "$root" 2>/dev/null; then
             git clone https://github.com/codeweb-hq/codeweb.git "$root"
-            git -C "$root" checkout --quiet "$CODEWEB_REF"
+            git -C "$root" checkout --quiet --detach "$CODEWEB_REF"
           fi
         else
           root="$GITHUB_ACTION_PATH/../../.."
