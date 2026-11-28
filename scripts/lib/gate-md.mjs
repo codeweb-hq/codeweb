@@ -4,6 +4,7 @@
 // "+N more", never an unbounded dump).
 
 import { sign } from './cli.mjs';
+import { npxCommand } from './client-setup.mjs'; // CLI-06: the reproduce line runs from any shell, not only a source checkout
 import { TEAMS_DASHBOARD_LINE, placementsSuppressed } from './product-copy.mjs';
 import { gateMarker, normalizeTarget } from './gate-sticky.mjs';
 
@@ -174,7 +175,7 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
   // gate is an error path (CHARTER R5).
   const asks = !placementsSuppressed();
   const passed = p.ok === true && p.status !== 'inconclusive';
-  L.push('<sub>codeweb structural review (same verdict as the gate). Reproduce locally: `node scripts/ci-gate.mjs --base <base-sha> --target <dir>` · [map your own repo with codeweb →](https://github.com/codeweb-hq/codeweb) · free & local' +
+  L.push(`<sub>codeweb structural review (same verdict as the gate). Reproduce locally: \`${npxCommand()} gate --base <base-sha> --target <dir>\` · [map your own repo with codeweb →](https://github.com/codeweb-hq/codeweb) · free & local` +
     (asks && passed ? ' · [support the project](https://github.com/sponsors/GhostlyGawd)' : '') + '</sub>');
   // REVENUE §3 row 1: this one line is the upgrade moment. Footer region only — never the verdict
   // or the findings — and only under a pass (CHARTER R5): an upsell under a red X reads as ransom.

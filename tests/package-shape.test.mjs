@@ -14,6 +14,7 @@ import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { PLUGIN_ROOT, cleanup, tmpDir, writeTree, fixtureGitIdentity } from './helpers.mjs';
+import { SUBCOMMANDS } from '../scripts/lib/commands.mjs';
 
 const pkg = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8'));
 
@@ -118,6 +119,21 @@ test('P3: packed release installs offline and each installed bin answers --help'
         0,
         `${name} --help failed after offline installation\n${help.stderr}`,
       );
+      assert.match(help.stdout, new RegExp(`^usage: ${name}( |$)`, 'm'), `${name} --help prints its usage line`);
+    }
+    // T7.1 (CLI-06/07/08): the installed front door answers --version and help, and every
+    // subcommand answers --help with a usage line naming `codeweb <subcommand>`.
+    const front = (...args) => spawnSync(join(prefix, 'node_modules', '.bin', WIN ? 'codeweb.cmd' : 'codeweb'), args, { ...spawnOptions, cwd: prefix });
+    const version = front('--version');
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stdout.trim(), pkg.version, 'installed codeweb --version prints the package version');
+    const overview = front('help');
+    assert.equal(overview.status, 0, overview.stderr);
+    for (const { name } of SUBCOMMANDS) {
+      assert.match(overview.stdout, new RegExp(`^  ${name} `, 'm'), `codeweb help lists ${name}`);
+      const sub = front(name, '--help');
+      assert.equal(sub.status, 0, `installed codeweb ${name} --help: ${sub.stderr}`);
+      assert.match(sub.stdout.split('\n')[0], new RegExp(`^usage: codeweb ${name}( |$)`), `installed codeweb ${name} --help usage line`);
     }
     const doctor = spawnSync(process.execPath, [join(prefix, 'node_modules', '@ghostlygawd', 'codeweb', 'bin', 'codeweb.mjs'), prefix, '--doctor', '--json'], {
       ...spawnOptions, shell: false, cwd: prefix, env: { ...spawnOptions.env, CODEWEB_WS: '' },

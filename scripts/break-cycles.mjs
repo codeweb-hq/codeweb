@@ -11,7 +11,7 @@
 import { cheapestCuts } from './lib/graph-ops.mjs';
 
 const USAGE = 'usage: break-cycles.mjs <graph.json> [--limit N] [--offset N] [--json]   (or set CODEWEB_WS)';
-import { emitJson, finish, loadGraph, capList, parseArgs } from './lib/cli.mjs';
+import { emitJson, finish, loadGraph, capList, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -23,6 +23,7 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   },
 });
 const { json, limit, offset } = opts;
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph } = loadGraph(pos[0], { usage: USAGE });
 
 const cycles = cheapestCuts(graph);

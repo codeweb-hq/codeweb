@@ -20,7 +20,7 @@ import { isJsTs } from './lib/languages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: codemod.mjs [graph.json] (--opportunity <ovId> | --merge <ids> [--into <id>]) [--json] [--write]   (or set CODEWEB_WS, or run from a mapped repo)'; // F14a: --into is optional (survivor inferred)
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { confinedSourcePath, realpathOrNull } from './lib/trust.mjs'; // MCP-06/SEC-01: --write stays inside the mapped root
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
@@ -38,10 +38,11 @@ const { json, merge, into } = opts, doWrite = opts.write, opp = opts.opportunity
 if (opp == null && merge == null) die(USAGE, 2);
 // SEC-04 defense in depth: the MCP server runs every child with CODEWEB_MCP=1 and serves codemod
 // as plan-only. Even if a future argv bug smuggles --write through, refuse before touching source.
-if (doWrite && process.env.CODEWEB_MCP === '1') die('codemod: --write is not available through MCP (plan-only there). Run codemod.mjs --write from a terminal to apply the plan.', 2);
+if (doWrite && process.env.CODEWEB_MCP === '1') die('codemod: --write is not available through MCP (plan-only there). Run codeweb codemod --write from a terminal to apply the plan.', 2);
 
 // API F7: codemod died on usage before loadGraph could discover — no walk-up. The graph
 // positional is optional now; THE one loader resolves arg -> CODEWEB_WS -> nearest .codeweb.
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const index = buildIndex(graph);
@@ -205,7 +206,7 @@ if (json) { emitJson(payload, code); } else {
 console.log(`codeweb codemod: merge ${ids.length} -> keep ${canonical}`);
 console.log(`  removes ${losers.length} copy(ies) · ${rewrites.length} caller/importer site(s) to re-check · ~${locReclaimed} LOC · blast radius ${plan.blastRadius}`);
 console.log(`  projected: ${projectedGate.ok ? 'PASS — no new cycles; no surviving symbol loses its last caller' : `BLOCK — ${projectedGate.newCycles.length} new cycle(s), ${projectedGate.lostCallers.length} lost caller(s)`}`);
-console.log('  (checks cycles + lost callers — stricter than the diff.mjs/CI gate on exports; does not count duplication)');
+console.log('  (checks cycles + lost callers — stricter than codeweb diff and the CI gate on exports; does not count duplication)');
 console.log('  deletions:'); for (const d of deletions) console.log(`    ${d.file}:${d.range[0]}-${d.range[1]}  (${d.id})`);
 console.log('  caller/importer sites to re-check (codemod renames tokens and repoints imports — it never ADDS an import):');
 for (const r of rewrites) console.log(`    ${r.file}:${r.line}  (${r.callerId})`);

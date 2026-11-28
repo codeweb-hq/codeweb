@@ -32,7 +32,7 @@ import { buildCards } from './lib/explain-core.mjs'; // finding 20: explain's ca
 import { buildContextPack } from './lib/context-core.mjs'; // finding 20: context-pack's assembler, in-process
 import { qualifyInformation, analysisSummary } from './lib/analysis-completeness.mjs';
 import { bump, attachActivity, receiptPayload } from './lib/stats.mjs';
-import { sourceReader, editDistance, graphNotFound, sameFile } from './lib/cli.mjs';
+import { sourceReader, editDistance, graphNotFound, sameFile, speakUsage } from './lib/cli.mjs';
 import { BANDS, BODY_LINE_CAP } from './lib/shingles.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceCliArgs } from './lib/evidence-args.mjs';
 import { TOOL_SPECS, QUERY_TOOL_SPECS, EVIDENCE_SECTIONS } from './lib/tool-specs.mjs'; // D1: THE tool-interface manifest
@@ -982,7 +982,14 @@ function routeMessage(msg) {
 // ~/.claude) still starts.
 const isMain = (!!process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url)))
   || process.env.CODEWEB_BIN === '1';
-if (isMain) {
+// A person who types `codeweb-mcp --help` in a terminal gets an answer instead of a server waiting
+// on stdin. Other arguments stay ignored: MCP clients launch the server with none.
+const MCP_USAGE = 'usage: mcp-server.mjs [--help] [--version]\n'
+  + `Runs the codeweb MCP server on stdin/stdout (${TOOLS.length} read-only tools). Your editor starts it; see: codeweb setup --help`;
+const mainArg = isMain ? process.argv.slice(2).find((a) => ['--help', '-h', '--version', '-v'].includes(a)) : undefined;
+if (mainArg === '--help' || mainArg === '-h') console.log(speakUsage(MCP_USAGE));
+else if (mainArg) console.log(PKG_VERSION);
+else if (isMain) {
   const rl = createInterface({ input: process.stdin });
   rl.on('line', handle);
   rl.on('close', () => { stdinClosed = true; if (pendingAsync <= 0) process.exit(0); });

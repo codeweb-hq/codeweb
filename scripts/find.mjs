@@ -8,13 +8,13 @@
 // weighted by exports, role (product first — unless the query asks for tests), and fan-in.
 // Output is budgeted (top-N + true total + more.remaining), staleness-annotated like query.mjs.
 
-import { die, emitJson, emitText, loadGraph, capList, checkStaleness, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, emitText, loadGraph, capList, checkStaleness, parseArgs, splitGraphArg } from './lib/cli.mjs';
 import { buildIndex } from './lib/graph-ops.mjs';
 import { findSymbols } from './lib/find-core.mjs';
 import { budgetOf } from './lib/tool-specs.mjs'; // D1: the default top-N is THE spec budget, not a second literal
 import { qualifyInformation } from './lib/analysis-completeness.mjs';
 
-const USAGE = 'usage: find.mjs <graph.json> <query words...> [--limit 10] [--offset N] [--full] [--json]'; // F10: --full was real but hidden
+const USAGE = 'usage: find.mjs [graph.json] <query words...> [--limit 10] [--offset N] [--full] [--json]'; // F10: --full was real but hidden
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
   usage: USAGE,
@@ -26,8 +26,11 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   },
 });
 const { json, offset } = opts, limit = opts.full ? NaN : opts.limit;
-const { graph } = loadGraph(pos[0], { usage: USAGE });
-const query = pos.slice(1).join(' ').trim();
+// CLI-20: same grammar as explain — the first word is the graph only when it names one, so
+// `find parse args` from a mapped repo searches instead of failing "graph not found: parse".
+const { graph: graphArg, rest: words } = splitGraphArg(pos, { operands: Infinity, usage: USAGE });
+const { graph } = loadGraph(graphArg, { usage: USAGE });
+const query = words.join(' ').trim();
 if (!query) die(USAGE, 2);
 
 const index = buildIndex(graph);

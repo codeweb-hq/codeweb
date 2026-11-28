@@ -26,7 +26,7 @@ import { changeReviewHtml } from './lib/change-review-html.mjs';
 import { hasEvidenceArguments, validateEvidenceArgs, evidenceArgsFromCli } from './lib/evidence-args.mjs';
 
 const USAGE = 'usage: review.mjs <graph.json> (--changed <file[:s-e],...> | --range <gitref>) [--before <graph.json>] [--gate] [--receipt ID --task ID] [--json] [--html <file>]';
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -47,6 +47,7 @@ if (hasEvidenceArguments(evidenceArgs)) {
   const problem=validateEvidenceArgs('codeweb_review',{...evidenceArgs,changed,...(range!=null?{range}:{})});
   if(problem) die(problem,2);
 }
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most
 const graphPath = pos[0];
 if (!graphPath || (changed == null && range == null)) die(USAGE, 2);
 

@@ -29,7 +29,7 @@ import { normalizeGraph, buildIndex, callersOf, impactOf, fileCycles, applyEdit,
 
 const USAGE = 'usage: optimize.mjs <graph.json> [--json] [--json-out <file>] [--out <optimize.md>]   (or set CODEWEB_WS)';
 import { BANDS } from './lib/shingles.mjs';
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { safeWritePath } from './lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
 const READY_BODYSIM = BANDS.high; // body-confirmed "high" floor — THE band (lib/shingles.mjs, finding 27)
 
@@ -39,6 +39,7 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   flags: { json: { type: 'bool', default: false }, 'json-out': { type: 'string', default: null }, out: { type: 'string', default: null } },
 });
 const { json } = opts, outMd = opts.out, jsonOut = opts['json-out'];
+rejectExtra(pos.slice(1), USAGE); // CLI-20
 const graphPath = pos[0] || (process.env.CODEWEB_WS ? `${process.env.CODEWEB_WS}/graph.json` : null);
 if (!graphPath) die(USAGE, 2);
 

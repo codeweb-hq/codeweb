@@ -14,12 +14,13 @@ import { resolve, extname, sep } from 'node:path';
 import { realpathOrNull, isInside } from './lib/trust.mjs';
 
 const USAGE = 'usage: serve.mjs [<dir>] [--port N] [--quiet]   (serves one workspace dir on 127.0.0.1)';
-import { die, parseArgs } from './lib/cli.mjs';
+import { die, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 const { opts, pos } = parseArgs(process.argv.slice(2), {
   usage: USAGE,
   flags: { port: { type: 'number', default: 8420, min: 0 }, quiet: { type: 'bool', default: false } },
 });
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one workspace dir
 const root = resolve(pos[0] || '.codeweb');
 if (!existsSync(root) || !statSync(root).isDirectory()) die(`not a directory: ${root}\n${USAGE}`, 2);
 const realRoot = realpathOrNull(root);

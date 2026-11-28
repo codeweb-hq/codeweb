@@ -13,7 +13,7 @@ import { resolve, join, dirname } from 'node:path';
 import { buildIndex, fileCycles } from './lib/graph-ops.mjs';
 
 const USAGE = 'usage: fitness.mjs [graph.json] [--rules codeweb.rules.json] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -24,6 +24,7 @@ const { json } = opts, rulesArg = opts.rules;
 
 // API F7: fitness honored CODEWEB_WS but not the walk-up, with hand-rolled load errors. THE one
 // loader now (arg -> env -> nearest .codeweb above cwd, shared not-found/corrupt messages).
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs: gAbs } = loadGraph(pos[0], { usage: USAGE });
 
 // locate rules: --rules, else codeweb.rules.json beside the graph, else in cwd

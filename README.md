@@ -86,10 +86,10 @@ For a repository with 3,000 symbols, the first map takes approximately 3 seconds
 
 ## Gate every pull request
 
-From a Codeweb source checkout, run the verdict locally; the GitHub Action can run it on every pull request:
+Run the verdict locally; the GitHub Action can run it on every pull request:
 
 ```
-node scripts/ci-gate.mjs --base origin/main --target src   # exit 1 on a structural regression
+npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target src   # exit 1 on a structural regression
 ```
 
 The gate builds the graph from the pull request base and from its head, then diffs them. It posts

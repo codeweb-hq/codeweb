@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: refresh.mjs [graph.json] [--cache <path>] [--snapshot | --baseline] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
-import { die, emitJson, finish, SCAN_CACHE_NAME, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, SCAN_CACHE_NAME, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { safeWritePath, checkGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
 import { analysisSummary } from './lib/analysis-completeness.mjs';
 
@@ -32,6 +32,7 @@ if (snapshot && baseline) die('choose --baseline BEFORE editing or --snapshot AF
 // shared errors). The graph is re-read RAW below: the written bytes must come from the on-disk
 // JSON + the fresh fragment, never from normalizeGraph's in-memory back-fills (its mutation runs
 // post-write for the sidecars — see the #25 note below).
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { abs } = loadGraph(pos[0], { usage: USAGE });
 if (basename(abs) === 'graph.baseline.json') die('the baseline is read-only: refresh graph.json instead; use --baseline there to start a new edit', 2);
 let graph, rawBefore;
@@ -119,10 +120,10 @@ const payload = {
 };
 if (snapshot) payload.snapshot = prevPath;
 if (baseline) payload.baseline = baselinePath;
-if (hadCoverage) payload.note = 'coverage annotations dropped (spans changed) — re-run scripts/coverage.mjs with a fresh report';
+if (hadCoverage) payload.note = 'coverage annotations dropped (spans changed) — re-run codeweb coverage with a fresh report';
 if (json) { emitJson(payload); } else {
 console.log(`codeweb refresh: ${root}`);
-if (baseline) console.log(`  baseline saved: ${baselinePath} — edit, then run diff.mjs baseline ${abs} --refresh`);
+if (baseline) console.log(`  baseline saved: ${baselinePath} — edit, then run codeweb diff baseline ${abs} --refresh`);
 console.log(`  nodes ${before.nodes} -> ${updated.nodes.length}   edges ${before.edges} -> ${updated.edges.length}   domains re-attached ${reattached}`);
 console.log(`  overlaps dropped (run the full pipeline to recompute). scanned ${payload.scanned ?? '?'} file(s).`);
 if (payload.analysis?.status === 'incomplete') console.log('  analysis incomplete — inspect graph.meta.analysis.diagnostics; gates block only when a diagnostic touches the change.');
