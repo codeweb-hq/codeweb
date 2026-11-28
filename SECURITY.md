@@ -11,8 +11,9 @@ codeweb treats `graph.json` as data. A graph at `<dir>/.codeweb/graph.json` read
 under `<dir>`. File paths in the graph cannot reach outside that directory, and codeweb does not
 follow symlinks when it reads source.
 
-The MCP server accepts path arguments only inside its working directory, or inside the roots the
-client declared. Set `CODEWEB_ALLOW_PATHS` to allow more directories.
+The MCP server accepts path arguments only inside the roots the client declared, or else inside its
+working directory. It never allows `/` or your home directory implicitly. Set `CODEWEB_ALLOW_PATHS`
+to a list of absolute paths to allow more directories.
 
 codeweb writes `graph.json`, `report.html`, findings Markdown, caches, and sidecars under
 `<target>/.codeweb/`. codeweb does not modify source files. `codemod --write` is a separate,
