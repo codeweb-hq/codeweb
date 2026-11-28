@@ -20,7 +20,7 @@ import { buildInnermostIndex } from './enclosing.mjs';
 import { importCandidates } from './import-resolve.mjs'; // finding #11: the ONE entry-candidate list (pub walk shares it)
 import { scanStaticUsages } from './static-usages.mjs';
 import { createLexicalBindings } from './lexical-bindings.mjs';
-import { DIAGNOSTIC_CAP } from './analysis-completeness.mjs';
+import { DIAGNOSTIC_CAP, indexEntry } from './analysis-completeness.mjs';
 
 // Derive the file path from a node id (`<file>:<label>`); ids use '/' in paths and ':' only as the
 // label separator, so the last ':' splits them. (One truth — the orchestrator imports this back.)
@@ -40,10 +40,12 @@ export function createEdgeDeriver(ctx) {
     const usages = scanStaticUsages(lines.join('\n'), r);
     lines = usages.code.split('\n');
     const local = []; const localSet = new Set();
-    const analysis = { count: 0, diagnostics: [] };
+    const analysis = { count: 0, diagnostics: [], file: r, index: [] };
     const diagnose = (code, line, name) => {
       analysis.count++;
-      if (analysis.diagnostics.length < DIAGNOSTIC_CAP) analysis.diagnostics.push({ code, file: r, line, column: Math.max(1, (lines[line - 1] || '').indexOf(name) + 1), evidence: (lines[line - 1] || '').trim().slice(0, 160) });
+      const evidence = (lines[line - 1] || '').trim().slice(0, 160);
+      analysis.index.push(indexEntry(code, line, evidence));
+      if (analysis.diagnostics.length < DIAGNOSTIC_CAP) analysis.diagnostics.push({ code, file: r, line, column: Math.max(1, (lines[line - 1] || '').indexOf(name) + 1), evidence });
     };
     let hasModule = false, ambiguous = 0, shortDropped = 0;
     const lang = langOfPath(r);

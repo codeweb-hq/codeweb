@@ -104,7 +104,10 @@ for (const rule of rules) {
 }
 
 const errors = violations.filter((v) => v.severity === 'error');
-const payload = { target: graph.meta?.target || 'target', rulesChecked: rules.length, violations, ok: errors.length === 0, errorCount: errors.length, warningCount: violations.length - errors.length, ...(rulesNote ? { note: rulesNote } : {}) };
+// MCP-27: a check of zero rules is vacuous. `ok` is null (not true) so a consumer reading only `ok`
+// never sees a green gate that checked nothing; the exit stays 0 because nothing was violated.
+const vacuous = rules.length === 0;
+const payload = { target: graph.meta?.target || 'target', rulesChecked: rules.length, violations, ok: vacuous ? null : errors.length === 0, ...(vacuous ? { status: 'no-rules' } : {}), errorCount: errors.length, warningCount: violations.length - errors.length, ...(rulesNote ? { note: rulesNote } : {}) };
 const code = errors.length ? 1 : 0;
 
 if (json) { emitJson(payload, code); } else {
@@ -116,6 +119,7 @@ for (const v of violations) {
   for (const s of v.subjects.slice(0, 12)) console.log(`    ${s}`);
   if (v.subjects.length > 12) console.log(`    …+${v.subjects.length - 12} more`);
 }
-if (payload.ok) console.log('\nok — no error-level violations');
+if (vacuous) console.log('\nno rules checked — this is not a pass; add rules to codeweb.rules.json');
+else if (payload.ok) console.log('\nok — no error-level violations');
 finish(code);
 }

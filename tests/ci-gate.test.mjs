@@ -167,7 +167,9 @@ test('the composite action ships the sticky-comment reviewer, opt-in and fork-sa
   assert.match(yml, /pull-requests: write/, 'permission requirement documented in the input description');
 });
 
-test('ac_27: CI gate contains a nonempty partial graph and renders diagnostic locations', { skip: hasGit ? false : 'git not available' }, () => {
+// AC-41 narrows AC-27: a NEW diagnostic in a changed file stays inconclusive, and report-only does
+// not relax it (only pre-existing-limit-only results are relaxed).
+test('ac_27: CI gate contains a new diagnostic in a changed file and renders its location', { skip: hasGit ? false : 'git not available' }, () => {
   const { repo, base } = repoWithBase();
   try {
     writeTree(repo, { 'src/a.js': 'function helper() {} export function compute(x) { return x; }\n' });
@@ -183,5 +185,7 @@ test('ac_27: CI gate contains a nonempty partial graph and renders diagnostic lo
     assert.match(text, /gate inconclusive/);
     assert.match(text, /src\/a\.js:1/);
     assert.match(text, /export function compute/);
+    assert.match(text, /new in this change/);
+    assert.doesNotMatch(text, /github\.com\/sponsors\//, 'no sponsor ask on an inconclusive gate');
   } finally { cleanup(repo); }
 });

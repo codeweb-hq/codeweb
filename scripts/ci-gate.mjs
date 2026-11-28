@@ -6,7 +6,10 @@
 // Builds the BEFORE graph from a base ref (materialized in an ephemeral git worktree) and the AFTER
 // graph from the current working tree, then runs the diff regression gate. Exit 1 (listing the
 // regressions) when an edit introduces a new dependency cycle, a new duplication finding, or makes
-// an existing symbol lose all its callers; exit 0 otherwise; exit 2 on usage/IO error. Read-only
+// an existing symbol lose all its callers; exit 0 otherwise; exit 2 on usage/IO error, or when the
+// analysis is inconclusive for this change (AC-41: a diagnostic new in the head, in a changed file,
+// or in a changed symbol's mapped callers/callees; pre-existing limits elsewhere only warn unless
+// --on-incomplete fail). Read-only
 // over the repo — the base worktree is removed afterwards. Reuses the canonical run.mjs pipeline and
 // the diff.mjs gate verbatim, so the gate's verdict matches `diff` exactly.
 //
@@ -22,7 +25,7 @@ import { gateComment } from './lib/gate-md.mjs';
 import { die, parseArgs } from './lib/cli.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const USAGE = 'usage: ci-gate.mjs --base <ref> [--repo <path>] [--target <subdir>] [--md <file>] [--history <file>] [--report-only]\n  --report-only    report completed regressions without blocking; setup errors still fail\n  --history <file>  append this run\'s AFTER metrics to a JSONL ledger (persist it via actions/cache)\n                    and render the cross-PR trend line in the --md comment';
+const USAGE = 'usage: ci-gate.mjs --base <ref> [--repo <path>] [--target <subdir>] [--md <file>] [--history <file>] [--report-only] [--on-incomplete warn|fail]\n  --report-only    report completed regressions (and pre-existing-limit-only inconclusive results) without blocking; setup errors still fail\n  --on-incomplete  warn (default): diagnostics outside the change are reported, not blocking; fail: they block too.\n                   Also read from CODEWEB_ON_INCOMPLETE; the flag wins\n  --history <file>  append this run\'s AFTER metrics to a JSONL ledger (persist it via actions/cache)\n                    and render the cross-PR trend line in the --md comment';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — unknown flags were silently ignored here,
 // and this was one of the CLIs answering no --help; one policy now.
@@ -35,9 +38,13 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
     target: { type: 'string', default: '.' },
     md: { type: 'string', default: null },
     history: { type: 'string', default: null }, // RETENTION R7: the gate finally accrues something
+    'on-incomplete': { type: 'string', default: null },
   },
 });
 if (!opts.base || pos.length) die(USAGE, 2);
+// AC-41 / OPS-01: pre-existing analysis limits warn by default; `fail` restores whole-snapshot strictness.
+const onIncomplete = opts['on-incomplete'] ?? (process.env.CODEWEB_ON_INCOMPLETE || 'warn');
+if (!['warn', 'fail'].includes(onIncomplete)) die(`--on-incomplete / CODEWEB_ON_INCOMPLETE must be warn or fail (got "${onIncomplete}")\n${USAGE}`, 2);
 
 const repo = resolve(opts.repo);
 const node = process.execPath;
@@ -57,6 +64,7 @@ const base = mkdtempSync(join(tmpdir(), 'codeweb-gate-'));
 const afterWs = join(base, 'after'), beforeWs = join(base, 'before'), wt = join(base, 'wt');
 let code = 0;
 let completedRegression = false;
+let preExistingOnly = false; // inconclusive only because on-incomplete=fail blocked pre-existing limits
 try {
   // A working-tree graph is only eligible for HEAD links when the checkout is
   // clean before and after analysis and HEAD has not moved in between.
@@ -74,7 +82,7 @@ try {
   const beforeGraph = buildGraph(join(wt, opts.target), 'before', beforeWs);
   // A process exit alone cannot distinguish a finding from an uncaught Node exception.
   // Accept a verdict only after one completed JSON response matches the diff contract.
-  const d = spawnSync(node, [join(HERE, 'diff.mjs'), beforeGraph, afterGraph, '--json'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const d = spawnSync(node, [join(HERE, 'diff.mjs'), beforeGraph, afterGraph, '--json', '--on-incomplete', onIncomplete], { encoding: 'utf8', maxBuffer: 1 << 26 });
   if (d.stderr) process.stderr.write(d.stderr);
   if (d.error || d.signal || ![0, 1, 2].includes(d.status)) {
     throw new Error(`diff analysis did not complete (exit ${d.status}${d.signal ? `, signal ${d.signal}` : ''})`);
@@ -97,6 +105,7 @@ try {
   if (!valid) throw new Error('diff analysis returned an incomplete or inconsistent verdict');
   code = d.status;
   completedRegression = code === 1;
+  preExistingOnly = inconclusive && payload.analysis.completeness.cause === 'pre-existing';
   // RETENTION R7: the gate ledger — every run computes exactly the metrics trend.mjs charts, and
   // used to discard them with RUNNER_TEMP. With --history (an actions/cache-persisted JSONL),
   // each run appends the AFTER graph's row and the comment gains a cross-PR trajectory line.
@@ -140,6 +149,12 @@ try {
 }
 if (opts['report-only'] && completedRegression && code === 1) {
   console.error('[codeweb] report-only: structural regression verdict retained; this completed finding does not block.');
+  code = 0;
+}
+// OPS-01: report-only also covers exit 2 when its only cause is pre-existing limits (on-incomplete
+// fail). New or change-scoped incompleteness and setup errors still fail.
+if (opts['report-only'] && preExistingOnly && code === 2) {
+  console.error('[codeweb] report-only: inconclusive only because of pre-existing analysis limits outside this change; this does not block.');
   code = 0;
 }
 process.exitCode = code;

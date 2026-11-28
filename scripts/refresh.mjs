@@ -17,6 +17,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: refresh.mjs [graph.json] [--cache <path>] [--snapshot | --baseline] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
 import { die, emitJson, finish, atomicWrite, SCAN_CACHE_NAME, loadGraph, parseArgs } from './lib/cli.mjs';
 import { checkGraphRoot } from './lib/trust.mjs'; // MCP-06/SEC-01: re-extract only the workspace the graph belongs to
+import { analysisSummary } from './lib/analysis-completeness.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -108,7 +109,7 @@ try {
 
 const payload = {
   graph: abs, root,
-  analysis: updated.meta.analysis,
+  analysis: analysisSummary(updated.meta.analysis),
   before, after: { nodes: updated.nodes.length, edges: updated.edges.length },
   domainsReattached: reattached, scanned: /scanned (\d+)/.exec(r.stderr)?.[1] ?? null,
   sidecars,
@@ -121,6 +122,6 @@ console.log(`codeweb refresh: ${root}`);
 if (baseline) console.log(`  baseline saved: ${baselinePath} — edit, then run diff.mjs baseline ${abs} --refresh`);
 console.log(`  nodes ${before.nodes} -> ${updated.nodes.length}   edges ${before.edges} -> ${updated.edges.length}   domains re-attached ${reattached}`);
 console.log(`  overlaps dropped (run the full pipeline to recompute). scanned ${payload.scanned ?? '?'} file(s).`);
-if (payload.analysis?.status === 'incomplete') console.log('  analysis incomplete — inspect graph.meta.analysis.diagnostics; this map cannot establish a clean gate.');
+if (payload.analysis?.status === 'incomplete') console.log('  analysis incomplete — inspect graph.meta.analysis.diagnostics; gates block only when a diagnostic touches the change.');
 finish();
 }

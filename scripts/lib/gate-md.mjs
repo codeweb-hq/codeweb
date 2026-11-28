@@ -8,6 +8,15 @@ import { TEAMS_DASHBOARD_LINE, placementsSuppressed } from './product-copy.mjs';
 import { gateMarker, normalizeTarget } from './gate-sticky.mjs';
 
 const cap = (arr, n) => ({ head: arr.slice(0, n), more: Math.max(0, arr.length - n) });
+const REASONS = { new: 'new in this change', 'changed-file': 'in a changed file', 'changed-symbol': 'in a changed symbol',
+  neighbor: 'in a mapped caller/callee of a changed symbol', removed: 'an unmapped ambiguous call this change removed or resolved',
+  'pre-existing': 'pre-existing; on-incomplete is fail' };
+// One digest line per location: two diagnostics with the same file, line, code and evidence (two
+// ambiguous calls on one line, or one location seen in both snapshots) render once.
+const distinct = (list) => {
+  const seen = new Set();
+  return list.filter((d) => { const k = JSON.stringify([d.file, d.line, d.code, d.evidence ?? null]); return seen.has(k) ? false : seen.add(k); });
+};
 
 // Bidi controls (U+202A-202E, U+2066-2069) can reorder what a reviewer sees, even in code spans.
 const oneLine = (value, limit) => {
@@ -85,7 +94,9 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
   if (!p.ok) {
     L.push('');
     L.push('**Blocking:**');
-    if (p.status === 'inconclusive') L.push('- Analysis incomplete: missing declarations or incorrect call ownership prevent a clean verdict.');
+    if (p.status === 'inconclusive') L.push(p.analysis?.completeness?.cause === 'pre-existing'
+      ? '- Analysis incomplete: on-incomplete is fail, so pre-existing analysis limits outside this change block the verdict.'
+      : '- Analysis incomplete: new diagnostics, or diagnostics in the changed files or their mapped callers and callees, prevent a clean verdict.');
     for (const r of p.regressions) L.push(`- ❌ ${plain(r)}`);
   }
   // existing symbols that lost their last caller (brand-new and renamed-to nodes are not "lost")
@@ -99,7 +110,29 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
     for (const it of c.head) L.push(render(it));
     if (c.more) L.push(`- …+${c.more} more`);
   };
-  section('Incomplete analysis locations', p.analysis?.completeness?.diagnostics || [], (d) => `- ${plain(d.snapshot)}: ${sourceLocation(d.file, d.line, d.snapshot === 'after' ? source : null)} — ${plain(d.evidence)}`, 5);
+  // OPS-32: both snapshots print target-prefixed paths; only the analyzed head is ever linked.
+  const diagnosticSource = (d) => (d.snapshot === 'after' || d.snapshot === 'current') ? source : source ? { target: source.target } : null;
+  // The code is on every line, so two codes at one location never read as a duplicate line.
+  const diagnosticLine = (d) => `- ${plain(d.snapshot)}: ${sourceLocation(d.file, d.line, diagnosticSource(d))} ${code(d.code)}${d.evidence != null ? ` — ${plain(d.evidence)}` : ''}` +
+    (REASONS[d.reason] ? ` (${REASONS[d.reason]})` : '');
+  const blockingDiagnostics = distinct(p.analysis?.completeness?.diagnostics || []);
+  section('Incomplete analysis locations', blockingDiagnostics, diagnosticLine, 5);
+  const blockingMore = (p.analysis?.completeness?.omittedDiagnostics || 0);
+  if (blockingDiagnostics.length && blockingMore) L.push(`- …+${blockingMore} more`);
+  // AC-41: pre-existing limits get their own heading so a pass never hides them and a reader never
+  // mistakes them for the cause of a block.
+  const pre = p.analysis?.preExistingLimits;
+  if (pre && (pre.diagnosticCount || pre.recallLimits || pre.excluded)) {
+    L.push('');
+    L.push('**Pre-existing analysis limits (not blocking)**');
+    const facts = [];
+    if (pre.diagnosticCount) facts.push(`${pre.diagnosticCount} known extraction limit(s) in ${pre.files} file(s) outside this change`);
+    if (pre.recallLimits) facts.push(`${pre.recallLimits} ambiguous call target(s) dropped from the map (recall limit)`);
+    if (pre.excluded) facts.push(`${pre.excluded} in generated or vendored files`);
+    L.push(`${facts.join(' · ')}.`);
+    for (const d of distinct(pre.diagnostics || [])) L.push(diagnosticLine(d));
+    if (pre.omittedDiagnostics) L.push(`- …+${pre.omittedDiagnostics} more`);
+  }
   section('New dependency cycles', p.cycles.added, (c) => {
     const sites = cap(c, 8);
     return `- ${sites.head.map((f) => sourceLocation(f, null, source)).join(' → ')}${sites.more ? ` → …+${sites.more} more files` : ''}`;
@@ -131,13 +164,14 @@ export function gateComment(p, { history = null, upgrade = true, graph = null, s
   // R7: the footer finally links home — this comment is codeweb's highest-frequency impression
   // on people who never installed it.
   // The attribution is unconditional; the sponsor link is an ask, so it answers the suppression
-  // lever like every other ask (CLI-21, OPS-31).
+  // lever like every other ask (CLI-21, OPS-31), and rides a pass only: a failing or inconclusive
+  // gate is an error path (CHARTER R5).
   const asks = !placementsSuppressed();
+  const passed = p.ok === true && p.status !== 'inconclusive';
   L.push('<sub>codeweb structural review (same verdict as the gate). Reproduce locally: `node scripts/ci-gate.mjs --base <base-sha> --target <dir>` · [map your own repo with codeweb →](https://github.com/GhostlyGawd/codeweb) · free & local' +
-    (asks ? ' · [support the project](https://github.com/sponsors/GhostlyGawd)' : '') + '</sub>');
+    (asks && passed ? ' · [support the project](https://github.com/sponsors/GhostlyGawd)' : '') + '</sub>');
   // REVENUE §3 row 1: this one line is the upgrade moment. Footer region only — never the verdict
   // or the findings — and only under a pass (CHARTER R5): an upsell under a red X reads as ransom.
-  const passed = p.ok === true && p.status !== 'inconclusive';
   if (upgrade && passed && asks) L.push(TEAMS_DASHBOARD_LINE);
   return L.join('\n') + '\n';
 }

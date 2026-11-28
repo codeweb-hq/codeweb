@@ -145,13 +145,13 @@ jobs:
   # QA-01: the shipped pipeline on real code. Every product test uses synthetic fixtures small enough
   # to extract completely; this job runs extraction, a self-diff and a no-op ci-gate over the six
   # pinned corpus repos (bench/corpus.manifest.json) and holds per-repo diagnostic budgets
-  # (bench/corpus-budgets.json). Budget breaches always fail. CORPUS_EXPECT_GATE_PASS=0 records the
-  # self-diff and gate exit codes in the job summary without failing on them: today every repo
-  # exits 2 (analysis incomplete), and T2.3 fixes that and flips this to '1'.
+  # (bench/corpus-budgets.json). Budget breaches always fail. CORPUS_EXPECT_GATE_PASS=1 also fails the
+  # job when the self-diff or the no-op gate exits non-zero: completeness is scoped to the change
+  # (AC-41, T2.3), so pre-existing extraction limits no longer make an unchanged repo inconclusive.
   corpus-smoke:
     runs-on: ubuntu-latest
     env:
-      CORPUS_EXPECT_GATE_PASS: '0'
+      CORPUS_EXPECT_GATE_PASS: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

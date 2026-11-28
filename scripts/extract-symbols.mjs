@@ -71,7 +71,7 @@ export { EXTRACTION_MANIFESTS } from './lib/extract-discover.mjs';
 // what EXISTING C++ files resolve to, because a quoted `#include "x.h"` had no candidate before.
 // v21: COD-9 cached declaration diagnostics; invalidate unqualified old caches.
 // v22: multiline control-head regex masking in diagnostic scanning.
-const SCANNER_VERSION = 25; // Python async def symbols (issue #104); builds on aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
+const SCANNER_VERSION = 26; // per-file uncapped diagnostic index (AC-41) and reported loc caps (ENG-28); builds on Python async def symbols (issue #104), aligned JSX definitions, lexical scopes, callable aliases and export surfaces.
 // the bare-name fallback excludes closure-local targets (closureLocalIds), and symbolSig annotates
 // eligibility so a nesting flip invalidates cached edges. A previous-version cache is discarded at
 // load (one cold rebuild, never a crash) — the read gate (lib/extract-cache.mjs) only accepts an exact

@@ -227,6 +227,10 @@ class TestAcPins(unittest.TestCase):
         proc = _run(["node", "--test", "tests/codex-workflow-packaging.test.mjs"])
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
+    def test_ac_41_change_scoped_completeness(self):
+        proc = _run(["node", "--test", "tests/gate-completeness-delta.test.mjs"], timeout=180)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

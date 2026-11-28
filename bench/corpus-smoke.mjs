@@ -18,8 +18,8 @@
 //   4. diff     `diff.mjs g.json g.json` — an unchanged graph against itself — exits 0
 //   5. gate     `ci-gate.mjs --base HEAD` on the unchanged checkout (a no-op change) exits 0
 // Steps 1-3 always fail the run. Steps 4-5 fail it only when CORPUS_EXPECT_GATE_PASS=1 (the
-// default). With CORPUS_EXPECT_GATE_PASS=0 their exit codes are recorded in the table and the job
-// summary without failing; CI runs that way until the gate is fixed (T2.3), then flips to 1.
+// default, and what CI runs since T2.3 scoped completeness to the change). With
+// CORPUS_EXPECT_GATE_PASS=0 their exit codes are recorded in the table and the job summary only.
 //
 // Exit 0 = every enforced assertion held; 1 = at least one failed; 2 = setup or usage error.
 // The table also goes to $GITHUB_STEP_SUMMARY when that is set. Read-only over the corpus.

@@ -1,4 +1,4 @@
-import { incompleteAnalysis, INCOMPLETE_STEP } from './analysis-completeness.mjs';
+import { scopedCompleteness, changeScope, INCOMPLETE_STEP, PRE_EXISTING_STEP } from './analysis-completeness.mjs';
 // lib/diff-core.mjs — the structural delta + regression verdict between two PARSED graph snapshots.
 // Lifted from diff.mjs (finding #33) so the MCP codeweb_diff fast path can serve it IN-PROCESS from
 // cachedGraph (the after side) instead of booting node + parsing two graphs per call (131–136 ms
@@ -8,7 +8,7 @@ import { incompleteAnalysis, INCOMPLETE_STEP } from './analysis-completeness.mjs
 // optional prebuilt indexes (the after side's index is already cached) and names, and returns
 // { payload, code } — the exact payload/exit diff.mjs --json emits (0 ok / 1 regressions).
 
-import { buildIndex, fileCycles, orphans, edgeKey, gateVerdict } from './graph-ops.mjs';
+import { buildIndex, fileCycles, orphans, edgeKey, gateVerdict, roleOf } from './graph-ops.mjs';
 import { jaccard, capBody } from './shingles.mjs'; // finding #28: body cap for long-body rename shingling
 import { structuralShingles } from './skeleton.mjs'; // rename detection: a rename IS a Type-2 clone
 import { sourceReader } from './cli.mjs';
@@ -58,7 +58,7 @@ export function detectRenames({ before, after, bIx, aIx, nodesRemoved, nodesAdde
  * meta.root (rename detection). Regression = a NEW cycle, a NEW confirmed duplication, or an EXISTING
  * symbol that lost all callers; a brand-new uncalled node is reported but is NOT a gate failure.
  */
-export function diffGraphs(before, after, { names = {}, bIx, aIx } = {}) {
+export function diffGraphs(before, after, { names = {}, bIx, aIx, onIncomplete = 'warn' } = {}) {
   bIx = bIx || buildIndex(before);
   aIx = aIx || buildIndex(after);
 
@@ -137,7 +137,9 @@ export function diffGraphs(before, after, { names = {}, bIx, aIx } = {}) {
   if (overlapsAdded.length) regressions.push(`${overlapsAdded.length} new duplication finding(s)`);
   if (regressedOrphans.length) regressions.push(`${regressedOrphans.length} symbol(s) lost all callers`);
 
-  const incomplete = incompleteAnalysis(before, after);
+  // AC-41: only diagnostics new in `after`, or in the changed files and the changed symbols' mapped
+  // callers/callees, make the delta inconclusive; the rest are reported as pre-existing limits.
+  const { blocking: incomplete, preExisting } = scopedCompleteness(before, after, { ...changeScope(before, after), onIncomplete, roleOf });
   const cdBefore = crossCount(before, bIx), cdAfter = crossCount(after, aIx);
   const payload = {
     before: before.meta.target || names.before,
@@ -153,13 +155,15 @@ export function diffGraphs(before, after, { names = {}, bIx, aIx } = {}) {
     ok: !incomplete && regressions.length === 0,
     ...(incomplete ? { status: 'inconclusive' } : {}),
     // API §5: the shared verdict object — same fields, same check label, on every presenter.
-    verdict: gateVerdict(before, after, { exemptExported: true, newDuplications: overlapsAdded, scope: 'full' }),
+    verdict: gateVerdict(before, after, { exemptExported: true, newDuplications: overlapsAdded, scope: 'full', completeness: incomplete }),
     analysis: {
       scope: 'mapped-graph-delta',
       ...(incomplete ? { completeness: incomplete } : {}),
+      ...(preExisting ? { preExistingLimits: preExisting } : {}),
       checks: { cycles: incomplete ? 'incomplete' : 'evaluated', lostCallers: incomplete ? 'incomplete' : 'evaluated', duplication: duplicationEvaluated ? 'evaluated' : 'not-evaluated', behavior: 'not-evaluated' },
       nextSteps: [
         ...(incomplete ? [INCOMPLETE_STEP] : []),
+        ...(preExisting?.diagnosticCount ? [PRE_EXISTING_STEP] : []),
         ...(!duplicationEvaluated ? ['Duplication was not evaluated: refresh dropped findings. Rebuild both snapshots with the full pipeline, or review changed symbols with codeweb_review gate:true.'] : []),
         'Mapped structural checks do not establish behavioral correctness; run the relevant tests.',
       ],

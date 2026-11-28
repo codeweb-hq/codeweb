@@ -15,9 +15,18 @@ dependencies. Diff responses report `analysis.checks`: a skipped check is not a
 pass. Refresh drops overlap evidence and leaves duplication unevaluated; a full pipeline
 rebuild includes overlap analysis. Structural green does not establish behavioral correctness.
 
-Known unsupported same-line JS/TS declarations make the gate inconclusive (exit 2).
-The comment names diagnostic source locations instead of reporting a clean result.
-Both snapshots matter: repair does not make an incomplete baseline trustworthy.
+Completeness is scoped to the change. A known extraction limit makes the gate inconclusive
+(exit 2) only when it is new in the head, sits in a changed file (either snapshot), or sits in a
+changed symbol or one of its mapped callers and callees. The comment names those locations.
+
+Limits present in both snapshots outside the change are listed under
+**Pre-existing analysis limits (not blocking)**. Limits in generated or vendored files never block.
+
+A dropped ambiguous call is a recall limit while it persists outside the changed symbols, even in a
+changed file. One the change adds, removes or touches inside a changed symbol blocks, because the
+gate cannot see that call.
+
+Set `--on-incomplete fail` (or `CODEWEB_ON_INCOMPLETE=fail`) to make pre-existing limits block too.
 See [analysis completeness](cli.md#known-incomplete-extraction).
 
 ## Add it to your repo
@@ -117,9 +126,9 @@ points and dynamic dispatch before removing code, and run the relevant tests.
   verdict still enforces** — fork PRs with a read-only token degrade gracefully.
 - The comment posts **before** the verdict fails the job, so a blocking regression always
   arrives with its explanation.
-- The footer ends with the attribution line and a sponsor link. On a passing verdict it can
-  also carry one line about the planned codeweb Teams service. A failing or inconclusive verdict
-  never carries the Teams line. Set `promo: false` to drop both asks; the input sets
+- The footer ends with the attribution line. On a passing verdict it also carries a sponsor link
+  and can carry one line about the planned codeweb Teams service. A failing or inconclusive verdict
+  carries neither. Set `promo: false` to drop both asks; the input sets
   `CODEWEB_NO_PROMO=1` for the gate, which is the same switch the CLI reads. The attribution
   line stays either way.
 
@@ -156,10 +165,14 @@ Use report-only mode to inspect findings before you enable blocking:
 npx -y @ghostlygawd/codeweb gate --base origin/main --target src --report-only
 ```
 
-The structural verdict and Markdown digest keep the regression finding. Only a completed regression changes from exit 1 to exit 0 in report-only mode.
+The structural verdict and Markdown digest keep the regression finding. A completed regression changes from exit 1 to exit 0 in report-only mode.
+
+Report-only also relaxes an inconclusive result whose only cause is pre-existing limits under `--on-incomplete fail`. A limit new in the change or inside it still exits 2.
 Missing refs, failed graph builds, usage errors, and interrupted analysis still fail. Blocking remains the default.
 
 For the Action, add `report-only: true` under `with:`. Use an Action ref that contains this option; earlier releases do not support it.
+
+The Action's `on-incomplete` input (`warn` by default, or `fail`) selects the same control as `--on-incomplete`.
 The Action keeps the original gate exit code in its `verdict-code` output: 0 for clean, 1 for regression, and 2 for setup or analysis error.
 
 ## Check setup before the first query
