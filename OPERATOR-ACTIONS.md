@@ -286,6 +286,13 @@ gh api repos/codeweb-hq/codeweb/rules/branches/main --jq '[.[].type]'
 
 A direct push to `main` from your own account should now fail with a rule violation.
 
+Then check the bypass. GitHub's docs do not confirm that the GitHub Actions app is accepted as a
+bypass actor. The ruleset page should list GitHub Actions under bypass.
+
+The next weekly ledger push must land on `main`. If it is refused, the next release's `site`
+job will be refused too. Set the ruleset's enforcement to Disabled and ask for the T5.7 fallback
+before releasing.
+
 Note for fresh clones: `core.hooksPath` is per-clone. Run
 `git config core.hooksPath .githooks` after cloning (CI backstops either way).
 

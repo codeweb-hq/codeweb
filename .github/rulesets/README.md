@@ -45,5 +45,11 @@ to `main` without a PR or a passing check. That includes a workflow file added o
 branch by anyone with write access, because workflows on `push` events run from the branch that
 was pushed. Pull requests from forks get a read-only token and cannot use the bypass.
 
+GitHub's docs list `Integration` as a bypass actor type but do not say whether the built-in
+GitHub Actions app (15368) is accepted. This has not been tested against the live API. After
+you apply the ruleset, open the ruleset's bypass list and check that GitHub Actions appears.
+Then watch the next ledger or release `site` push to `main`. If the API rejects the actor, or
+the push is refused, use one of the fallbacks below before the next release.
+
 Task T5.7 tracks removing this bypass. The plan is to move the two pushes to a GitHub App token
 that is the only bypass actor, or to have them open a pull request instead of pushing.
