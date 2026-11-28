@@ -258,8 +258,9 @@ const pastLastCloningRelease = (() => {
 })();
 
 test('t5_2: docs carry the v0.16.1 cloning caveat until the release that ships this Action, then drop it', () => {
-  for (const file of ['docs/ci-gate.md', 'README.md']) {
-    const has = CAVEAT.test(read(file));
+  // site/content/product.html is the authored page and docs/product.html is the built Pages copy.
+  for (const file of ['docs/ci-gate.md', 'README.md', 'site/content/product.html', 'docs/product.html']) {
+    const has = CAVEAT.test(read(file).replace(/<\/?code>/g, '`'));
     if (pastLastCloningRelease) {
       assert.equal(has, false, `${file}: ${TAG} ships the pinned-checkout Action, so remove the v0.16.1 cloning caveat`);
     } else {
