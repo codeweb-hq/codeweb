@@ -49,16 +49,23 @@ export function runNode(scriptPath, args = [], { env = {}, cwd = PLUGIN_ROOT } =
 // status from error.code ?? 1 on failure), built on execFile so that awaited-in-parallel calls
 // actually OVERLAP: node:test subtests only run concurrently when their bodies yield, and
 // spawnSync bodies serialize even under {concurrency}. Round 2, finding #6.
+// stdin is closed at once, as spawnSync does, so a child that reads until EOF (a regressed
+// `codeweb-mcp --help` starts the server) exits instead of hanging the suite. The kill timeout is a
+// hang guard for anything else, not a timing assertion.
+export const ASYNC_HANG_GUARD_MS = 180_000;
 export function runNodeAsync(scriptPath, args = [], { env = {}, cwd = PLUGIN_ROOT } = {}) {
   return new Promise((res) => {
-    execFile(process.execPath, [scriptPath, ...args], {
+    const child = execFile(process.execPath, [scriptPath, ...args], {
       cwd,
       env: { ...process.env, ...env }, // the same merge as runNode — children keep PATH/CODEWEB_* vars
       encoding: 'utf8',
       maxBuffer: 1 << 28,
+      timeout: ASYNC_HANG_GUARD_MS,
+      killSignal: 'SIGKILL',
     }, (error, stdout, stderr) => {
       res({ status: error ? (error.code ?? 1) : 0, stdout: stdout || '', stderr: stderr || '', error: error || undefined });
     });
+    child.stdin.end();
   });
 }
 

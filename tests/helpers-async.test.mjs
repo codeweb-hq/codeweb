@@ -47,3 +47,16 @@ test('runNodeAsync: two awaited-in-parallel children overlap (each sees the othe
     assert.equal(b.status, 0, `child B never saw child A running (status ${b.status})`);
   } finally { cleanup(dir); }
 });
+
+// T7.1 verifier: a child that reads stdin until it closes (a regressed `codeweb-mcp --help` starts the
+// server instead of printing usage) must end, so a broken test fails instead of hanging npm test.
+test('runNodeAsync: closes the child\'s stdin, so a child that reads until EOF still exits', async () => {
+  const dir = tmpDir('codeweb-async-');
+  try {
+    const s = join(dir, 'drain.mjs');
+    writeFileSync(s, 'process.stdin.resume(); process.stdin.on("end", () => { console.log("eof"); process.exit(0); });\n');
+    const r = await runNodeAsync(s);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /eof/);
+  } finally { cleanup(dir); }
+});
