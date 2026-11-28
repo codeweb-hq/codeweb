@@ -66,6 +66,25 @@ test('release.yml: npm publishes through trusted publishing — no token, npm >=
   assert.match(release, /npm publish --provenance --access public/);
 });
 
+// npm's trusted-publishing guidance: never use a dependency cache in a release build. A poisoned
+// cache entry would otherwise reach the job that holds the publish credential and pushes to main.
+test('release.yml: no setup-node block restores a dependency cache', () => {
+  const blocks = release.split(/uses:\s*actions\/setup-node@v4/).slice(1);
+  assert.ok(blocks.length > 0, 'release.yml sets up Node');
+  blocks.forEach((b, i) => {
+    const head = b.split(/\n\s*- /)[0];
+    assert.doesNotMatch(head, /\bcache:/, `release.yml: setup-node block ${i + 1} must not restore a cache`);
+  });
+});
+
+test('release.yml: the publish job enforces Node >= 22.14.0 and names the trusted-publisher mismatch error', () => {
+  // docs.npmjs.com/trusted-publishers: OIDC publishing needs npm 11.5.1+ AND Node 22.14.0+, and a
+  // publisher that does not match fails with "Unable to authenticate" (ENEEDAUTH).
+  assert.match(release, /22\.14\.0/, 'the job checks the Node floor');
+  assert.match(release, /ENEEDAUTH/, 'a failed publish names the mismatch error');
+  assert.match(release, /OPERATOR-ACTIONS\.md section 0/, 'and points at the setup steps');
+});
+
 test('release.yml: a dispatch that reuses an existing tag publishes from the tag commit, not main', () => {
   // OPS-11: re-dispatching 0.16.1 from main's tip (4 ledger commits ahead) would have packed
   // main's tree under the 0.16.1 version. The gate resolves an existing tag to its commit; the
@@ -141,10 +160,10 @@ test('ci.yml: the test job runs an os x node matrix', () => {
   assert.match(ci, /matrix:/);
 });
 
-// Count-free on purpose: EVERY setup-node block, in every workflow, present and future, must
+// Count-free on purpose: EVERY setup-node block in the CI workflows, present and future, must
 // enable the npm cache — a new block without it fails here without touching a count.
-test('every actions/setup-node block across all three workflows enables the npm cache', () => {
-  for (const [name, text] of [['release.yml', release], ['ci.yml', ci], ['codeweb-gate.yml', gate]]) {
+test('every actions/setup-node block in the CI workflows enables the npm cache', () => {
+  for (const [name, text] of [['ci.yml', ci], ['codeweb-gate.yml', gate]]) {
     const blocks = text.split(/uses:\s*actions\/setup-node@v4/).slice(1);
     assert.ok(blocks.length > 0, `${name} has at least one setup-node block`);
     blocks.forEach((b, i) => {

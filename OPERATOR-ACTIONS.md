@@ -21,6 +21,10 @@ automatically. npm has to be told which workflow it trusts. Only the npm account
 dispatched run uses the workflow file from the ref you dispatch on, so dispatching before the
 merge runs the old token-based workflow and fails again.
 
+**Do Step 2 right after Step 1.** npm expires a trusted publisher that has no successful publish
+within 2 days of saving it. npm also does not validate the values when you save, so the first
+publish is the only test.
+
 ### Step 1. Add the trusted publisher on npmjs.com
 
 1. Sign in at https://www.npmjs.com as `ghostlygawd` (the scope owner). 2FA is required.
@@ -32,22 +36,32 @@ merge runs the old token-based workflow and fails again.
    | Organization or user | `codeweb-hq` |
    | Repository | `codeweb` |
    | Workflow filename | `release.yml` (file name only, no `.github/workflows/` path) |
-   | Environment name | leave empty |
-   | Allowed actions | allow direct publishing with `npm publish`; dist-tag management can stay off |
+   | Environment | leave empty |
+   | Allowed actions | turn on direct `npm publish` (see the choice below); dist-tag management can stay off |
 
 4. Save the trusted publisher.
 
-The **Allowed actions** row matters. npm always allows `npm stage publish` (which waits for a
-maintainer to approve it on npmjs.com), but direct `npm publish` must be allowed explicitly.
-The workflow runs `npm publish --tag latest` (or `--tag next` for a prerelease), which sets the
-dist-tag as part of the publish.
+**The Allowed actions choice.** Publishers created after 2026-09-03 allow only
+`npm stage publish` by default, so you have to pick one of these:
 
-npm's requirements, from https://docs.npmjs.com/trusted-publishers: npm CLI 11.5.1 or later
-(the workflow installs 11.21.3) and Node 22.14.0 or later (the workflow uses the latest Node 22).
+- **Allow direct `npm publish` (recommended, and what the workflow does today).** The release
+  goes live as soon as the workflow verifies it. `--tag latest` or `--tag next` sets the
+  dist-tag as part of the publish.
+- **Keep stage-only.** Every release then waits for a maintainer to approve it on npmjs.com
+  with 2FA. The workflow does not support this yet. Ask an agent to switch the publish step to
+  `npm stage publish` first, or the run fails at publish.
 
-The values are case-sensitive and bind to the repo's current home. The repo moved from
+The values are case-sensitive. They bind to the repo's current home, and the repo moved from
 `GhostlyGawd/codeweb` to `codeweb-hq/codeweb`, so a publisher configured for the old owner would
 not match.
+
+npm also checks that `package.json` `repository.url` matches the repo exactly. At tag `v0.16.1`
+it is `https://github.com/codeweb-hq/codeweb.git`, which matches. Trusted publishing works only
+on GitHub-hosted runners, and the release jobs run on `ubuntu-latest`.
+
+npm's requirements, from https://docs.npmjs.com/trusted-publishers: npm CLI 11.5.1 or later and
+Node 22.14.0 or later. The workflow installs npm 11.21.3 and fails early if Node is older than
+22.14.0. Provenance is generated automatically.
 
 ### Step 2. Re-dispatch the release for 0.16.1
 
@@ -104,9 +118,12 @@ the tagged commit.
 2. Revoke the expired token at https://www.npmjs.com/settings/ghostlygawd/tokens.
 3. Delete the repo secret: `gh secret delete NPM_TOKEN -R codeweb-hq/codeweb`.
 
-If Step 2 fails with `E404` or `ENEEDAUTH` on publish, the trusted publisher does not match.
-Recheck the form values against the table above, then re-run the same dispatch. The run is
-safe to repeat.
+If Step 2 fails at publish with `Unable to authenticate` (`ENEEDAUTH`) or `E404`, npm did not
+accept the trusted publisher. The usual causes are a value that differs from the table
+(including case), Allowed actions still on stage-only, or a publisher that expired after 2 days
+without a publish.
+
+Fix it on npmjs.com, then re-run the same dispatch. The run is safe to repeat.
 
 When you protect `main` (section 7 and task T0.7), give `github-actions[bot]` the same narrow
 bypass as the weekly ledger commit. Without it, the `site` job cannot push the version stamp,

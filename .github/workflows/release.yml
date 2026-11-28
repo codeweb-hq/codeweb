@@ -201,11 +201,11 @@ jobs:
       # The .vsix always builds and attaches (no credentials needed). npm publishes through
       # trusted publishing below. No registry-url here: setup-node would write an .npmrc auth-token
       # line and a placeholder token variable, and OIDC needs neither (npm's default registry
-      # is registry.npmjs.org).
+      # is registry.npmjs.org). No cache either: npm's trusted-publishing guidance is to never
+      # restore a dependency cache in a release build, and this job installs nothing.
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Package VS Code extension (.vsix) and attach to the draft release
         env:
@@ -220,12 +220,19 @@ jobs:
       # long-lived NPM_TOKEN had expired (write tokens cap at 90 days). The trusted publisher on
       # npmjs.com (codeweb-hq/codeweb + release.yml, see OPERATOR-ACTIONS.md) exchanges this job's
       # OIDC token for a short-lived publish credential, so there is no secret to expire or leak.
-      # It needs npm >= 11.5.1; the runner's bundled npm 10 cannot do the exchange. Exact pin,
-      # bumped deliberately like vsce above.
-      - name: Install npm with trusted publishing support (>= 11.5.1)
+      # It needs npm >= 11.5.1 (the runner's bundled npm 10 cannot do the exchange) and Node
+      # >= 22.14.0 (docs.npmjs.com/trusted-publishers). Exact npm pin, bumped deliberately like
+      # vsce above; the Node floor is checked because setup-node '22' resolves at run time.
+      - name: Install npm with trusted publishing support (npm >= 11.5.1, Node >= 22.14.0)
         run: |
+          node -e '
+            const [a, b] = process.versions.node.split(".").map(Number);
+            if (a < 22 || (a === 22 && b < 14)) {
+              console.log("::error::Node " + process.versions.node + " is older than 22.14.0, which npm trusted publishing needs");
+              process.exit(1);
+            }'
           npm install -g npm@11.21.3
-          echo "npm $(npm --version)"
+          echo "node $(node --version), npm $(npm --version)"
 
       # OPS-26: a missing credential is a failure, never a green skip. Without the OIDC credential
       # (id-token: write removed) the job fails here; without a matching trusted publisher on
@@ -244,7 +251,12 @@ jobs:
             echo "npm already has ${PKG}@${VERSION} — nothing to publish"
             exit 0
           fi
-          npm publish --provenance --access public --tag "$DIST_TAG"
+          # Provenance is automatic with trusted publishing; --provenance stays so a run that
+          # somehow lacks OIDC fails instead of publishing without an attestation.
+          if ! npm publish --provenance --access public --tag "$DIST_TAG"; then
+            echo "::error::npm publish failed. \"Unable to authenticate\" (ENEEDAUTH) or E404 means the npmjs.com trusted publisher does not match codeweb-hq / codeweb / release.yml exactly (case-sensitive), does not allow direct npm publish, or expired unused after 2 days. See OPERATOR-ACTIONS.md section 0."
+            exit 1
+          fi
 
       # OPS-09: no step trusts npm publish's exit code alone. The registry can lag for a minute or
       # two after a publish (mcp-registry.yml documents the 2026-10-02 run that hit this), so poll.
@@ -296,10 +308,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      # No cache: this job pushes to main (see the publish job's setup-node note).
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: npm must serve the version before the site build
         run: |
