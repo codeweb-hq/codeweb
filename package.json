@@ -63,8 +63,8 @@
     "agents",
     "commands",
     ".claude-plugin",
-    ".codex-plugin",
-    ".mcp.json",
+    "plugin.json",
+    "mcp.json",
     "CHANGELOG.md",
     "LICENSE",
     "SECURITY.md"

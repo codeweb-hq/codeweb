@@ -253,18 +253,15 @@ test('P6: every relative import in a shipped module resolves to a shipped file',
 
 test('P7: every file the plugin manifests reference ships in the tarball (PLG-10: the plugin is the npm package)', () => {
   const files = new Set(packedFiles().files.map((f) => f.path));
-  const refs = new Set(['.claude-plugin/plugin.json', '.codex-plugin/plugin.json']);
+  // Codex reads the portable Agent Plugins layout: root plugin.json, mcp.json and skills/ (PLG-09).
+  const refs = new Set(['.claude-plugin/plugin.json', 'plugin.json', 'mcp.json']);
   const claude = JSON.parse(readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'));
-  const codex = JSON.parse(readFileSync(join(PLUGIN_ROOT, '.codex-plugin', 'plugin.json'), 'utf8'));
   const hooks = readFileSync(join(PLUGIN_ROOT, claude.hooks), 'utf8');
   refs.add(claude.hooks.replace(/^\.\//, ''));
   for (const m of hooks.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\\\s]+)/g)) refs.add(m[1]);
   for (const s of Object.values(claude.mcpServers || {})) for (const a of s.args || []) { const m = a.match(/\$\{CLAUDE_PLUGIN_ROOT\}\/(.+)/); if (m) refs.add(m[1]); }
-  const codexMcp = codex.mcpServers.replace(/^\.\//, '');
-  refs.add(codexMcp);
-  for (const s of Object.values(JSON.parse(readFileSync(join(PLUGIN_ROOT, codexMcp), 'utf8')).mcpServers)) for (const a of s.args || []) refs.add(a.replace(/^\.\//, ''));
-  const skillsDir = codex.skills.replace(/^\.\//, '');
-  for (const dir of ['skills/', 'agents/', 'commands/', skillsDir]) assert.ok([...files].some((f) => f.startsWith(dir)), `tarball carries ${dir}`);
+  for (const s of Object.values(JSON.parse(readFileSync(join(PLUGIN_ROOT, 'mcp.json'), 'utf8')).mcpServers)) for (const a of s.args || []) { const m = a.match(/\$\{PLUGIN_ROOT\}\/(.+)/); if (m) refs.add(m[1]); }
+  for (const dir of ['skills/', 'agents/', 'commands/']) assert.ok([...files].some((f) => f.startsWith(dir)), `tarball carries ${dir}`);
   const missing = [...refs].filter((r) => !files.has(r));
   assert.deepEqual(missing, [], 'a plugin manifest references a file the npm package does not carry');
 });

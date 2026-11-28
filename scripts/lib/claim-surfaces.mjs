@@ -96,7 +96,7 @@ const FIXED_SURFACES = [
   'hooks/README.md',
 ];
 // Manifests whose public text is the description field.
-const DESCRIPTION_SURFACES = ['package.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', 'server.json'];
+const DESCRIPTION_SURFACES = ['package.json', '.claude-plugin/plugin.json', 'plugin.json', 'server.json'];
 // Pages that are dated records, not current claims: the changelog renders CHANGELOG.md, and the
 // case study is a dated July 2026 record of an older axios run.
 const RECORD_PAGES = new Set(['changelog.html', 'case-study.html']);

@@ -59,7 +59,10 @@ export function installDirProblem(path, { declared = [], installDir = INSTALL_DI
   return `${name} ${path} is inside codeweb's own install directory (${installDir}), so codeweb will not map it: that would describe codeweb, not your project. Pass target as the absolute path of your project.`;
 }
 
-/** The refusal for a no-argument call when the project is unknown. */
+/**
+ * The refusal for a no-argument call when the project is unknown. Codex 0.172 plugins hit this:
+ * Codex declares no roots, sets no project variable, and starts plugin servers in the plugin root.
+ */
 export function unknownProjectProblem({ cwd = process.cwd(), installDir = INSTALL_DIR } = {}) {
-  return `codeweb cannot tell which project this session is in: the client declared no MCP roots, CLAUDE_PROJECT_DIR and CODEX_PROJECT_DIR are unset, and the server is running from its own install directory (${insideInstall(cwd, installDir) ? cwd : installDir}). Pass target as the absolute path of your project (codeweb_map), or graph as <project>/.codeweb/graph.json.`;
+  return `codeweb cannot tell which project this session is in: the client declared no MCP roots, CLAUDE_PROJECT_DIR and CODEX_PROJECT_DIR are unset, and the server is running from its own install directory (${insideInstall(cwd, installDir) ? cwd : installDir}). Pass target as the absolute path of your project (codeweb_map), or graph as <project>/.codeweb/graph.json; list that directory in CODEWEB_ALLOW_PATHS in the server's environment. Or register the standalone server, which starts in your project: npx -y @ghostlygawd/codeweb setup --client codex.`;
 }

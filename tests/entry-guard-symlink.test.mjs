@@ -77,8 +77,8 @@ test('render-acquisition.mjs runs its command when launched through a symlinked 
 test('both plugin manifests launch the Node-version guard shim bin/codeweb-mcp.mjs (PLG-01)', () => {
   const claude = JSON.parse(readFileSync(join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8')).mcpServers.codeweb;
   assert.deepEqual([claude.command, ...claude.args], ['node', '${CLAUDE_PLUGIN_ROOT}/bin/codeweb-mcp.mjs']);
-  const codex = JSON.parse(readFileSync(join(PLUGIN_ROOT, '.mcp.json'), 'utf8')).mcpServers.codeweb;
-  assert.deepEqual([codex.command, ...codex.args], ['node', './bin/codeweb-mcp.mjs']);
+  const codex = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'mcp.json'), 'utf8')).mcpServers.codeweb;
+  assert.deepEqual([codex.command, ...codex.args], ['node', '${PLUGIN_ROOT}/bin/codeweb-mcp.mjs']);
 });
 
 // Lint: shipped code (scripts/, bin/, hooks/) decides "am I the entry point" only through sameFile.
