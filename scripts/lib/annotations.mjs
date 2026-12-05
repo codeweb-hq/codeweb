@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { atomicWrite } from './cli.mjs'; // finding #42: crash-safe write (pretty-print bytes unchanged)
+import { safeWritePath } from './trust.mjs'; // SEC-06 (no symlink is followed); finding #42: crash-safe write (pretty-print bytes unchanged)
 
 const ANN_FILE = 'annotations.json';
 
@@ -47,6 +47,6 @@ export function addSuppression(dir, fp, { note = '', verdict = 'false-positive' 
   const ann = loadAnnotations(dir);
   if (!ann.suppressions.some((s) => s.fingerprint === fp)) ann.suppressions.push({ fingerprint: fp, verdict, note });
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  atomicWrite(join(dir, ANN_FILE), JSON.stringify(ann, null, 2));
+  safeWritePath(join(dir, ANN_FILE), JSON.stringify(ann, null, 2));
   return ann;
 }

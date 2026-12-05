@@ -7,8 +7,10 @@
     for (const panel of panels) panel.hidden = panel.dataset.setupClient !== selector.value;
     const selected = panels.find(panel => !panel.hidden);
     if (selected) {
-      document.getElementById('setup-command').textContent = `npx -y @ghostlygawd/codeweb setup --client ${selected.dataset.setupClient}`;
-      document.getElementById('doctor-command').textContent = `npx -y @ghostlygawd/codeweb doctor --client ${selected.dataset.setupClient} --config ${selected.dataset.configPath}`;
+      // T5.6: the build writes the pinned package spec (the version npm serves) on the selector.
+      const npx = `npx -y ${selector.dataset.package}`;
+      document.getElementById('setup-command').textContent = `${npx} setup --client ${selected.dataset.setupClient}`;
+      document.getElementById('doctor-command').textContent = `${npx} doctor --client ${selected.dataset.setupClient} --config ${selected.dataset.configPath}`;
     }
   };
   selector.addEventListener('change', select);

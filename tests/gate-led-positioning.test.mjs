@@ -122,7 +122,7 @@ test('the homepage gate story states its blockers, its cost, and where it runs',
 test('the homepage hero still carries its conversion rails after the reorder', () => {
   const html = read('docs/index.html');
   const hero = html.slice(at(html, 'class="hero hero2"', 'docs/index.html'), at(html, 'class="duo"', 'docs/index.html'));
-  assert.match(hero, /npx -y @ghostlygawd\/codeweb \./, 'the copyable one-liner survives the reposition');
+  assert.match(hero, /npx -y @ghostlygawd\/codeweb@\d+\.\d+\.\d+ \./, 'the copyable one-liner survives the reposition');
   assert.match(hero, /href="start\.html"/, 'the primary CTA survives');
   assert.match(hero, /id="cw-hero-map"/, 'the live map is demoted, not deleted — it is still the supporting view');
   assert.match(hero, /data-blast=/, 'and it keeps its interactive try-chips');

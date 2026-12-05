@@ -1,11 +1,18 @@
 # Extractor cache invariants — the one-page soundness map
 
-**Written 2026-08-17** (PLAN finding 33 / ENG-F9). `scripts/extract-symbols.mjs`'s `runExtract`
-is deliberately one large function — 4 true edits and 0 fixes across its recorded history earned
-it the big-and-quiet ruling (`reports/HOTSPOTS.md`): **measure it, don't refactor it**. What it
-lacked was a map of the soundness argument, which lives in excellent but scattered comments.
-This page is that map, for the next engine contributor. Line references drift; the signature and
-transition NAMES below are stable anchors to grep for.
+**Written 2026-08-17** (PLAN finding 33 / ENG-F9). The soundness argument lives in excellent but
+scattered comments; this page is the map of it, for the next engine contributor. Line references
+drift; the signature and transition NAMES below are stable anchors to grep for.
+
+**Where the code lives (2026-11-28, ENG-26).** `runExtract` in `scripts/extract-symbols.mjs` is
+now a short orchestrator over one `run` context. The stages are modules: `lib/extract-discover.mjs`
+(roles, file list, package boundaries), `lib/extract-cache.mjs` (open: `rulesSig`, `fileSig`,
+version/engine gate, stamp tier; edge interning; write-back), `lib/extract-scan.mjs` (stamp and
+content-hash tiers, per-file discovery), `lib/extract-bind.mjs` (`rexSig`, `symbolSig`, `pkgSig`,
+`bindSig`, the name-delta tier, import binding), `lib/extract-derive.mjs` (edge replay or
+re-derive, import/dispatch edges) and `lib/extract-assemble.mjs` (fragment, cache write, banner).
+Per-language choices (masks, indent extents, dispatch tier) come from `lib/languages.mjs`. The
+split changed no output: graphs, caches and banners compared byte-identical before and after.
 
 **The contract everything serves: warm output is byte-identical to a cold rebuild.** Pinned by
 the IE-EQUIVALENCE property suite (40 trials) and the independent-oracle correctness bench.
@@ -38,7 +45,7 @@ doubt, a tier falls back to the tier below it, per file, and the bottom tier is 
 
 ## The wholesale-flip transitions (delta ineligible — full re-derive)
 
-Grep anchor: "WHOLESALE-FLIP transitions" in `extract-symbols.mjs`.
+Grep anchor: "WHOLESALE-FLIP transitions" in `lib/extract-bind.mjs`.
 
 - **(a)** `pkgSig` moved — repartition with zero label delta.
 - **(b)** `fileSig` changed — the specifier + `<module>` landscape moved (add/delete).

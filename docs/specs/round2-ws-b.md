@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-B spec — truth: lexing/masking (#15, #8, #9, #12, #13, #14)
 
 Scope: `docs/specs/round2-plan.md` workstream B. Build order **#15 → #8 → #9 → #12 → #13 → #14**: #15 first because it is the smallest change and removes the crash that could kill later findings' fixture extracts (a big fixture or self-map run must never die in `cyclomatic`). Every task is TDD: land the failing fixture test first (exact sources below), then the fix. Fixture tests follow `tests/maskjs-regex-literals.test.mjs` (spawn `extract-symbols.mjs --no-ctags` on a `writeTree` tmpdir, assert nodes/edges); pure-function tests follow `tests/lang-rules.test.mjs` (in-process import, no spawn). **BDD is not applicable to this workstream** (no MCP/hook/flow surfaces — all findings are pure lexing/extraction truth); stated once here.

@@ -33,7 +33,7 @@ export function buildIndexLite(graph, stamp, reader = () => null) {
     byFile.get(n.file).push(n);
   }
   const index = buildIndex(graph);
-  const files = {};
+  const files = Object.create(null);
   for (const [file, nodes] of [...byFile.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     if (nodes.every((n) => n.role === 'generated' || n.role === 'vendored')) continue;
     let total = 0, top = null;

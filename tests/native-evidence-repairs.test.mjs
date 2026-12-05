@@ -7,14 +7,14 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSyn
 import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import { script, PLUGIN_ROOT } from './helpers.mjs';
+import { script, PLUGIN_ROOT, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 import { runExtract } from '../scripts/extract-symbols.mjs';
 import { normalizeGraph } from '../scripts/lib/graph-ops.mjs';
 import { writeSidecars } from '../scripts/lib/sidecars.mjs';
 import { computeHookBaseline, writeHookBaselineBeside } from '../scripts/lib/hook-baseline.mjs';
 import { statSync } from 'node:fs';
 
-const env = { ...process.env, CODEWEB_ENGINE: 'regex', CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1', CODEWEB_NO_RECEIPTS: '1', CODEWEB_NO_PROMO: '1' };
+const env = { ...process.env, CODEWEB_ENGINE: 'regex', CODEWEB_NO_STATS: '1', CODEWEB_NO_AUTOREFRESH: '1', CODEWEB_NO_RECEIPTS: '1', CODEWEB_NO_PROMO: '1', ...MCP_ALLOW_TMP };
 const digest = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const run = (entry, args = [], input, extra = {}) => spawnSync(process.execPath, [entry, ...args], { input, encoding: 'utf8', env: { ...env, ...extra }, maxBuffer: 8 << 20 });
 const cli = (name, args) => run(script(name), args);
@@ -41,7 +41,7 @@ function fixture(files = {}) {
 }
 function save(f, g, sidecars = true) {
   const graph = normalizeGraph(g), bytes = JSON.stringify(graph);
-  writeFileSync(f.graph, bytes);
+  writeFileSync(f.graph, bytes); stampGraph(f.graph);
   if (sidecars) {
     writeSidecars(f.graph, graph);
     writeHookBaselineBeside(f.graph, computeHookBaseline(graph, bytes, statSync(f.graph).mtimeMs));
@@ -83,7 +83,7 @@ for (const toolName of ['codeweb_deadcode', 'codeweb_impact', 'codeweb_campaign'
     const f = fixture();
     try {
       const missing = servedCatalog(join(f.root, '.codeweb'));
-      writeFileSync(f.graph, JSON.stringify({ nodes: [], edges: [] }));
+      writeFileSync(f.graph, JSON.stringify({ nodes: [], edges: [] })); stampGraph(f.graph);
       const empty = servedCatalog(join(f.root, '.codeweb'));
       assert.deepEqual(empty, missing, 'catalog scope and schemas do not turn an empty/missing graph into a guarantee');
       const tool = empty.find((t) => t.name === toolName), description = tool.description;
@@ -151,7 +151,7 @@ test('R01/R04: valid empty, supported-zero and legacy maps stay distinct from ma
   try {
     const malformed = [null, [], 'map', { nodes: {} }, { nodes: null }, { nodes: [null] }, { nodes: ['node'] }, { nodes: [{}] }, { nodes: [{ id: 'a:f', file: 5 }] }, { nodes: [], edges: {} }];
     for (const value of malformed) {
-      writeFileSync(f.graph, JSON.stringify(value));
+      writeFileSync(f.graph, JSON.stringify(value)); stampGraph(f.graph);
       const r = cli('query.mjs', [f.graph, '--impact', 'alpha', '--json']);
       assert.equal(r.status, 2);
       assert.match(r.stderr, /invalid graph/);
@@ -165,20 +165,30 @@ test('R01/R04: valid empty, supported-zero and legacy maps stay distinct from ma
     assert.match(cli('query.mjs', [f.graph, '--impact', 'alpha']).stderr, /invalid JSON/);
     assert.equal(rpc('codeweb_impact', f.graph, { symbol: 'alpha' }).isError, true);
     // Legitimate old maps omit optional metadata, spans, roles and even edges.
-    writeFileSync(f.graph, JSON.stringify({ nodes: [{ id: 'legacy.mjs:alpha', label: 'alpha' }] }));
+    writeFileSync(f.graph, JSON.stringify({ nodes: [{ id: 'legacy.mjs:alpha', label: 'alpha' }] })); stampGraph(f.graph);
     const legacy = cli('query.mjs', [f.graph, '--impact', 'alpha', '--json']);
     assert.equal(legacy.status, 0, legacy.stderr);
     assert.equal(rpc('codeweb_impact', f.graph, { symbol: 'alpha' }).isError, undefined);
-    writeFileSync(f.graph, JSON.stringify({ nodes: [], edges: [] }));
+    writeFileSync(f.graph, JSON.stringify({ nodes: [], edges: [] })); stampGraph(f.graph);
     const empty = JSON.parse(cli('deadcode.mjs', [f.graph, '--json']).stdout);
     assert.equal(empty.totals.orphans, 0);
     assert.match(empty.summary, /deletion safety not established/);
     assert.equal(empty.analysis.sourceAvailable, false);
     assert.match(rpc('codeweb_impact', f.graph, { symbol: 'alpha' }).content[0].text, /EMPTY/);
+    // CLI-19 (T7.1): JSON with neither nodes nor meta is not a map; the CLI refuses it (exit 2)
+    // instead of answering "0 findings". The MCP side already answers it as an error (EMPTY).
+    writeFileSync(f.graph, JSON.stringify({})); stampGraph(f.graph);
+    for (const args of [[f.graph, f.graph, '--json'], [f.graph, '--json']]) {
+      const refused = cli(args.length === 3 ? 'diff.mjs' : 'deadcode.mjs', args);
+      assert.equal(refused.status, 2, refused.stdout);
+      assert.match(refused.stderr, /not a codeweb graph/);
+      assert.equal(refused.stdout, '');
+    }
+    assert.equal(rpc('codeweb_impact', f.graph, { symbol: 'alpha' }).isError, true);
     // Pre-existing sparse graphs omit collection fields entirely. That legacy
     // default differs from an explicitly malformed/null node collection.
-    for (const sparse of [{}, { meta: { target: 'legacy-sparse' } }]) {
-      writeFileSync(f.graph, JSON.stringify(sparse));
+    for (const sparse of [{ meta: { target: 'legacy-sparse' } }]) {
+      writeFileSync(f.graph, JSON.stringify(sparse)); stampGraph(f.graph);
       const diff = cli('diff.mjs', [f.graph, f.graph, '--json']);
       assert.equal(diff.status, 0, diff.stderr);
       assert.equal(JSON.parse(diff.stdout).ok, true);
@@ -246,7 +256,7 @@ test('R03: mapped corrupt/empty/failed extraction states are recoverable; unmapp
     const file = join(f.root, 'quiet.mjs');
     for (const name of ['pre-edit-impact', 'post-edit-diff']) assert.equal(context(hook(name, file)), null);
     for (const [bytes, reason] of [['{broken', 'invalid-map'], [JSON.stringify({ nodes: {}, edges: [] }), 'invalid-map'], [JSON.stringify({ nodes: [], edges: [] }), 'empty-map']]) {
-      writeFileSync(f.graph, bytes);
+      writeFileSync(f.graph, bytes); stampGraph(f.graph);
       for (const name of ['pre-edit-impact', 'post-edit-diff']) {
         const r = hook(name, file), msg = context(r);
         assert.equal(r.status, 0);
@@ -258,7 +268,7 @@ test('R03: mapped corrupt/empty/failed extraction states are recoverable; unmapp
         assert.equal(context(hook(name, join(f.root, 'generated', 'bindings.mjs'))), null);
       }
     }
-    writeFileSync(f.graph, original);
+    writeFileSync(f.graph, original); stampGraph(f.graph);
     rmSync(file);
     const failed = hook('post-edit-diff', file);
     assert.equal(failed.status, 0);

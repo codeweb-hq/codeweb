@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "codeweb",
+  "version": "0.16.1",
+  "description": "See what your AI edits affect. Structural checks for AI code changes. Local call/import graphs and 28 MCP tools for impact, callers, and duplication. No LLM in the checks.",
+  "author": {
+    "name": "GhostlyGawd",
+    "email": "141867403+GhostlyGawd@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/codeweb-hq/codeweb",
+  "repository": "https://github.com/codeweb-hq/codeweb",
+  "license": "MIT",
+  "keywords": [
+    "codebase-analysis",
+    "dependency-graph",
+    "call-graph",
+    "architecture",
+    "duplication",
+    "refactoring",
+    "domain-mapping",
+    "code-review",
+    "visualization"
+  ]
+}

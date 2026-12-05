@@ -5,15 +5,18 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { realpath as realpathAsync } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative, dirname, basename, normalize } from 'node:path';
+import { stampGraph } from './helpers.mjs';
 
-const script = (f) => resolve('scripts', f);
+import { PLUGIN_ROOT } from './helpers.mjs';
+
+const script = (f) => join(PLUGIN_ROOT, 'scripts', f);
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'cw-evidence-transport-'));
   t.after(() => rmSync(root, { recursive:true, force:true }));
   const ws = join(root,'.codeweb'); mkdirSync(ws);
   writeFileSync(join(root,'a.js'), 'export function target(x) {\n  return x + 1;\n}\nexport function caller() {\n  return target(1);\n}\n');
   const graph = join(ws,'graph.json');
-  writeFileSync(graph, JSON.stringify({meta:{root},nodes:[],edges:[],domains:[],overlaps:[]}));
+  writeFileSync(graph, JSON.stringify({meta:{root},nodes:[],edges:[],domains:[],overlaps:[]})); stampGraph(graph);
   return {root,ws,graph};
 }
 function cli(f,args,cwd) {
@@ -23,7 +26,7 @@ function cli(f,args,cwd) {
 }
 function mcp(f,name,args) {
   const p = spawnSync(process.execPath,[script('mcp-server.mjs')],{encoding:'utf8',cwd:f.root,maxBuffer:8<<20,
-    env:{...process.env,CODEWEB_MCP_TRACE:'1'}, input:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{graph:f.graph,...args}}})+'\n'});
+    env:{...process.env,CLAUDE_PROJECT_DIR:'',CODEWEB_MCP_TRACE:'1'}, input:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{graph:f.graph,...args}}})+'\n'});
   assert.ifError(p.error);
   const res=JSON.parse(p.stdout.trim()).result;
   return {res,data:JSON.parse(res.content[0].text),stderr:p.stderr};
@@ -103,8 +106,8 @@ test('ac_33: failing legacy gate and explicit before identity survive unavailabl
   writeFileSync(join(f.root,'b.js'),'function second() {\n return 2;\n}\n');
   const nodes=[{id:'a.js:target',label:'target',file:'a.js',line:1,loc:3,kind:'function',exports:false},{id:'b.js:second',label:'second',file:'b.js',line:1,loc:3,kind:'function',exports:false}];
   const base={meta:{root:f.root},nodes,edges:[{from:nodes[0].id,to:nodes[1].id,kind:'call'}],domains:[],overlaps:[]};
-  const before=join(f.ws,'graph.baseline.json');writeFileSync(before,JSON.stringify(base));
-  writeFileSync(f.graph,JSON.stringify({...base,edges:[...base.edges,{from:nodes[1].id,to:nodes[0].id,kind:'call'}]}));
+  const before=join(f.ws,'graph.baseline.json');writeFileSync(before,JSON.stringify(base)); stampGraph(before);
+  writeFileSync(f.graph,JSON.stringify({...base,edges:[...base.edges,{from:nodes[1].id,to:nodes[0].id,kind:'call'}]})); stampGraph(f.graph);
   const args=[f.graph,'--changed','a.js','--before',before,'--gate'];
   const old=cli('review.mjs',args,f.root), bad=cli('review.mjs',[...args,'--receipt','0'.repeat(64),'--task','task1'],f.root);
   assert.equal(old.status,1,old.stderr);assert.equal(bad.status,1,bad.stderr);
@@ -125,7 +128,7 @@ test('ac_33: ambiguous selectors return bounded candidate IDs without a receipt'
 });
 
 test('ac_33: saved graph provenance, historical target removal and text states stay explicit',t=>{
-  const f=fixture(t);const graph=JSON.parse(readFileSync(f.graph));graph.meta.engine={name:'agent',model:'fixture'};writeFileSync(f.graph,JSON.stringify(graph));
+  const f=fixture(t);const graph=JSON.parse(readFileSync(f.graph));graph.meta.engine={name:'agent',model:'fixture'};writeFileSync(f.graph,JSON.stringify(graph)); stampGraph(f.graph);
   for(const name of ['graph.baseline.json','graph.prev.json','hook-baseline.json'])writeFileSync(join(f.ws,name),'sentinel');
   const c=capture(f);assert.equal(c.status,0,JSON.stringify(c.data));assert.deepEqual(c.data.savedGraphProvenance.engine,graph.meta.engine);
   rmSync(join(f.root,'a.js'));

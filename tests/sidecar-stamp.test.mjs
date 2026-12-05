@@ -1,4 +1,4 @@
-// D3a (reports/DEBT.md §5): loadStamped is THE one reader of the sidecar freshness rule that
+// D3a (DEBT.md §5, see reports/archive/README.md): loadStamped is THE one reader of the sidecar freshness rule that
 // lib/sidecars.mjs mints. Pin the contract: fresh stamp + matching version -> parsed doc; every
 // non-fresh case (stale mtime, stale size, wrong version, missing stamp, missing sidecar,
 // malformed JSON, missing graph) -> null, and none of them throws.

@@ -7,6 +7,7 @@
 // shingler (lib/shingles.mjs, which keeps identifiers) cannot see. SKL-STRUCTURE-SENSITIVE keeps it
 // honest: it must NOT collapse everything to 1 — changing control flow must change the skeleton.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { skeleton, structuralShingles } from '../scripts/lib/skeleton.mjs';

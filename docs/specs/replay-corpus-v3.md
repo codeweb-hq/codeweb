@@ -1,3 +1,7 @@
+---
+status: done@v0.9.0
+---
+
 # Spec D: replay corpus v3 growth + cost-to-coverage metric
 
 ## Problem

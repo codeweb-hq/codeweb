@@ -10,6 +10,11 @@
  */
 import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  auditBarredClaims, auditPilotFraming, auditDemoCounts, auditOldOrg,
+  auditReceiptValues, auditSpeedClaims, auditRoadmap, auditWithdrawnFeatures,
+  auditNpxPins,
+} from './lib/claim-surfaces.mjs';
 
 export const readText = (p) => readFileSync(p, 'utf8');
 export const writeText = (p, s) => writeFileSync(p, s);
@@ -56,7 +61,7 @@ export const PROSE_FILES = [
   'docs/reference.md',
   'tests/README.md',
   '.claude-plugin/marketplace.json',
-  '.codex-plugin/plugin.json',
+  'plugin.json',
   'site/content/index.html',
   'site/content/product.html',
   'site/content/start.html',
@@ -86,6 +91,14 @@ export const PROSE_FILES = [
   'site/content/compare.html',
   'editor/vscode-codeweb/README.md',
   'editor/vscode-codeweb/extension.js',
+  // T8.1 (UX-05): CLAUDE.md's drift audit names the roadmap; the gate guide is the Action's
+  // copy-paste surface; the built llms.txt is what AI answer engines read. All three sat outside
+  // every sweep while drift collected in them.
+  'docs/ROADMAP.md',
+  'docs/ci-gate.md',
+  'docs/llms.txt',
+  // T8.5 (MCP-15): Pages serves this spec raw; it said "MCP now exposes 20 tools" for months.
+  'docs/agent-tools-v2.md',
 ];
 
 /** Scan one text for tool-count / language-count claims that disagree with the canonical facts. */
@@ -151,7 +164,7 @@ export function syncTargets(version, count) {
       ],
     },
     {
-      file: '.codex-plugin/plugin.json',
+      file: 'plugin.json',
       subs: [
         [/("version":\s*")[^"]+(")/, `$1${version}$2`],
         [/(\d+)(\s+MCP tools)/, `${count}$2`],
@@ -167,9 +180,11 @@ export function syncTargets(version, count) {
     },
     {
       // DOCS/COMPREHENSION: marketplace.json said 1.0.0 while every other surface said the real
-      // version — the one manifest the sync never touched.
+      // version — the one manifest the sync never touched. T5.5: set metadata.version by key, not
+      // the first "version" in the file, because plugins[].source.version is the npm pin that only
+      // release-steps stamp-site moves.
       file: '.claude-plugin/marketplace.json',
-      subs: [[/("version":\s*")[^"]+(")/, `$1${version}$2`]],
+      subs: [[/^[\s\S]+$/, (text) => setMarketplaceVersion(text, version)]],
     },
     {
       // SEO F2: the MCP-registry manifest tracks the package version (top-level + the npm
@@ -180,6 +195,9 @@ export function syncTargets(version, count) {
       file: 'server.json',
       subs: [
         [/("version":\s*")[^"]+(")/g, `$1${version}$2`],
+        // T5.6: the npx package argument pins the listing's own version. Unlike the site stamp, this
+        // may lead npm: the mcp-registry workflow publishes the listing only once npm serves it.
+        [/("value":\s*"@ghostlygawd\/codeweb@)[^"]+(")/, `$1${version}$2`],
         [/(\d+)(\s+MCP tools)/, `${count}$2`],
       ],
     },
@@ -203,13 +221,12 @@ export function syncTargets(version, count) {
     // The gate Action's copy-paste surfaces. Docs told adopters to pin a release tag, then rotted
     // on v0.12.0 across the whole v0.13.0 release — the guidance aged into a stale pointer, which
     // is the failure it exists to prevent. Rolling the pins here makes every example name the
-    // version that actually shipped. The action's own input default stays 'main' (the zero-config
-    // path) and carries no version literal, so only its example tag rolls.
+    // version that actually shipped. T5.2: the Action runs the engine from its own checkout, so the
+    // examples no longer set codeweb-ref; only the action's description carries an example tag.
     ...['docs/ci-gate.md', 'docs/reference.md', 'site/content/product.html'].map((file) => ({
       file,
       subs: [
         [/(codeweb-gate@v)\d+\.\d+\.\d+/g, `$1${version}`],
-        [/(codeweb-ref:\s*v)\d+\.\d+\.\d+/g, `$1${version}`],
         [/(@v)\d+\.\d+\.\d+(-style)/g, `$1${version}$2`],
       ],
     })),
@@ -358,6 +375,35 @@ export function checkConsistency(root) {
     problems.push('CHANGELOG.md is missing');
   }
 
+  // PLG-10 (T5.5): the plugin's npm pin is the version npm serves, the same value as the site
+  // stamp. Both move together in release-steps stamp-site; any other edit is drift.
+  const mkPath = join(root, PLUGIN_MARKETPLACE_FILE);
+  const stampPath = join(root, PUBLISHED_VERSION_FILE);
+  if (existsSync(mkPath) && existsSync(stampPath)) {
+    const published = readPublishedVersion(root);
+    for (const p of JSON.parse(readText(mkPath)).plugins || []) {
+      if (p.source && p.source.source === 'npm' && p.source.version !== published) {
+        problems.push(`marketplace.json pins ${p.name} to npm ${p.source.version}; site/data/published-version.json says npm serves ${published}`);
+      }
+    }
+  }
+
+  // T5.6 (SEC-19): an MCP registry client launches `npx <runtimeArguments>`. The package argument
+  // pins the listing's version, which the registry publishes only after npm serves it.
+  const serverPath = join(root, 'server.json');
+  if (existsSync(serverPath)) {
+    try {
+      const server = JSON.parse(readText(serverPath));
+      for (const p of server.packages || []) {
+        for (const a of p.runtimeArguments || []) {
+          if (typeof a.value === 'string' && /^@ghostlygawd\/codeweb(?:@|$)/.test(a.value) && a.value !== `@ghostlygawd/codeweb@${p.version}`) {
+            problems.push(`server.json runtimeArguments launch "${a.value}"; pin @ghostlygawd/codeweb@${p.version}, the listing's version (node scripts/version-sync.mjs)`);
+          }
+        }
+      }
+    } catch { /* an unparseable server.json is reported by the registry workflow's validate step */ }
+  }
+
   // The MCP handshake surface: serverInfo.version must agree with package.json. The shipped server
   // derives it dynamically (no literal — nothing to drift); a hardcoded literal is tolerated only
   // while it matches, and version-sync repairs it. (A literal '0.1.0' drifted for a whole release
@@ -409,6 +455,19 @@ export function checkConsistency(root) {
   // VER-F4: the values themselves, not just existence/counts (the C6 drift class).
   problems.push(...auditClaimValues(root));
 
+  // T8.1: the claim rules that once guarded only the launch drafts now read every public
+  // surface — the barred list (CHARTER R4 withdrawals included), the recall-pair framing, and
+  // the demo counts derived from the demo graph (UX-19).
+  problems.push(...auditBarredClaims(root));
+  problems.push(...auditPilotFraming(root));
+  problems.push(...auditDemoCounts(root));
+  problems.push(...auditOldOrg(root));
+  problems.push(...auditNpxPins(root)); // T5.6 (CLI-22, SEC-19)
+  problems.push(...auditReceiptValues(root));
+  problems.push(...auditSpeedClaims(root));
+  problems.push(...auditRoadmap(root));
+  problems.push(...auditWithdrawnFeatures(root));
+
   // VER-F7: the requirements companion (docs/requirements/*.yaml, digest-baselined 2026-07-29)
   // references SPEC ACs by id; a renumbered or dropped AC would silently orphan its trace
   // records. One-way by design: the YAML's references must exist in SPEC.md — the reverse
@@ -457,12 +516,16 @@ export function checkConsistency(root) {
         if (f.endsWith('.mjs') && f !== 'product-copy.mjs') scriptFiles.push([`${d === scriptsDir ? 'scripts' : 'scripts/lib'}/${f}`, join(d, f)]);
       }
     }
+    // T8.1 (UX-05): the site builder's claim strings moved to site/data/product.json; a numeric
+    // claim written back into a builder literal is the same blind spot.
+    if (existsSync(join(root, 'site', 'build.mjs'))) scriptFiles.push(['site/build.mjs', join(root, 'site', 'build.mjs')]);
     const litRe = /(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
     for (const [rel, p] of scriptFiles) {
       for (const m of readText(p).matchAll(litRe)) {
         const s = m[2];
         if (/\b\d+(?:\.\d+)?\s*[%×]/.test(s) && /caller|token|recall|benchmark|disagree|vs grep/i.test(s)) {
-          problems.push(`${rel} hardcodes a numeric claim ("${s.slice(0, 60)}") outside product-copy.mjs — claim strings live where the gate looks (D6)`);
+          const home = rel === 'site/build.mjs' ? 'site/data/product.json' : 'product-copy.mjs';
+          problems.push(`${rel} hardcodes a numeric claim ("${s.slice(0, 60)}") outside ${home} — claim strings live where the gate looks (D6)`);
         }
       }
     }
@@ -521,7 +584,14 @@ export function bumpVersion(v, level) {
  * [Unreleased] becomes the new dated [version] section, and [Unreleased] is reset.
  * Link-reference definitions for [Unreleased] and [version] are refreshed.
  */
-export function rollChangelog(md, version, date, repo = 'https://github.com/GhostlyGawd/codeweb') {
+// OPS-29: link references follow package.json `repository.url`, so an org move cannot leave
+// newly minted compare links under the old owner.
+const PACKAGE_REPO = (() => {
+  const url = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).repository?.url || '';
+  return url.replace(/^git\+/, '').replace(/\.git$/, '');
+})();
+
+export function rollChangelog(md, version, date, repo = PACKAGE_REPO) {
   const PLACEHOLDER = '_Nothing yet. Open work lands here before it ships in the next tagged release._';
   const unrelRe = /## \[Unreleased\]\s*([\s\S]*?)(?=\n## \[|\n\[Unreleased\]:|$)/;
   const m = md.match(unrelRe);
@@ -540,4 +610,100 @@ export function rollChangelog(md, version, date, repo = 'https://github.com/Ghos
     out = out.replace(/^(\[Unreleased\]:.*\n)/m, `$1${verLink}\n`);
   }
   return out;
+}
+
+// ---- release workflow helpers (T0.2: the release announces only what it verified) ----------
+// .github/workflows/release.yml calls these through scripts/release-steps.mjs.
+
+const STABLE = /^\d+\.\d+\.\d+$/;
+export const isPrerelease = (v) => /^\d+\.\d+\.\d+-[\w.]+$/.test(v);
+
+/** OPS-23: the npm dist-tag for a version. A prerelease goes to `next`, so `npx` users who ask
+ *  for the default `latest` never land on a release candidate. */
+export function npmDistTag(version) {
+  return isPrerelease(version) ? 'next' : 'latest';
+}
+
+/** OPS-22: the workflows whose push runs must all be green for the commit being released.
+ *  ci.yml is the os x node matrix, no-AST, bench and consistency (site freshness included);
+ *  check.yml is the harness gate. product-ui runs on pull requests only, so it has no push run. */
+export const RELEASE_CI_WORKFLOWS = ['ci.yml', 'check.yml'];
+
+/**
+ * OPS-22: decide whether CI is green for one commit. `runsByWorkflow` maps a workflow file to
+ * the push runs `gh run list --commit <sha> --event push --json status,conclusion` returned.
+ * Any finished run that did not succeed is red at once, even while another run is going. A
+ * workflow with no run yet is pending until `graceExpired`, then red: a commit CI never ran on
+ * (a tag on a branch commit, a bot commit) cannot be released.
+ */
+export function ciVerdict(runsByWorkflow, { graceExpired = true } = {}) {
+  const entries = Object.entries(runsByWorkflow);
+  if (!entries.length) return { state: 'red', reason: 'no CI workflows to check' };
+  const waiting = [];
+  for (const [wf, runs] of entries) {
+    if (!runs.length) {
+      if (graceExpired) return { state: 'red', reason: `no push run of ${wf} for this commit` };
+      waiting.push(`${wf}: no run yet`);
+      continue;
+    }
+    const bad = runs.find((r) => r.status === 'completed' && r.conclusion !== 'success');
+    if (bad) return { state: 'red', reason: `${wf} concluded ${bad.conclusion || 'without a result'}` };
+    const open = runs.filter((r) => r.status !== 'completed').length;
+    if (open) waiting.push(`${wf}: ${open} run(s) not finished`);
+  }
+  if (waiting.length) return { state: 'pending', reason: waiting.join('; ') };
+  return { state: 'green', reason: `${entries.map(([wf]) => wf).join(' and ')} succeeded` };
+}
+
+const cmpStable = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+};
+
+/** UX-02: the site stamp after `published` reached npm, or null to leave it alone. Only a stable
+ *  version newer than the current stamp moves it: a prerelease, a re-release of the same
+ *  version, or a patch to an older line never rolls the site back or onto an RC.
+ *  T5.5: when `npmLatest` (npm's dist-tags.latest) is given, `published` must be it. A failed
+ *  site job can leave the stamp behind latest; a later older-line patch is newer than that stale
+ *  stamp but is not what npm serves, so it must not move the stamp or the plugin pin. */
+export function nextSiteStamp(current, published, npmLatest) {
+  if (!STABLE.test(published)) return null;
+  if (npmLatest !== undefined && npmLatest !== published) return null;
+  if (STABLE.test(current || '') && cmpStable(published, current) <= 0) return null;
+  return published;
+}
+
+/** UX-02: where the site reads the version it advertises. Only the release job writes it, after
+ *  `npm view` confirms npm serves that version. */
+export const PUBLISHED_VERSION_FILE = join('site', 'data', 'published-version.json');
+
+export function readPublishedVersion(root) {
+  return JSON.parse(readText(join(root, PUBLISHED_VERSION_FILE))).version;
+}
+
+export function writePublishedVersion(root, version) {
+  writeText(join(root, PUBLISHED_VERSION_FILE), JSON.stringify({ version }, null, 2) + '\n');
+}
+
+/** PLG-10 (T5.5): the Claude Code / Codex plugin installs from the npm package, pinned to the
+ *  version npm serves. stamp-site moves this pin together with the site stamp, so the plugin can
+ *  never point at a version a failed publish left off npm. Only `source.version` changes. */
+export const PLUGIN_MARKETPLACE_FILE = join('.claude-plugin', 'marketplace.json');
+
+/** Set marketplace.json's metadata.version, leaving everything else (the plugin npm pin included)
+ *  as it was. The file is two-space JSON, the format writePluginPin also writes. */
+export function setMarketplaceVersion(text, version) {
+  let m;
+  try { m = JSON.parse(text); } catch { return text; } // unparseable: leave it for checkConsistency to report
+  if (!m.metadata || typeof m.metadata !== 'object') return text;
+  m.metadata.version = version;
+  return JSON.stringify(m, null, 2) + '\n';
+}
+
+export function writePluginPin(root, version) {
+  const file = join(root, PLUGIN_MARKETPLACE_FILE);
+  const m = JSON.parse(readText(file));
+  for (const p of m.plugins || []) if (p.source && p.source.source === 'npm') p.source.version = version;
+  writeText(file, JSON.stringify(m, null, 2) + '\n');
 }

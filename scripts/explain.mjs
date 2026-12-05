@@ -13,8 +13,8 @@ import { relianceLine } from './lib/reliance.mjs';
 import { buildCards } from './lib/explain-core.mjs'; // Spec P: one truth for card assembly (CLI + sidecar)
 import { qualifyInformation } from './lib/analysis-completeness.mjs';
 
-const USAGE = 'usage: explain.mjs <graph.json> <symbol> [--json]   (or set CODEWEB_WS)';
-import { die, emitJson, finish, loadGraph, checkStaleness, sourceReader, parseArgs } from './lib/cli.mjs';
+const USAGE = 'usage: explain.mjs [graph.json] <symbol> [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
+import { die, emitJson, finish, loadGraph, checkStaleness, sourceReader, parseArgs, splitGraphArg } from './lib/cli.mjs';
 import { bump } from './lib/stats.mjs'; // #10: CLI queries count toward the receipt too
 
 // finding #39: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy (reject with usage,
@@ -24,9 +24,8 @@ const { opts: { json }, pos } = parseArgs(process.argv.slice(2), {
   usage: USAGE,
   flags: { json: { type: 'bool', default: false } },
 });
-let graphArg = null, symbol = null;
-if (pos.length >= 2) { graphArg = pos[0]; symbol = pos[1]; }
-else if (pos.length === 1) { symbol = pos[0]; }
+// CLI-20: the shared grammar — `[graph.json] <symbol>`; extras exit 2.
+const { graph: graphArg, rest: [symbol] } = splitGraphArg(pos, { operands: 1, usage: USAGE });
 if (!symbol) die(USAGE, 2);
 const { graph, abs } = loadGraph(graphArg, { usage: USAGE });
 
@@ -39,7 +38,7 @@ if (!ids.length) {
     if (suggestions.length) payload.suggestions = suggestions;
     emitJson(qualifyInformation(payload, graph), 1);
   } else {
-    die(`symbol not found: ${symbol}${suggestions.length ? ` — near matches: ${suggestions.join(', ')}` : ''} (concept search: find.mjs "<free text>")`, 1);
+    die(`symbol not found: ${symbol}${suggestions.length ? ` — near matches: ${suggestions.join(', ')}` : ''} (concept search: codeweb find "<free text>")`, 1);
   }
 }
 else {

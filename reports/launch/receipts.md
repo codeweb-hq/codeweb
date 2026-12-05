@@ -17,8 +17,8 @@ cited by these drafts — see `README.md` for the three figures that rule exclud
 |---|---|---|---|---|
 | 1 | 32 pre-registered checks | 32 entries across the six receipts' `perHypothesis[]` | all six `bench/results/*.json` below | 2026-08-24 |
 | 2 | all 32 pass | every `perHypothesis[].passed === true` | all six | 2026-08-24 |
-| 3 | 497,864 comparisons | sum of `perHypothesis[].comparisons` | `bench/results/correctness-query.json` | 2026-08-24 |
-| 4 | 0 disagreements | `perHypothesis[].value === 0` for all five families | `bench/results/correctness-query.json` | 2026-08-24 |
+| 3 | ~~comparison total~~ | withdrawn under CHARTER R4 (2026-11-28): the receipt does not reproduce at HEAD | `bench/results/correctness-query.json` | — |
+| 4 | 0 wrong verdicts | `H5.value` = 0 (the "0" the drafts print; the oracle "0 disagreements" is withdrawn with row 3) | `bench/results/edit-safety.json` | 2026-08-24 |
 | 5 | 6 repositories, pinned by SHA | `perHypothesis[0].value.perRepo.length` = 6 | `bench/results/determinism.json` | 2026-08-24 |
 | 6 | 20 runs per repo, 1 digest each | `H1.value.R` = 20; `distinctRawDigests` = 1 for every repo | `bench/results/determinism.json` | 2026-08-24 |
 | 7 | 360 incremental-vs-full comparisons, 0 mismatches | `H2.value.T` = 360, `canonMismatches` = 0 | `bench/results/determinism.json` | 2026-08-24 |
@@ -52,7 +52,8 @@ asserted absent by `tests/launch-drafts.test.mjs`.
 
 | Barred | Why |
 |---|---|
-| `126×` (any framing) | `bench/results/oracle-ab.json` predates the mission window (2026-07-19) |
+| `126×` (any framing) | `bench/results/oracle-ab.json` predates the mission window (2026-07-19); CHARTER **R4** withdrew it from every surface (2026-11-28) |
+| The query-oracle comparison total and "0 disagreements" | CHARTER **R4** (2026-11-28): the receipt does not reproduce at HEAD, withdrawn until re-measured |
 | Any sponsorship / cost / funding premise | CHARTER **C7** — ruled fabricated 2026-07-25 |
 | "Two modes" external-review billing | CHARTER **C3** — demoted to a feature note |
 | Enterprise price or SLA language | CHARTER **C4** — price and SLA claims dropped |

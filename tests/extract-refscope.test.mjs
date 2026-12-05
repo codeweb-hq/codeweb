@@ -48,7 +48,8 @@ test('(a-inv) test -> product survives, relabeled kind `test` (the gate is one-d
   const { dir, frag } = extract({
     'src/prod.mjs': 'export function metrics(g) {\n  return g;\n}\n',
     'tests/util.test.mjs': 'export function g() { return 1; }\n',
-    'tests/t.test.mjs': 'export function checkMetrics() {\n  return metrics(1);\n}\n',
+    // T3.1: an alias the engine cannot resolve, naming prod — evidence for the fallback path
+    'tests/t.test.mjs': "import { metrics } from '@/prod';\nexport function checkMetrics() {\n  return metrics(1);\n}\n",
   });
   try {
     assert.ok(hasEdge(frag.edges, 'tests/t.test.mjs:checkMetrics', 'src/prod.mjs:metrics', 'test'),
@@ -89,6 +90,7 @@ test('(e) python: __init__ param shadows a module symbol inside __init__ only', 
   const { dir, frag } = extract({
     'src/helper.py': 'def helper():\n    return 1\n',
     'src/klass.py':
+      'from .helper import *\n' + // T3.1: the star import is the evidence the fallback needs
       'class Widget:\n' +
       '    def __init__(self, helper):\n' +
       '        self.h = probe(helper)\n' +
@@ -131,7 +133,7 @@ test('(f) closure-local magnet: loop-var `dep` never ref-resolves into another f
       '  return visited;\n' +
       '}\n',
     'lib/helper.mjs': 'export function summarize(rows) {\n  return rows.length;\n}\n',
-    'lib/caller.mjs': 'export function report(rows) {\n  return summarize(rows);\n}\n',
+    'lib/caller.mjs': "import { summarize } from '@/helper';\nexport function report(rows) {\n  return summarize(rows);\n}\n",
   });
   try {
     assert.ok(!hasEdge(frag.edges, 'lib/consumer.mjs:impactOf', 'lib/target.mjs:dep'),
@@ -146,6 +148,7 @@ test('(f) closure-local magnet: loop-var `dep` never ref-resolves into another f
 test('(d) suppression is per-binding: f(map) loses the edge, sibling h() keeps it', () => {
   const { dir, frag } = extract({
     'src/f.mjs':
+      "import { map } from '@/map';\n" + // T3.1: evidence for the fallback; f's param still shadows it
       'export function f(map) {\n  return map();\n}\n' +
       'export function h() {\n  return map();\n}\n',
     'src/map.mjs': 'export function map() { return 0; }\n',

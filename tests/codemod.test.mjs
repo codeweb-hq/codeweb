@@ -13,6 +13,7 @@ import { runNode, script, tmpDir, writeTree, cleanup } from './helpers.mjs';
 import { prng, int } from './_proptest.mjs';
 import { normalizeGraph, applyEdit, structuralRegressions } from '../scripts/lib/graph-ops.mjs';
 
+import { runExtract } from '../scripts/extract-symbols.mjs';
 const CODEMOD = script('codemod.mjs');
 const sha = (s) => createHash('sha1').update(s).digest('hex');
 
@@ -258,6 +259,37 @@ test('CM-IMPORT-REPOINT-MTS: an .mts consumer importing the loser is repointed t
   } finally { cleanup(dir); }
 });
 
+// CM-REQUIRES-IMPORT (MCP-07, T3.1): codemod renames tokens and repoints imports but never ADDS an
+// import. When a rewrite site lives outside the canonical's file and holds no import of it (here
+// b.js called its own local sumList, which the merge deletes), the plan names that site in
+// `requiresImport` and --write refuses — the old "applied, gate ok" write left runB throwing
+// ReferenceError: sumList is not defined.
+test('CM-REQUIRES-IMPORT: a rewrite site with no import of the canonical is listed, and --write refuses', async () => {
+  const dir = tmpDir('cw-cm-reqimp-');
+  try {
+    const body = '  let t = 0;\n  for (const x of xs) t += x;\n  return t;\n';
+    writeTree(dir, {
+      'package.json': '{"type":"module"}\n',
+      'src/a.js': `export function sumList(xs) {\n${body}}\nexport function runA(xs) { return sumList(xs); }\n`,
+      'src/b.js': `function sumList(xs) {\n${body}}\nexport function runB(xs) {\n  return sumList(xs);\n}\n`,
+      'src/c.js': "import { sumList } from './b.js';\nexport function runC(xs) { return sumList(xs); }\n",
+    });
+    const { fragment } = await runExtract({ path: join(dir, 'src'), ctags: false });
+    const graphPath = join(dir, 'graph.json'); writeFileSync(graphPath, JSON.stringify(fragment));
+    const before = readFileSync(join(dir, 'src/b.js'), 'utf8');
+    const plan = JSON.parse(runNode(CODEMOD, [graphPath, '--merge', 'a.js:sumList,b.js:sumList', '--into', 'a.js:sumList', '--json']).stdout);
+    assert.deepEqual(plan.requiresImport, [{ file: 'b.js', symbol: 'sumList', from: 'a.js', sites: ['b.js:runB'] }],
+      'b.js loses its local definition and has no import; c.js imports it and is repointed instead');
+    const r = runNode(CODEMOD, [graphPath, '--merge', 'a.js:sumList,b.js:sumList', '--into', 'a.js:sumList', '--write', '--json']);
+    assert.equal(r.status, 2, `--write must refuse:\n${r.stdout}\n${r.stderr}`);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.write.applied, false);
+    assert.match(out.write.reason, /import/);
+    assert.deepEqual(out.write.requiresImport, plan.requiresImport);
+    assert.equal(readFileSync(join(dir, 'src/b.js'), 'utf8'), before, 'nothing was written');
+  } finally { cleanup(dir); }
+});
+
 // CM-WRITE-SUCCESS: a safe same-file merge applies — loser removed, caller rewired, gate passes.
 test('CM-WRITE-SUCCESS: a safe same-file merge applies and the loser definition is gone', () => {
   const dir = tmpDir('cw-cm-ok-');
@@ -293,7 +325,7 @@ test('CM-COPY: plan text owns its check, hedges the rewires, and is honest about
   try {
     const out = runNode(CODEMOD, [graphPath, '--merge', ids.join(','), '--into', ids[0]]).stdout;
     assert.match(out, /projected: (PASS — no new cycles; no surviving symbol loses its last caller|BLOCK — \d+ new cycle\(s\), \d+ lost caller\(s\))/);
-    assert.match(out, /stricter than the diff\.mjs\/CI gate on exports; does not count duplication/);
+    assert.match(out, /stricter than codeweb diff and the CI gate on exports; does not count duplication/);
     assert.match(out, /caller\/importer site\(s\) to re-check/);
     assert.match(out, /it never ADDS an import/);
     assert.match(out, /undo is git's job/);

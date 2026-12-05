@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Spec Q (CLOSED 2026-07-21): flask render_template import-edge regression
 
 ## Resolution — real regression, found and fixed

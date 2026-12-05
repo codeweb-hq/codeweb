@@ -1,6 +1,6 @@
 // AC-11 (ac_11): staleness honesty reaches the spawned advisors. The orient family annotated
 // stale answers; simulate/deadcode/risk/hotspots answered a week-old map with full confidence
-// (reports/PLAN.md finding 4). The server now attaches the call-time staleness verdict to every
+// (PLAN.md finding 4, see reports/archive/README.md). The server now attaches the call-time staleness verdict to every
 // spawned graph-consuming reply (refresh/stats/annotate excepted — they don't answer FROM the
 // structure), and the overlap-independent advisors joined the auto-refresh set.
 
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { tmpDir, cleanup, script } from './helpers.mjs';
+import { tmpDir, cleanup, script, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 let ROOT, PROJ, GP;
 before(() => {
@@ -27,7 +27,7 @@ before(() => {
     ],
     edges: [{ from: 'a.js:one', to: 'a.js:two', kind: 'call' }],
     domains: [], overlaps: [],
-  }));
+  })); stampGraph(GP);
 });
 after(() => { if (ROOT) cleanup(ROOT); });
 
@@ -39,7 +39,7 @@ function rpc(messages) {
   const input = messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
   const r = spawnSync(process.execPath, [script('mcp-server.mjs')], {
     encoding: 'utf8', input, maxBuffer: 1 << 28,
-    env: { ...process.env, CODEWEB_NO_AUTOREFRESH: '1' },
+    env: { ...process.env, CODEWEB_NO_AUTOREFRESH: '1', ...MCP_ALLOW_TMP },
   });
   if (r.error) throw new Error(`mcp-server.mjs spawn failed: ${r.error.message}`);
   const responses = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));

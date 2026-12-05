@@ -9,8 +9,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { atomicWrite } from './cli.mjs';
+import { spawnGit } from './external-tools.mjs';
+import { safeWritePath } from './trust.mjs'; // SEC-06: workspace writes never follow a symlink
 
 export const CHURN_WINDOW = 5000; // commits
 
@@ -20,7 +20,7 @@ export const CHURN_WINDOW = 5000; // commits
  * Pass `cacheDir` (the workspace dir, beside graph.json) to enable the HEAD-keyed cache.
  */
 export function churnFromGit(root, { cacheDir = null, maxCommits = CHURN_WINDOW } = {}) {
-  const git = (args) => spawnSync('git', ['-C', root || '.', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const git = (args) => spawnGit(['-C', root || '.', ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
   const head = git(['rev-parse', 'HEAD']);
   const headSha = head.status === 0 ? head.stdout.trim() : null;
   const cachePath = cacheDir && headSha ? join(cacheDir, 'churn-cache.json') : null;
@@ -30,9 +30,12 @@ export function churnFromGit(root, { cacheDir = null, maxCommits = CHURN_WINDOW 
       if (c && c.head === headSha && c.window === maxCommits && c.counts) return c.counts;
     } catch { /* absent/corrupt -> recompute */ }
   }
-  const counts = {};
+  // SEC-12: git reports any path, `__proto__` included, so count in a Map. fromEntries defines
+  // own properties, so the plain result (and the cache) keeps a `__proto__` path as data.
+  const tally = new Map();
   const r = git(['log', `--max-count=${maxCommits}`, '--format=', '--name-only']);
-  if (r.status === 0) for (const f of r.stdout.split(/\r?\n/)) if (f.trim()) counts[f.trim()] = (counts[f.trim()] || 0) + 1;
-  if (cachePath && r.status === 0) { try { atomicWrite(cachePath, JSON.stringify({ head: headSha, window: maxCommits, counts })); } catch { /* cache is best-effort */ } }
+  if (r.status === 0) for (const f of r.stdout.split(/\r?\n/)) if (f.trim()) tally.set(f.trim(), (tally.get(f.trim()) || 0) + 1);
+  const counts = Object.fromEntries(tally);
+  if (cachePath && r.status === 0) { try { safeWritePath(cachePath, JSON.stringify({ head: headSha, window: maxCommits, counts })); } catch { /* cache is best-effort */ } }
   return counts;
 }

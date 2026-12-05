@@ -73,7 +73,7 @@ class CodewebLensProvider {
     return lensesForFile(index, rel, { minCallers: cfg.get('lens.minCallers', 0) }).map((l) =>
       new vscode.CodeLens(new vscode.Range(l.line - 1, 0, l.line - 1, 0), {
         title: `${l.callers} caller${l.callers === 1 ? '' : 's'} · blast ${l.blast}`,
-        tooltip: `codeweb: ${l.id}${mapped} — blast = symbols affected if this changes. Click to open the report. Re-map: npx -y @ghostlygawd/codeweb .`,
+        tooltip: `codeweb: ${l.id}${mapped} — blast = symbols affected if this changes. Click to open the report. Re-map: npx -y @ghostlygawd/codeweb@0.16.0 .`,
         command: 'codeweb.openReport',
         arguments: [graphPath, l.id],
       })

@@ -1,3 +1,4 @@
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
@@ -50,7 +51,7 @@ test('demo names the executable walkthrough and does not present a fixture as a 
   assert.match(demo, /synthetic fixture/i);
   assert.match(demo, /not a maintainer-approved case study/i);
   assert.match(demo, /60-second/i);
-  const result = spawnSync(process.execPath, ['scripts/product-demo.mjs', '--help'], {
+  const result = spawnSync(process.execPath, ['scripts/product-demo.mjs', '--help'], { // cwd-ok: cwd is the repo root
     cwd: root, encoding: 'utf8', timeout: 10000,
   });
   assert.equal(result.status, 0, result.stderr);

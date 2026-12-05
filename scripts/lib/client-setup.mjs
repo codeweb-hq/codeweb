@@ -1,7 +1,45 @@
 // One recipe source for the CLI, local diagnostics, and setup page.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const PACKAGE_NAME = '@ghostlygawd/codeweb';
+const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.]+)?$/;
+const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** CLI-22 / SEC-19 (T5.6): the version every printed recipe pins, so a client launch never runs
+ *  whatever npm serves as `latest` that day. Returns `{ version, source }`, or `{ version: null,
+ *  reason }` when nothing safe can be pinned.
+ *  - A checkout pins site/data/published-version.json (source 'published'), the version npm serves:
+ *    the release job's stamp-site moves it after `npm view` confirms the publish. package.json can
+ *    be ahead of npm, and an unpublished pin breaks installs (0.16.1). So a stamp that exists but
+ *    cannot be read is an error, never a reason to fall back to package.json.
+ *  - The npm tarball ships no site/, so an installed copy pins its own version (source 'package'):
+ *    npm served it.
+ *  - A bare copy of scripts/ (the evidence runtime) has neither; importing cli.mjs must not throw. */
+export function resolvePin(root = PACKAGE_ROOT) {
+  const stamp = join(root, 'site', 'data', 'published-version.json');
+  if (existsSync(stamp)) {
+    try { const { version } = JSON.parse(readFileSync(stamp, 'utf8')); if (SEMVER.test(version)) return { version, source: 'published' }; } catch { /* reported below */ }
+    return { version: null, reason: 'site/data/published-version.json has no readable version' };
+  }
+  try { const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')); if (SEMVER.test(version)) return { version, source: 'package' }; } catch { /* reported below */ }
+  return { version: null, reason: 'no site/data/published-version.json or package.json beside scripts/' };
+}
+export const pinnedVersion = (root) => resolvePin(root).version;
+/** One stderr line for every surface that prints a recipe, or null when the recipe is pinned. */
+export function pinWarning(root) {
+  const pin = resolvePin(root);
+  return pin.version ? null
+    : `codeweb: the npx commands printed here are not pinned (${pin.reason}), so they run whatever npm serves as latest; add @<version> from \`npm view ${PACKAGE_NAME} version\`.`;
+}
+export const packageSpec = (root) => { const v = pinnedVersion(root); return v ? `${PACKAGE_NAME}@${v}` : PACKAGE_NAME; };
+/** The shell prefix for one-shot commands: `${npxCommand()} .` maps the current directory. */
+export const npxCommand = (root) => `npx -y ${packageSpec(root)}`;
+
 export const serverRecipe = Object.freeze({
   command: 'npx',
-  args: Object.freeze(['-y', '-p', '@ghostlygawd/codeweb', 'codeweb-mcp']),
+  args: Object.freeze(['-y', '-p', packageSpec(), 'codeweb-mcp']),
 });
 const json = JSON.stringify({ mcpServers: { codeweb: serverRecipe } }, null, 2);
 export const clientRecipes = Object.freeze([
@@ -53,10 +91,16 @@ export function inspectClientConfig(client, text) {
   const args = server?.args ?? [];
   const binary = typeof server?.command === 'string' ? server.command.replace(/\\/g, '/').split('/').at(-1) : '';
   const direct = /^(?:codeweb-mcp)(?:\.cmd|\.exe)?$/.test(binary) && Array.isArray(args) && args.length === 0;
-  const canonical = server?.command === serverRecipe.command && Array.isArray(args)
-    && JSON.stringify(args) === JSON.stringify(serverRecipe.args);
+  // Any release pin is the canonical recipe (a config pinned to an earlier release still launches
+  // the server); the unpinned form from before T5.6 also launches, but follows npm `latest`.
+  const spec = Array.isArray(args) && args.length === 4 && typeof args[2] === 'string' ? args[2] : '';
+  // A dist-tag (`@latest`, `@next`) floats like no version at all: it launches, but is not pinned.
+  const tag = spec.startsWith(`${PACKAGE_NAME}@`) ? spec.slice(PACKAGE_NAME.length + 1) : null;
+  const pinned = tag !== null && SEMVER.test(tag);
+  const canonical = server?.command === serverRecipe.command && (spec === PACKAGE_NAME || (tag !== null && /^[\w.-]+$/.test(tag)))
+    && args[0] === '-y' && args[1] === '-p' && args[3] === 'codeweb-mcp';
   const match = (direct || canonical) && server.enabled !== false && server.disabled !== true && !server.url;
   return match
-    ? { status: 'pass', message: 'The supplied file contains a recognized CodeWeb launch recipe. Configured executable loading and editor connection remain unverified.' }
+    ? { status: 'pass', message: 'The supplied file contains a recognized CodeWeb launch recipe. Configured executable loading and editor connection remain unverified.', pinned: direct || pinned }
     : { status: 'fail', message: 'The CodeWeb launch recipe is missing, disabled, or different. Compare it with codeweb setup.' };
 }

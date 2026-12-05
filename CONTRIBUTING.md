@@ -10,7 +10,7 @@ from the Codeweb checkout; user-project setup is covered in the [README](README.
 - Git and a POSIX shell for the repository workflow. On Windows, use Git Bash or WSL for `sh` commands.
 
 ```sh
-git clone https://github.com/GhostlyGawd/codeweb.git
+git clone https://github.com/codeweb-hq/codeweb.git
 cd codeweb
 npm ci                    # installs the optional parser tier for broader test coverage
 git config core.hooksPath .githooks
@@ -38,10 +38,10 @@ product tests outside that protected list; report harness problems to the operat
 
 ## Where to post
 
-- **A bug or a concrete change** goes in [Issues](https://github.com/GhostlyGawd/codeweb/issues).
+- **A bug or a concrete change** goes in [Issues](https://github.com/codeweb-hq/codeweb/issues).
   Include the command you ran, the output you got, and the output you expected.
 - **A question, an idea, or a report you want to share** goes in
-  [Discussions](https://github.com/GhostlyGawd/codeweb/discussions). Release announcements are
+  [Discussions](https://github.com/codeweb-hq/codeweb/discussions). Release announcements are
   posted there too.
 - **A security problem** goes through [`SECURITY.md`](SECURITY.md), never a public issue.
 
@@ -114,6 +114,8 @@ system. `tests/brand-sync.test.mjs` fails the build when they drift:
 - **Screenshots are stamped.** `assets/screens/.template-stamp` records the template hash the
   screenshots were shot from. A template change fails the gate until you re-shoot from
   `docs/demo/` (and *look at every image*), then run `node scripts/stamp-screens.mjs`.
+  The site serves WebP copies of the screenshots: after a re-shoot, run
+  `node site/make-screens.mjs` (needs `cwebp`) and `node site/build.mjs`.
 - **Captions are receipts.** Every "N symbols … M domains" / "N callers" caption in the README
   and site is checked against `docs/demo/axios.graph.json`. Never type a number the graph
   doesn't contain.

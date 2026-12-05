@@ -96,7 +96,7 @@ test('GV-SIMULATE-TEXT: simulate speaks for its own check, not the gate (COPY.md
     const pass = runNode(script('simulate-edit.mjs'), [gp, '--delete', 'b.js:helper']);
     assert.equal(pass.status, 0);
     assert.match(pass.stdout, /projected: PASS — no new cycles; no surviving symbol loses its last caller/);
-    assert.match(pass.stdout, /stricter than the diff\.mjs\/CI gate, which exempts exported symbols/);
+    assert.match(pass.stdout, /stricter than codeweb diff and the CI gate, which exempts exported symbols/);
     assert.ok(!/the gate would (accept|reject)/.test(pass.stdout), 'the borrowed-verdict phrasing is retired');
 
     const block = runNode(script('simulate-edit.mjs'), [gp, '--delete', 'a.js:main']);
@@ -107,4 +107,17 @@ test('GV-SIMULATE-TEXT: simulate speaks for its own check, not the gate (COPY.md
     assert.equal(j.verdict.scope, 'edges-only');
     assert.equal(j.verdict.ok, j.projected.ok, 'legacy projected shape stays in lock-step');
   } finally { cleanup(dir); }
+});
+
+// OPS-02 (T2.6): a cycle is new only when a file edge closes or extends one.
+test('cycleDelta: shrink and rename are not new; extend and merge are; only a broken cycle is removed', async () => {
+  const { cycleDelta } = await import('../scripts/lib/graph-ops.mjs');
+  const abc = [['a', 'b', 'c']];
+  assert.deepEqual(cycleDelta(abc, [['a', 'b']]), { added: [], removed: [] }, 'a shrunk cycle is neither new nor removed');
+  assert.deepEqual(cycleDelta(abc, [['a', 'b', 'sea']], new Map([['c', 'sea']])).added, [], 'a renamed member keeps its cycle');
+  assert.deepEqual(cycleDelta(abc, [['a', 'b', 'sea']]).added, [['a', 'b', 'sea']], 'without the rename map the new file extends it');
+  assert.deepEqual(cycleDelta(abc, [['a', 'b', 'c', 'd']]).added, [['a', 'b', 'c', 'd']], 'an extended cycle is new');
+  assert.deepEqual(cycleDelta([['a', 'b'], ['c', 'd']], [['a', 'b', 'c', 'd']]).added, [['a', 'b', 'c', 'd']], 'merging two cycles is new');
+  assert.deepEqual(cycleDelta([], [['x', 'y']]).added, [['x', 'y']], 'a cycle among fresh files is new');
+  assert.deepEqual(cycleDelta(abc, []).removed, abc, 'a broken cycle is removed');
 });

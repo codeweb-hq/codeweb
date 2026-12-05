@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec G: caller-reliance contracts v2 — throws, mutation, nullability
 
 ## Problem

@@ -21,7 +21,7 @@ import { runQuery } from './lib/query-core.mjs'; // payload assembly lives once 
 import { QUERY_TOOL_SPECS } from './lib/tool-specs.mjs'; // D1: THE mode list, shared with the MCP server
 
 const USAGE = `usage: query.mjs [graph.json] <--callers|--callees|--tests|--dependents|--impact <symbol> | --cycles | --orphans> [--limit N] [--offset N] [--json]`;
-import { die, emitJson, finish, capList, checkStaleness, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, capList, checkStaleness, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { bump } from './lib/stats.mjs'; // #10: CLI queries count toward the receipt too
 
 // D1: the mode flags derive from the manifest the MCP server also reads — a new query tool
@@ -43,6 +43,7 @@ const { opts: f, pos } = parseArgs(process.argv.slice(2), {
     ...Object.fromEntries(BARE_MODES.map((k) => [k, { type: 'bool', default: false }])),
   },
 });
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most
 const opts = { graph: pos[0] ?? null, json: f.json, limit: f.limit, offset: Math.max(0, f.offset), query: null, symbol: undefined, queries: 0 };
 for (const q of SYMBOL_MODES) if (f[q] != null) { opts.query = q; opts.symbol = f[q]; opts.queries++; }
 for (const q of BARE_MODES) if (f[q]) { opts.query = q; opts.queries++; }
@@ -68,7 +69,7 @@ if (opts.json) { emitJson(payload, code); } else {
 if (payload.found === false) {
   // #2: surface the payload's near-matches + next step on the text transport too.
   const near = payload.suggestions?.length ? ` — near matches: ${payload.suggestions.join(', ')}` : '';
-  die(`symbol not found: ${opts.symbol}${near} (concept search: find.mjs "<free text>")`, code);
+  die(`symbol not found: ${opts.symbol}${near} (concept search: codeweb find "<free text>")`, code);
 }
 const p = payload;
 if (p.analysis?.status === 'incomplete') console.log(`  analysis: ${p.analysis.nextSteps.join(' ')}`);

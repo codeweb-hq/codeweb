@@ -4,6 +4,7 @@
  *  - a version string out of sync with package.json
  *  - a documented MCP tool count != the actual TOOLS table in mcp-server.mjs
  *  - a missing CHANGELOG entry for the current version
+ *  - the repo named under its old owner (GhostlyGawd) on any surface outside dated records (T5.1)
  *
  * This applies codeweb's own "fail on regression" philosophy to its marketing.
  * Exit 1 on any problem, 0 when aligned. Read-only.

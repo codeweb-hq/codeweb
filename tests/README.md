@@ -18,6 +18,14 @@ npm test                          # = node --test "tests/**/*.test.mjs"
 node --test tests/overlap.test.mjs   # a single suite
 ```
 
+This suite asserts outcomes and deterministic counts, never elapsed time. It runs on every edit,
+commit and CI leg, usually on a busy machine, and `no-wall-clock.test.mjs` fails if a clock
+measurement lands here.
+
+Count operations to check scaling (see the lens-core tests in `vscode-lens.test.mjs`). Catch a
+hang by running the input in a child process with a kill timeout. Put timing budgets in
+`bench/all.mjs`, which the CI bench job runs.
+
 Requires Node 22+ (uses the built-in `node:test` runner). Zero dependencies. All extractor runs
 force `--no-ctags` so symbol discovery is deterministic regardless of the host.
 
@@ -48,9 +56,14 @@ both ways. Both default to the shipped behavior:
 
 ## Golden test target
 
-`golden-ecc-scripts.test.mjs` runs against a real on-disk tree. If that tree is absent the suite
-**skips with a logged reason** (it never silently passes). Point it elsewhere with
-`CODEWEB_GOLDEN_TARGET=/path/to/some/repo`.
+`golden-ecc-scripts.test.mjs` runs by default against `tests/fixtures/golden-ecc-scripts`, a small
+synthetic tree with the ingredients of the original `log` super-hub, so it runs on every machine
+and CI leg (QA-09). Point it at the real ecc tree with
+`CODEWEB_GOLDEN_TARGET=/path/to/ecc/scripts`; a missing target **fails**, it never skips.
+
+SPEC.md cites some test files as its judgment floor. CI records per-file executed/skipped counts
+with `tests/_census-reporter.mjs` and fails when a cited file executed 0 tests
+(`node tests/_spec-census.mjs <census.json>`).
 
 > Note: the canonical `.live/` snapshot (1796 nodes / 2524 edges) is a point-in-time capture of a
 > living target (`ecc/scripts`); a later extract drifts as that tree changes. That's why the golden

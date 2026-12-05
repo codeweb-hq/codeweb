@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "codeweb": {
-      "command": "node",
-      "args": ["./scripts/mcp-server.mjs"],
-      "cwd": "."
-    }
-  }
-}

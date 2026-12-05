@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec I: Ruby, PHP, Kotlin, Swift on the regex fast path
 
 ## Problem

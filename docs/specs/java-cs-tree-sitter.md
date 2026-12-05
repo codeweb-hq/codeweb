@@ -1,3 +1,7 @@
+---
+status: shipped@v0.8.0
+---
+
 # Spec: Java/C# tree-sitter tier
 
 ## Problem

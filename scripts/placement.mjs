@@ -16,7 +16,7 @@ import { normalizeGraph, buildIndex, resolveSymbol } from './lib/graph-ops.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: placement.mjs [graph.json] --calls <id|label,...> [--name <label>] [--body <file>] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -33,6 +33,7 @@ if (calls == null) die(USAGE, 2);
 
 // API F7: placement died on usage before loadGraph could discover — no walk-up. The graph
 // positional is optional now; THE one loader resolves arg -> CODEWEB_WS -> nearest .codeweb.
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const index = buildIndex(graph);

@@ -19,14 +19,17 @@ import { readFileSync, existsSync } from 'node:fs';
 import { shingles, jaccard, K, BANDS, BODY_LINE_CAP } from './lib/shingles.mjs'; // shared body-shingle primitives + THE thresholds + body cap (one truth, findings 27 + 26)
 import { lshCandidatePairs } from './lib/minhash.mjs'; // Spec N + round 2 #24: LSH candidate generation at scale (one walk, both signals)
 import { roleOf, findingBuckets, bucketsLine } from './lib/graph-ops.mjs'; // v7: code roles — findings scope to product code; A5: one findings vocabulary
-import { sourceReader, atomicWrite } from './lib/cli.mjs'; // shared body access + rename-atomic artifact writes (one truth)
+import { safeWritePath, checkGraphRoot } from './lib/trust.mjs';
+import { sourceReader } from './lib/cli.mjs'; // shared body access + rename-atomic artifact writes (one truth)
 import { loadAnnotations, applySuppressions } from './lib/annotations.mjs'; // RETENTION R5: triaged judgement applies at THE source
 
 const WS = process.env.CODEWEB_WS || '.live';   // per-target workspace dir (orchestrator sets this)
 const GRAPH_PATH = `${WS}/graph.json`;
 const OVERLAP_MD = `${WS}/overlap.md`;
 const graph = JSON.parse(readFileSync(GRAPH_PATH, 'utf8'));
-const SOURCE_ROOT = graph.meta?.root || null; // target root recorded at extraction; null => structural fallback
+// MCP-06/SEC-01: the recorded root is read only once verified (lib/trust.mjs). checkGraphRoot, not
+// trustGraphRoot: this stage writes the graph back, and the recorded meta.root must survive that.
+const SOURCE_ROOT = checkGraphRoot(GRAPH_PATH, graph).root; // null => structural fallback
 const HAVE_SOURCE = !!SOURCE_ROOT && existsSync(SOURCE_ROOT);
 
 const ENTRYPOINTS = new Set(['main']);
@@ -426,7 +429,7 @@ const overlapsOut = keptOverlaps;
 graph.overlaps = overlapsOut;
 if (suppressedOverlaps.length) graph.meta.suppressedOverlaps = suppressedOverlaps.length;
 else delete graph.meta.suppressedOverlaps;
-atomicWrite(GRAPH_PATH, JSON.stringify(graph));
+safeWritePath(GRAPH_PATH, JSON.stringify(graph), { origin: 'keep' }); // SEC-02: a rewrite stays vouched only if its input was
 
 const patternFindings = overlapsOut.filter((o) => o.kind === 'interface-pattern');
 const findings = overlapsOut.filter((o) => o.kind !== 'interface-pattern' && (o.confidence === 'high' || o.confidence === 'medium'));
@@ -450,7 +453,7 @@ const md = [
   '## Dismissed (body-refuted)', '', '_Same name, <15% body similarity — different logic, not duplication. Listed for transparency (no silent truncation)._', '',
   ...dismissed.map((o) => `- ${o.id} \`${o.title.replace(/`/g, '')}\` — body ${(o.bodySim * 100).toFixed(0)}%`),
 ].join('\n');
-atomicWrite(OVERLAP_MD, md);
+safeWritePath(OVERLAP_MD, md);
 
 // ---- console summary ----------------------------------------------------------------
 const drifted = findings.filter((o) => o.drifted).length;

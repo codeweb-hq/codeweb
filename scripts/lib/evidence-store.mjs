@@ -10,6 +10,10 @@ export const RECORD_LIMIT = 2 * 1024 * 1024;
 export const STORE_LIMIT = 32 * 1024 * 1024;
 export const ENVELOPE_LIMIT = 8192;
 export const ENVELOPE_BYTES = ENVELOPE_LIMIT;
+// How long a writer waits for a held workspace lock before failing with store-busy.
+export const LOCK_WAIT_MS = 1000;
+// The real clock. putRecord's `lockClock` option replaces it so a test can measure the wait exactly.
+const REAL_CLOCK = { now: () => performance.now(), sleep: (ms) => new Promise(resolve => setTimeout(resolve, ms)) };
 const ID = /^[a-f0-9]{64}$/;
 const TASK = /^[A-Za-z0-9_-]{1,64}$/;
 const RECEIPT_SECTIONS = ['callers', 'callees', 'impact', 'questions'];
@@ -170,9 +174,9 @@ async function checkLayout(loc, kind) {
   await safeDirectory(loc.anchor, false);
   for (const path of [join(loc.anchor, 'evidence'), loc.base, join(loc.base, kind)]) await safeDirectory(path, false);
 }
-async function acquireLock(loc) {
+async function acquireLock(loc, clock = REAL_CLOCK) {
   const path = join(loc.base, '.lock');
-  const deadline = performance.now() + 1000;
+  const deadline = clock.now() + LOCK_WAIT_MS;
   while (true) {
     await checkLayout(loc, 'receipts');
     try { return { path, handle: await fs.open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600) }; }
@@ -180,9 +184,9 @@ async function acquireLock(loc) {
       if (error.code !== 'EEXIST') throw error;
       const stat = await lstatMaybe(path);
       if (stat && (!stat.isFile() || stat.isSymbolicLink())) fail('invalid-path');
-      const remaining = deadline - performance.now();
+      const remaining = deadline - clock.now();
       if (remaining <= 0) fail('store-busy');
-      await new Promise(resolve => setTimeout(resolve, Math.min(20, remaining)));
+      await clock.sleep(Math.min(20, remaining));
     }
   }
 }
@@ -234,7 +238,7 @@ function normalizeError(error) {
   return evidenceError('store-unavailable');
 }
 
-export async function putRecord(graphPath, kind, payload) {
+export async function putRecord(graphPath, kind, payload, { lockClock } = {}) {
   let temp, lock;
   try {
     kindCheck(kind); validateRecord(payload, kind);
@@ -257,7 +261,7 @@ export async function putRecord(graphPath, kind, payload) {
     // One workspace lock coordinates both namespaces.
     await safeDirectory(join(loc.base, 'receipts'), true);
     await safeDirectory(join(loc.base, 'results'), true);
-    lock = await acquireLock(loc);
+    lock = await acquireLock(loc, lockClock);
     await checkLayout(loc, kind);
     if (kind === 'results') {
       const parent = await readPayload(join(loc.base, 'receipts', `${payload.parentReceiptId}.json`), payload.parentReceiptId, 'receipts');

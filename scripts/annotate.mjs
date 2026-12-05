@@ -14,10 +14,10 @@ import { resolve, join, dirname } from 'node:path';
 import { addSuppression, loadAnnotations } from './lib/annotations.mjs';
 
 const USAGE = 'usage: annotate.mjs (--suppress <fingerprint> [--note "..."] | --list) [--dir <.codeweb>] [--json]   (or set CODEWEB_WS, or run from a mapped repo)';
-import { die, emitJson, finish, findTarget, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, findTarget, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
-const { opts } = parseArgs(process.argv.slice(2), {
+const { opts, pos } = parseArgs(process.argv.slice(2), {
   usage: USAGE,
   flags: {
     json: { type: 'bool', default: false },
@@ -27,6 +27,7 @@ const { opts } = parseArgs(process.argv.slice(2), {
     dir: { type: 'string', default: null },
   },
 });
+rejectExtra(pos, USAGE); // CLI-20: annotate takes no positionals
 const { json, list, note, dir } = opts, fp = opts.suppress;
 
 // API F7 (+ ERRORS.md #8): the ONLY sidecar-mutating CLI defaulted --dir to ./.codeweb RELATIVE
@@ -56,7 +57,9 @@ if (list) {
   }
 } else {
   if (!fp) die(USAGE, 2);
-  const ann = addSuppression(annDir, fp, { note, verdict: 'false-positive' });
+  let ann;
+  try { ann = addSuppression(annDir, fp, { note, verdict: 'false-positive' }); }
+  catch (e) { die(`annotation not written: ${e.message}`, 2); } // SEC-06: a refused write is one line, not a stack
   if (json) emitJson({ dir: annDir, fingerprint: fp, suppressions: ann.suppressions.length });
   else {
     console.log(`codeweb annotate: suppressed ${fp} in ${annDir} (${ann.suppressions.length} total). Source untouched.`);

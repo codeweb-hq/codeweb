@@ -15,7 +15,7 @@
 // Keeping it makes domain assignment track directory structure, so it stays.
 
 import { readFileSync } from 'node:fs';
-import { atomicWrite } from './lib/cli.mjs'; // finding 3: graph writes are rename-atomic
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06 (no symlink is followed); finding 3: graph writes are rename-atomic
 
 const WS = process.env.CODEWEB_WS || '.live';   // per-target workspace dir (orchestrator sets this)
 const FRAG = `${WS}/fragment.json`;
@@ -74,7 +74,7 @@ const groups = new Map();
 nodes.forEach((n, i) => { if (!groups.has(label[i])) groups.set(label[i], []); groups.get(label[i]).push(i); });
 const nameOf = new Map();
 for (const [lbl, idxs] of groups) {
-  const dc = {}; idxs.forEach((i) => { const d = dir2(nodes[i].file); dc[d] = (dc[d] || 0) + 1; });
+  const dc = Object.create(null); idxs.forEach((i) => { const d = dir2(nodes[i].file); dc[d] = (dc[d] || 0) + 1; });
   const domDir = Object.entries(dc).sort((a, b) => b[1] - a[1])[0][0];
   nameOf.set(lbl, pretty(domDir));
 }
@@ -90,7 +90,7 @@ const domains = [...byDomain.entries()].map(([name, idxs]) => {
     .sort((a, b) => (nodes[b].exports === true) - (nodes[a].exports === true) || indeg[b] - indeg[a])
     .slice(0, 5).map((i) => nodes[i].label).filter((l) => l !== '<module>');
   const files = new Set(idxs.map((i) => nodes[i].file)).size;
-  const roles = {};
+  const roles = Object.create(null);
   idxs.forEach((i) => { const r = nodes[i].role || 'product'; roles[r] = (roles[r] || 0) + 1; });
   const domRole = Object.entries(roles).sort((a, b) => b[1] - a[1])[0][0];
   const roleNote = domRole !== 'product' ? ` (mostly ${domRole} code)` : '';
@@ -101,7 +101,7 @@ const graph = {
   meta: { ...fragMeta, mode: 'internal', depth: 'symbol', engine: `${fragMeta.engine || 'regex'} + de-hubbed dir-seeded call-cohesion clustering` },
   nodes, edges, domains, overlaps: [],
 };
-atomicWrite(GRAPH, JSON.stringify(graph));
+safeWritePath(GRAPH, JSON.stringify(graph), { origin: 'adopt' }); // SEC-02: built here from the fragment just extracted, so this machine vouches for it
 
 // stats
 // ACTIVATION A1: these lines land inside the user's first ten seconds — counts only, no

@@ -5,19 +5,29 @@ branding:
   color: 'purple'
 inputs:
   report-only:
-    description: 'Report completed structural regressions without blocking. Setup or analysis errors still fail.'
+    description: 'Report completed structural regressions without blocking. Setup errors and incomplete analysis inside the change still fail.'
     required: false
     default: 'false'
+  on-incomplete:
+    description: >-
+      What pre-existing analysis limits outside the change do: 'warn' (default) lists them in the
+      comment without blocking; 'fail' makes them block (exit 2). Limits new in the change, or in
+      the changed files and their mapped callers and callees, block either way. With report-only,
+      'fail' is treated as 'warn' because report-only never blocks on pre-existing limits.
+    required: false
+    default: 'warn'
   target:
     description: 'Subdirectory to analyze, relative to the repo root.'
     required: false
     default: '.'
   codeweb-ref:
     description: >-
-      The codeweb ref (branch/tag/sha) to run the gate with. Pin a release tag (e.g. v0.16.1)
-      in production — the default tracks main, which moves under you.
+      Deprecated override. Leave it unset: the gate runs the codeweb code that ships with this
+      Action, so pinning the `uses:` ref pins the engine too. Pin the Action to a release tag
+      (e.g. v0.16.1) or a commit sha. Setting this input clones codeweb at the given branch, tag or
+      sha instead and prints a warning, because that code is not covered by the Action pin.
     required: false
-    default: 'main'
+    default: ''
   history:
     description: >-
       Keep a small cross-PR metrics ledger (via actions/cache) and render the structural trend
@@ -33,6 +43,13 @@ inputs:
       read-only token skip the comment gracefully and keep the check verdict.
     required: false
     default: 'false'
+  promo:
+    description: >-
+      Set to 'false' to drop the asks from the comment footer: the sponsor link and the line about
+      the planned codeweb Teams service. Sets CODEWEB_NO_PROMO=1 for the gate. The attribution line
+      stays either way, and the Teams line never appears under a failing or inconclusive verdict.
+    required: false
+    default: 'true'
 outputs:
   verdict-code:
     description: 'Original gate exit code: 0 clean, 1 regression, 2 setup or analysis error.'
@@ -40,23 +57,65 @@ outputs:
 runs:
   using: 'composite'
   steps:
+    - name: Check Node
+      id: node
+      shell: bash
+      # OPS-35: actions/setup-node prepends its Node to PATH for every later step in the consumer's
+      # job, so an unconditional setup would silently replace a Node 24 (or any other) the job set
+      # up earlier. Use the job's Node when it meets package.json engines (>=22); install Node 22
+      # only when it is missing or older, and say so, since later steps then see Node 22 too.
+      run: |
+        major=""
+        if command -v node >/dev/null 2>&1; then major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || true); fi
+        case "$major" in ''|*[!0-9]*) major=0 ;; esac
+        if [ "$major" -ge 22 ]; then
+          echo "codeweb gate: using the job's Node $(node --version)"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::notice::codeweb gate needs Node 22 or newer, and the job's Node is missing or older than 22, so the Action installs Node 22. Later steps in this job also see Node 22. To keep your own version, set up Node 22+ before the gate or run the gate in its own job."
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
     - name: Set up Node
+      if: steps.node.outputs.ready != 'true'
       uses: actions/setup-node@v4
       with:
-        # Must match package.json engines (>=22) — a 20.x runner would die inside the gate scripts.
         node-version: '22'
-    - name: Fetch codeweb
+    - name: Locate codeweb
+      id: engine
       shell: bash
-      # LNG-F3b: `git clone --branch <sha>` fails — the input CLAIMED branch/tag/sha but shas
-      # were broken as documented. Branch/tag keep the cheap shallow clone; a sha (no ref to
-      # --branch on) falls back to clone + checkout. Env-passed, never inline-interpolated.
+      # OPS-07, SEC-07: the runner downloads this whole repository at the ref in the consumer's
+      # `uses:` line, so the engine sits three levels above this action's directory. Running it from
+      # there means `uses: …@<tag or sha>` pins the code that runs, with no clone of a moving branch.
+      # The root goes out as a step output: inside a nested `uses:` step (github-script below),
+      # GITHUB_ACTION_PATH names that action's directory, not this one. No `cd && pwd`: under Git
+      # Bash on Windows that turns D:\a\... into /d/a/..., which Node in github-script cannot import.
+      # codeweb-ref stays as an explicit override, validated before it is echoed or reaches git (a
+      # leading `-` would be read as a git option). LNG-F3b: `git clone --branch <sha>` fails, so a
+      # sha falls back to a full clone + checkout. Env-passed, never inline-interpolated.
       env:
         CODEWEB_REF: ${{ inputs.codeweb-ref }}
       run: |
-        if ! git clone --depth 1 --branch "$CODEWEB_REF" https://github.com/codeweb-hq/codeweb.git "$RUNNER_TEMP/codeweb" 2>/dev/null; then
-          git clone https://github.com/codeweb-hq/codeweb.git "$RUNNER_TEMP/codeweb"
-          git -C "$RUNNER_TEMP/codeweb" checkout --quiet "$CODEWEB_REF"
+        if [ -n "$CODEWEB_REF" ]; then
+          case "$CODEWEB_REF" in
+            -*|*[!A-Za-z0-9._/-]*)
+              echo "::error::codeweb-ref must be a branch, tag, or commit sha made of letters, digits, '.', '_', '/' and '-', and must not start with '-'."
+              exit 1 ;;
+          esac
+          echo "::warning::codeweb-ref is set to $CODEWEB_REF, so the gate runs codeweb cloned at that ref instead of the code pinned by this Action's uses: ref. Remove codeweb-ref and pin the Action to a release tag or commit sha instead."
+          root="$RUNNER_TEMP/codeweb"
+          if ! git clone --depth 1 --branch "$CODEWEB_REF" https://github.com/codeweb-hq/codeweb.git "$root" 2>/dev/null; then
+            git clone https://github.com/codeweb-hq/codeweb.git "$root"
+            git -C "$root" checkout --quiet --detach "$CODEWEB_REF"
+          fi
+        else
+          root="$GITHUB_ACTION_PATH/../../.."
+          if [ ! -f "$root/scripts/ci-gate.mjs" ]; then
+            echo "::error::codeweb gate could not find scripts/ci-gate.mjs next to the Action (looked in $root)."
+            exit 1
+          fi
+          echo "codeweb gate: running the engine from the Action checkout at $root"
         fi
+        echo "root=$root" >> "$GITHUB_OUTPUT"
     - name: Restore gate history
       if: inputs.history == 'true'
       uses: actions/cache/restore@v4
@@ -79,11 +138,22 @@ runs:
         CODEWEB_TARGET: ${{ inputs.target }}
         CODEWEB_BASE: ${{ github.event.pull_request.base.sha }}
         CODEWEB_HISTORY: ${{ inputs.history }}
+        CODEWEB_PROMO: ${{ inputs.promo }}
+        CODEWEB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        CODEWEB_ROOT: ${{ steps.engine.outputs.root }}
+        CODEWEB_ON_INCOMPLETE_INPUT: ${{ inputs.on-incomplete }}
+        CODEWEB_REPORT_ONLY: ${{ inputs.report-only }}
       run: |
         set +e
+        if [ "$CODEWEB_PROMO" = "false" ]; then export CODEWEB_NO_PROMO=1; fi
+        # AC-41: ci-gate reads CODEWEB_ON_INCOMPLETE and rejects any value but warn|fail (exit 2).
+        export CODEWEB_ON_INCOMPLETE="$CODEWEB_ON_INCOMPLETE_INPUT"
+        if [ "$CODEWEB_REPORT_ONLY" = "true" ] && [ "$CODEWEB_ON_INCOMPLETE" = "fail" ]; then export CODEWEB_ON_INCOMPLETE=warn; fi
+        # A digest left by an earlier gate run in this job must never be posted as this run's review.
+        rm -f "$RUNNER_TEMP/codeweb-gate.md"
         HISTORY_ARGS=""
         if [ "$CODEWEB_HISTORY" = "true" ]; then HISTORY_ARGS="--history codeweb-gate-history.jsonl"; fi
-        node "$RUNNER_TEMP/codeweb/scripts/ci-gate.mjs" \
+        node "$CODEWEB_ROOT/scripts/ci-gate.mjs" \
           --base "$CODEWEB_BASE" \
           --target "$CODEWEB_TARGET" \
           --md "$RUNNER_TEMP/codeweb-gate.md" \
@@ -99,20 +169,23 @@ runs:
     - name: Post structural review comment
       if: inputs.comment == 'true' && github.event_name == 'pull_request'
       uses: actions/github-script@v7
+      env:
+        CODEWEB_TARGET: ${{ inputs.target }}
+        CODEWEB_ROOT: ${{ steps.engine.outputs.root }}
       with:
         script: |
+          // T1.7: scripts/lib/gate-sticky.mjs owns the sticky logic — only github-actions[bot]
+          // comments with this target's marker count (SEC-16, OPS-06), every page of comments is
+          // read (OPS-15), and a run with no digest marks the old review stale instead of leaving
+          // a green verdict beside a red check.
           const fs = require('fs');
-          let body;
+          let body = null;
           try { body = fs.readFileSync(process.env.RUNNER_TEMP + '/codeweb-gate.md', 'utf8'); }
-          catch { core.info('no gate digest produced — skipping comment'); return; }
-          const marker = '<!-- codeweb-gate -->';
+          catch { core.info('no gate digest produced — marking any earlier gate comment stale'); }
           try {
-            const { data: comments } = await github.rest.issues.listComments({
-              ...context.repo, issue_number: context.issue.number, per_page: 100,
-            });
-            const mine = comments.find((c) => c.body && c.body.includes(marker));
-            if (mine) await github.rest.issues.updateComment({ ...context.repo, comment_id: mine.id, body });
-            else await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
+            const { syncGateComment } = await import(require('url').pathToFileURL(require('path').join(process.env.CODEWEB_ROOT, 'scripts', 'lib', 'gate-sticky.mjs')).href);
+            const result = await syncGateComment({ github, context, core, body, target: process.env.CODEWEB_TARGET, root: process.env.GITHUB_WORKSPACE });
+            core.info(`codeweb gate comment: ${result}`);
           } catch (e) {
             // Fork PRs carry a read-only token — keep the check verdict, skip the comment.
             core.warning(`codeweb gate comment skipped (${e.status || ''} ${e.message}) — grant 'pull-requests: write' to enable it`);

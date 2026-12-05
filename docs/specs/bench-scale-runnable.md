@@ -1,3 +1,7 @@
+---
+status: done@v0.10.0
+---
+
 # Spec K: runnable scale bench + per-stage split + refreshed numbers
 
 ## Problem

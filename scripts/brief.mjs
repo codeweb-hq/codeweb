@@ -6,7 +6,7 @@
 //
 //   node scripts/brief.mjs <graph.json> [--json]
 
-import { emitJson, emitText, loadGraph, checkStaleness, parseArgs } from './lib/cli.mjs';
+import { emitJson, emitText, loadGraph, checkStaleness, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { buildIndex } from './lib/graph-ops.mjs';
 import { buildBrief, renderBrief } from './lib/brief-core.mjs';
 import { attachActivity } from './lib/stats.mjs';
@@ -19,7 +19,9 @@ const { opts: { json }, pos } = parseArgs(process.argv.slice(2), {
   flags: { json: { type: 'bool', default: false } },
 });
 
-const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
+// CLI-28: the text brief leads with the incomplete step itself, so stderr does not repeat it.
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
+const { graph, abs } = loadGraph(pos[0], { usage: USAGE, analysisNotice: json });
 const brief = attachActivity(buildBrief(graph, buildIndex(graph)), abs);
 const stale = checkStaleness(graph);
 if (stale) brief.stale = stale;

@@ -11,11 +11,14 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execSync } from 'node:child_process';
+import { openFile } from './lib/open-file.mjs';
+import { createHash } from 'node:crypto';
 import { writeSidecars } from './lib/sidecars.mjs'; // finding #25: THE map-time sidecar trio writer (refresh reuses it)
-import { atomicWrite, loadGraph, parseArgs } from './lib/cli.mjs';
+import { loadGraph, parseArgs } from './lib/cli.mjs';
 import { findingBuckets, bucketsLine } from './lib/graph-ops.mjs'; // ACTIVATION A4: one triple, same numbers on every surface
 import { findingContext, findingDecision, findingState } from './lib/finding-decision.mjs';
+import { placementsSuppressed } from './lib/product-copy.mjs'; // CLI-21: the sponsor link is an ask
+import { safeWritePath } from './lib/trust.mjs'; // SEC-06: workspace writes never follow a symlink
 
 const USAGE = 'usage: build-report.mjs [path/to/graph.json] [--out report.html] [--no-md] [--open]';
 
@@ -36,7 +39,7 @@ const args = { open: opts.open, out: opts.out, md: !opts['no-md'] };
 // finding 24: one loader (arg -> CODEWEB_WS -> nearest .codeweb) — this file carried a
 // near-verbatim copy of loadGraph's error handling; loadGraph also ran normalizeGraph
 // (meta/array defaults, domain/role fills), so only the report-specific normalization remains.
-const { graph, abs: graphPath } = loadGraph(pos[0], { usage: USAGE });
+const { graph, abs: graphPath } = loadGraph(pos[0], { usage: USAGE, trustRoot: false }); // writes the graph back; reads no source
 
 // --- normalize (report-specific: dangling-edge drop + domain synthesis) ---
 const ids = new Set(graph.nodes.map((n) => n.id));
@@ -45,7 +48,7 @@ graph.edges = graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
 const droppedEdges = beforeEdges - graph.edges.length;
 
 if (graph.domains.length === 0) {
-  const counts = {};
+  const counts = Object.create(null);
   for (const n of graph.nodes) counts[n.domain] = (counts[n.domain] || 0) + 1;
   graph.domains = Object.entries(counts).map(([name, nodes]) => ({ name, nodes, summary: '' }));
 }
@@ -67,7 +70,9 @@ graph.meta.stats = {
 // generatedAt, the computed meta.stats, default-filled domains, and the dangling-edge drop
 // become part of the machine-readable artifact (they previously lived only in report.html/md).
 // Minified, matching the upstream writers (cluster3.mjs / overlap.mjs).
-atomicWrite(graphPath, JSON.stringify(graph));
+// SEC-02: build-report is the step that makes a graph this user's own (the agent fallback writes
+// graph.json by hand and then runs it), so it vouches for what it writes.
+safeWritePath(graphPath, JSON.stringify(graph), { origin: 'adopt' });
 
 // Spec P / finding #25: the map-time sidecar trio (brief.json, index-lite.json, similar-index.json),
 // stamped against the FINAL graph.json bytes just written (mtime+size — the hooks stat, never parse,
@@ -88,8 +93,18 @@ const template = readFileSync(templatePath, 'utf8');
 // read bodies — graph.json on disk (written above) keeps it; the template renders meta.target,
 // never meta.root. Strip it from the embedded copy without mutating the on-disk graph.
 const embed = { ...graph, meta: { ...graph.meta } };
+// SEC-17: the template concatenates these numbers into HTML without esc(), so a planted
+// graph.json with `"line": "1<img onerror=…>"` used to execute. Embed only real numbers.
+const numeric = (obj, keys) => {
+  for (const k of keys) {
+    if (!(k in obj)) continue;
+    const x = typeof obj[k] === 'number' ? obj[k] : typeof obj[k] === 'string' && obj[k].trim() ? Number(obj[k]) : NaN;
+    if (Number.isFinite(x)) obj[k] = x; else delete obj[k];
+  }
+  return obj;
+};
 const decisionContext = findingContext(graph);
-embed.overlaps = graph.overlaps.map(finding => ({ ...finding, decision: findingDecision(finding, decisionContext) }));
+embed.overlaps = graph.overlaps.map(finding => numeric({ ...finding, decision: findingDecision(finding, decisionContext) }, ['bodySim']));
 embed.findingState = findingState(graph);
 delete embed.meta.root;
 // finding 5: generatedAt and the per-file/dir mtime stamps are dead weight the template never
@@ -109,12 +124,12 @@ delete embed.meta.dirs;
 embed.nodes = graph.nodes.map((n) => {
   const m = { ...n };
   delete m.t3; delete m.signature; delete m.complexity; delete m.maxDepth;
-  return m;
+  return numeric(m, ['line', 'loc']);
 });
 embed.edges = graph.edges.map((e) => {
   const m = { ...e };
   delete m.kind;
-  return m;
+  return numeric(m, ['weight']);
 });
 
 // Escape "<" so the JSON can live inside a <script type="application/json"> tag without ever
@@ -131,13 +146,24 @@ const ogDesc = `${(graph.nodes || []).length} symbols · ${(graph.edges || []).l
 // RETENTION R10: the report names the version that built it (deterministic per install — the
 // byte-identity property is version-stable), so a shared report self-identifies being behind.
 const PKG_VERSION = (() => { try { return JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version; } catch { return '0.0.0'; } })();
+// SEC-17: a CSP that still lets the self-contained report work: inline styles, data: images, and
+// only the template's own inline script(s), pinned by hash. Data never runs, even if a future
+// template change forgets esc(). The graph JSON tag is not executable, so it needs no hash.
+const scriptHashes = [...template.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .map((m) => `'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+const csp = `default-src 'none'; script-src ${scriptHashes.join(' ')}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`;
 const html = template
+  .replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${csp}">`)
   .replace('<title>codeweb — system map</title>',
     `<title>${escAttr(ogTitle)}</title>\n<meta property="og:title" content="${escAttr(ogTitle)}">\n<meta property="og:description" content="${escAttr(ogDesc)}">\n<meta name="description" content="${escAttr(ogDesc)}">\n<meta property="og:type" content="website">\n<meta name="generator" content="codeweb v${escAttr(PKG_VERSION)}">`)
-  .replace('__GRAPH_DATA__', () => json);
+  .replace('__GRAPH_DATA__', () => json)
+  // CLI-21: the footer's sponsor link is an ask, so CODEWEB_NO_PROMO / CODEWEB_NO_STATS remove it.
+  // The attribution around it stays. The embedded graph escapes `<`, so only the template's own
+  // footer can match.
+  .replace(/<span data-promo>[\s\S]*?<\/span>/g, (m) => (placementsSuppressed() ? '' : m));
 
 const outPath = args.out ? resolve(args.out) : join(dirname(graphPath), 'report.html');
-atomicWrite(outPath, html);
+safeWritePath(outPath, html);
 
 const s = graph.meta.stats;
 console.log(`[codeweb] wrote ${outPath}`);
@@ -149,23 +175,11 @@ console.log(`[codeweb] updated ${graphPath} (meta.generatedAt + meta.stats persi
 
 if (args.md) {
   const mdPath = join(dirname(outPath), 'report.md');
-  atomicWrite(mdPath, buildMermaid(embed));
+  safeWritePath(mdPath, buildMermaid(embed));
   console.log(`[codeweb] wrote ${mdPath}`);
 }
 
-if (args.open) {
-  const cmd =
-    process.platform === 'win32'
-      ? `start "" "${outPath}"`
-      : process.platform === 'darwin'
-        ? `open "${outPath}"`
-        : `xdg-open "${outPath}"`;
-  try {
-    execSync(cmd, { stdio: 'ignore', shell: true });
-  } catch {
-    /* opening is best-effort */
-  }
-}
+if (args.open) openFile(outPath); // SEC-05: never through a shell (lib/open-file.mjs)
 
 // --- Mermaid / markdown fallback (renders on GitHub, no JS) ---
 function mmId(s) { return 'd_' + String(s).replace(/[^A-Za-z0-9_]/g, '_'); }
@@ -190,7 +204,7 @@ function buildMermaid(g) {
     '```mermaid',
     'flowchart LR',
   ];
-  const cnt = {};
+  const cnt = Object.create(null);
   (g.nodes || []).forEach((n) => { cnt[n.domain] = (cnt[n.domain] || 0) + 1; });
   const domains = (g.domains && g.domains.length ? g.domains.map((d) => d.name) : Object.keys(cnt));
   domains.forEach((d) => out.push(`  ${mmId(d)}["${mdText(d).replace(/"/g, '&quot;')} (${cnt[d] || 0})"]`));

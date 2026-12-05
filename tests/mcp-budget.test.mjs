@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, writeTree } from './helpers.mjs';
+import { tmpDir, cleanup, script, writeTree, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 // 60 helpers all called by main -> a fat caller/impact list to exercise budgets.
 function fatGraph() {
@@ -26,7 +26,7 @@ function fatGraph() {
 
 function rpc(messages, { cwd, env } = {}) {
   const input = messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
-  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, cwd, env: { ...process.env, CODEWEB_WS: '', ...env } });
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, cwd, env: { ...process.env, CODEWEB_WS: '', ...MCP_ALLOW_TMP, ...env } });
   const responses = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { byId: new Map(responses.map((x) => [x.id, x])) };
 }
@@ -38,7 +38,7 @@ test('budget injection: callers defaults to top-20 + more; full:true unabridged;
   const ws = tmpDir('codeweb-bud-');
   try {
     const gp = join(ws, 'graph.json');
-    writeFileSync(gp, JSON.stringify(fatGraph()));
+    writeFileSync(gp, JSON.stringify(fatGraph())); stampGraph(gp);
     const dflt = resultOf(rpc([INIT, call(2, 'codeweb_callers', { graph: gp, symbol: 'hub' })]), 2);
     assert.equal(dflt.count, 60, 'count stays the TRUE total');
     assert.equal(dflt.results.length, 20, 'default budget top-20');
@@ -65,7 +65,7 @@ test('graph auto-discovery: nearest .codeweb/graph.json above cwd; none -> actio
     const repo = join(ws, 'repo');
     mkdirSync(join(repo, '.codeweb'), { recursive: true });
     mkdirSync(join(repo, 'src', 'deep'), { recursive: true });
-    writeFileSync(join(repo, '.codeweb', 'graph.json'), JSON.stringify(fatGraph()));
+    writeFileSync(join(repo, '.codeweb', 'graph.json'), JSON.stringify(fatGraph())); stampGraph(join(repo, '.codeweb', 'graph.json'));
     // called from a nested dir with NO graph arg -> walks up and finds repo/.codeweb/graph.json
     const found = resultOf(rpc([INIT, call(2, 'codeweb_callers', { symbol: 'hub' })], { cwd: join(repo, 'src', 'deep') }), 2);
     assert.equal(found.count, 60, 'discovered the repo graph without a graph argument');
@@ -82,7 +82,7 @@ test('codeweb_map: builds a real graph over MCP and reports the path + stats', (
   const ws = tmpDir('codeweb-map-');
   try {
     writeTree(join(ws, 'proj'), {
-      'a.js': 'export function alpha() {\n  return beta();\n}\n',
+      'a.js': "import { beta } from './b.js';\nexport function alpha() {\n  return beta();\n}\n",
       'b.js': 'export function beta() {\n  return 1;\n}\n',
     });
     const res = rpc([INIT, call(2, 'codeweb_map', { target: join(ws, 'proj') })]).byId.get(2).result;
@@ -116,7 +116,7 @@ test('API F3: risk honors offset (offset:50 is not page 0) and more carries next
   const ws = tmpDir('codeweb-f3-');
   try {
     const gp = join(ws, 'graph.json');
-    writeFileSync(gp, JSON.stringify(fatGraph()));
+    writeFileSync(gp, JSON.stringify(fatGraph())); stampGraph(gp);
     const p0 = resultOf(rpc([INIT, call(2, 'codeweb_risk', { graph: gp, limit: 2 })]), 2);
     assert.equal(p0.count, 61, 'count stays the TRUE total');
     assert.equal(p0.ranked.length, 2);
@@ -144,7 +144,7 @@ test('API F3: break_cycles pages by offset; deadcode/context tiers and reading_o
       edges.push({ from: `b${i}.js:y${i}`, to: `a${i}.js:x${i}`, kind: 'call' });
     }
     const cgp = join(ws, 'cycles.json');
-    writeFileSync(cgp, JSON.stringify({ meta: { target: 'cyc' }, nodes, edges, domains: [], overlaps: [] }));
+    writeFileSync(cgp, JSON.stringify({ meta: { target: 'cyc' }, nodes, edges, domains: [], overlaps: [] })); stampGraph(cgp);
     const c0 = resultOf(rpc([INIT, call(2, 'codeweb_break_cycles', { graph: cgp, limit: 1 })]), 2);
     assert.equal(c0.count, 3, 'count stays the true total');
     assert.deepEqual(c0.more, { remaining: 2, nextOffset: 1 });
@@ -153,7 +153,7 @@ test('API F3: break_cycles pages by offset; deadcode/context tiers and reading_o
     assert.deepEqual(c1.more, { remaining: 1, nextOffset: 2 });
 
     const gp = join(ws, 'graph.json');
-    writeFileSync(gp, JSON.stringify(fatGraph()));
+    writeFileSync(gp, JSON.stringify(fatGraph())); stampGraph(gp);
     const dead = resultOf(rpc([INIT, call(4, 'codeweb_deadcode', { graph: gp })]), 4);
     assert.equal(dead.totals.safe, 60, 'totals stay true');
     assert.equal(dead.safe.length, 20, 'default per-tier budget');

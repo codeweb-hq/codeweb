@@ -23,10 +23,15 @@ test('AC-13 gate and context claims state measurement limits', () => {
     assert.doesNotMatch(text,/never hallucinates/i,path);
     assert.match(text,/does not prove (?:that )?(?:the )?(?:program|code) works/i,path);
   }
+  // CHARTER R4 (2026-11-28): the context-size ratio is withdrawn until re-measured. No surface
+  // states it, and a surface that still mentions the simulated-grep comparison says it is withdrawn
+  // and was never a total-session measurement.
   for (const path of ['README.md','site/content/index.html','site/content/compare.html']) {
     const text=read(path).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
-    assert.match(text,/simulated.*grep|grep.*simulated/i,path);
-    assert.match(text,/context.size/i,path);
-    assert.match(text,/total (?:agent.session|session) (?:token )?(?:savings|cost)/i,path);
+    assert.doesNotMatch(text,/\b126\s*(?:[x×]|times\b)|\bfactor of 126\b/i,path);
+    if (/simulated.*grep|grep.*simulated/i.test(text)) {
+      assert.match(text,/withdrawn/i,path);
+      assert.match(text,/total (?:agent.session|session) (?:token )?(?:savings|cost)/i,path);
+    }
   }
 });

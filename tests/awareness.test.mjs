@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 import { preview } from '../hooks/pre-edit-impact.mjs';
 import { writeFileSync, mkdirSync, readFileSync, copyFileSync, utimesSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -18,7 +18,7 @@ function buildMapped(dirFiles) {
   assert.equal(r1.status, 0, r1.stderr);
   // promote the fragment to a graph (meta carries root + sources; nodes/edges as-is)
   const frag = readJSON(join(ws, 'fragment.json'));
-  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(join(ws, 'graph.json'));
   return { dir, graph: join(ws, 'graph.json') };
 }
 
@@ -98,7 +98,7 @@ test('ambient loop: MCP auto-refresh heals a stale graph in the BACKGROUND (find
         { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
         { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'codeweb_callers', arguments: { graph, symbol: 'beta' } } },
       ].map((m) => JSON.stringify(m)).join('\n') + '\n';
-      const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 26 });
+      const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 26, env: { ...process.env, ...MCP_ALLOW_TMP } });
       const res = r.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2);
       return JSON.parse(res.result.content[0].text);
     };

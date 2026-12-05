@@ -15,24 +15,24 @@
       <div class="gc-foot">No LLM in the checks. Static analysis uses zero model tokens. A passing check does not prove the program works; inspect analysis limits and run tests.</div>
     </div>
     <div class="cmd">
-      <span class="l"><i></i><span><span class="p">$</span> npx -y @ghostlygawd/codeweb .</span></span>
-      <span class="r"><b>ready</b> · your repo in ~3 s</span>
+      <span class="l"><i></i><span><span class="p">$</span> npx -y @ghostlygawd/codeweb@{{version}} .</span></span>
+      <span class="r"><b>ready</b> · ~3 s for 3,000 symbols</span>
     </div>
     <div class="btn-row">
       <a class="btn btn-primary btn-lg" href="start.html">Map your repo</a>
       <a class="btn btn-lg" href="product.html#ci-gate">How the gate works</a>
-      <a class="btn btn-lg" href="pricing.html">Gate a whole org</a>
+      <a class="btn btn-lg" href="pricing.html">Teams (planned)</a>
     </div>
     <div class="trust">Free &amp; MIT · v{{version}} · runs on your machine · never executes your code</div>
     <div class="mapbox">
-      <canvas id="cw-hero-map" aria-label="Interactive call graph of the axios codebase — live, 70 of 280 symbols. Click a function to see its blast radius."></canvas>
+      <canvas id="cw-hero-map" aria-label="Interactive call graph of the axios codebase — live, 70 of {{demoSymbols}} symbols. Click a function to see its blast radius."></canvas>
     </div>
     <div class="maphud">
       <div id="cw-readout" class="cw-readout"><span class="cw-hint">AXIOS · SELECT A FUNCTION TO TRACE RELATIONSHIPS IN THIS SUBSET</span></div>
       <div class="cw-try"><span>Try:</span><button class="cw-chip" data-blast="merge">merge()</button><button class="cw-chip" data-blast="AxiosError">AxiosError()</button><button class="cw-chip" data-blast="httpAdapter">httpAdapter()</button></div>
     </div>
     <div class="btn-row"><a class="btn" href="demo/">Open the live demo</a></div>
-    <p class="evidence-note">The 126× context-size result compares a simulated graph-assisted grep loop. It does not measure total agent-session token savings. <a href="research.html">Read the measured results and limits</a>.</p>
+    <p class="evidence-note">The caller result comes from the v0.9.0 pilot, 4 tasks. It measures caller discovery, not total agent-session token savings. <a href="research.html">Read the measured results and limits</a>.</p>
     <div class="meters">
       <div>
         <div class="k">Callers found before an edit</div>
@@ -42,17 +42,17 @@
             <div class="brow cw"><span class="bl">CODEWEB</span><span class="track"><span class="fill"></span></span><span class="pct">74%</span></div>
           </div>
         </div>
-        <div class="s">v0.9.0 pilot · similar total token cost</div>
+        <div class="s">v0.9.0 pilot · 4 tasks · similar total token cost</div>
       </div>
       <div>
-        <div class="k">"What breaks if I change this?"</div>
-        <div class="slot"><div class="mv">126<b>×</b></div></div>
-        <div class="s">Smaller measured context size</div>
+        <div class="k">Same input, same graph</div>
+        <div class="slot"><div class="mv">1</div></div>
+        <div class="s">graph digest per repo · 20 runs · 6 repos</div>
       </div>
       <div>
-        <div class="k">Independent checks</div>
-        <div class="slot"><div class="mv">490K<b>+</b></div></div>
-        <div class="s">0 disagreements</div>
+        <div class="k">Edit pre-flight vs the real gate</div>
+        <div class="slot"><div class="mv">0</div></div>
+        <div class="s">wrong verdicts · 10,000 edit operations</div>
       </div>
     </div>
   </div>
@@ -69,13 +69,13 @@
       <div class="duo-side">
         <div class="duo-cap"><span class="duo-tag">For humans</span><h3>An interactive map</h3></div>
         <div class="duo-stage"><canvas id="cw-mini-map" aria-hidden="true"></canvas></div>
-        <p>One self-contained HTML report — the dependency web, duplication, hotspots, and ranked, cycle-safe consolidation. No CDN, no network, opens straight from disk.</p>
+        <p>One self-contained HTML report — the dependency web, duplication findings, and hotspots, with ranked, cycle-safe merge advice written beside it in <code>optimize.md</code>. No CDN, no network, opens straight from disk.</p>
       </div>
       <div class="duo-link" aria-hidden="true"><span>same graph</span></div>
       <div class="duo-side">
         <div class="duo-cap"><span class="duo-tag duo-tag-2">For agents</span><h3>{{toolCount}} deterministic tools</h3></div>
         <div class="duo-stage"><div id="cw-console" class="cw-console" aria-hidden="true"></div></div>
-        <p>Over MCP, your agents ask <em>what already does this</em>, <em>what an edit breaks</em>, and <em>which fix is safe</em> — before they write a line. No LLM in the analysis loop, so answers don't drift.</p>
+        <p>Over MCP, your agents ask <em>what already does this</em>, <em>what an edit breaks</em>, and <em>which fix is safe</em> — before they write a line. For the native languages there is no LLM in the analysis loop, so answers don't drift.</p>
       </div>
     </div>
   </div>
@@ -86,7 +86,7 @@
     <div class="section-head">
       <span class="eyebrow">How it works</span>
       <h2>A four-stage deterministic pipeline</h2>
-      <p class="lead">Parse-free extraction on the fast path for {{languages_inline}}, with an agent fallback for everything else.</p>
+      <p class="lead">A regex fast path plus optional tree-sitter parsers for the native languages, {{languages_inline}}: deterministic, no LLM. Other languages can use a map your agent writes, which is not deterministic.</p>
     </div>
     <div class="flow" data-reveal>
       <div class="flow-stage">
@@ -102,7 +102,7 @@
           </svg>
         </div>
         <div class="flow-n">01</div><h4>extract</h4>
-        <p>Parse-free atomic nodes + edges, per language.</p>
+        <p>Atomic nodes + edges, per language.</p>
       </div>
       <div class="flow-stage">
         <div class="flow-viz">
@@ -163,9 +163,9 @@
       <p class="lead">Tested against independent checkers. The failures are published alongside the wins.</p>
     </div>
     <div class="grid cols-3" data-reveal>
-      <div class="card bench"><h3>126×</h3><p>smaller context size than a simulated graph-assisted grep loop. This is a context-size comparison, not total agent-session token savings.</p></div>
-      <div class="card bench"><h3>0 disagreements</h3><p>across ~490,000 checks of codeweb's answers against independent implementations: who calls what, what an edit breaks, where the cycles are.</p></div>
-      <div class="card bench"><h3>44% → 74%</h3><p>of a function's callers found by AI agents: grep vs codeweb, same context budget, better in all 5 runs (v0.9.0 pilot).</p></div>
+      <div class="card bench"><h3>44% → 74%</h3><p>of a function's callers found by AI agents: grep vs codeweb, similar total token cost, better in all 5 runs (v0.9.0 pilot, 4 tasks).</p></div>
+      <div class="card bench"><h3>1 digest</h3><p>per repository across 20 runs on each of 6 pinned repositories: the same code always produces the same graph, so two snapshots can be compared.</p></div>
+      <div class="card bench"><h3>0 violations</h3><p>across 10,000 edit operations: the edit-safety pre-flight predicted the real gate verdict every time.</p></div>
     </div>
     <div class="btn-row" style="margin-top:var(--s-6)">
       <a class="btn" href="research.html">See the full evidence ledger</a>
@@ -184,13 +184,13 @@
         <p>For a new codebase, open the map, follow the foundations-first reading order, and inspect the domains. For work at scale, add the CI gate and give your agents all {{toolCount}} MCP tools. codeweb supports graphs with more than 16,000 symbols.</p>
         <ul class="kicker-list">
           <li><span class="dot"></span><span><strong>Beginners</strong> — one command, one map, plain-language findings.</span></li>
-          <li><span class="dot"></span><span><strong>Advanced</strong> — deterministic tools, fitness rules, sharded subgraphs, a PR gate.</span></li>
+          <li><span class="dot"></span><span><strong>Advanced</strong> — deterministic tools, fitness rules, incremental refresh, a PR gate.</span></li>
         </ul>
         <div class="btn-row"><a class="btn btn-primary" href="start.html">Get started</a><a class="btn" href="product.html">Explore the product</a></div>
       </div>
       <div>
-        <a class="shot" href="demo/"><img src="assets/axios-graph.png" alt="codeweb interactive report: a force-directed domain graph of the axios codebase" loading="lazy"></a>
-        <p class="figcap">The live report — a real map of axios (280 symbols, 7 domains). <a href="demo/">Open the interactive demo →</a></p>
+        <a class="shot" href="demo/"><img src="assets/axios-graph-1600.webp" srcset="assets/axios-graph-800.webp 800w, assets/axios-graph-1600.webp 1600w" sizes="(max-width: 620px) 100vw, 50vw" alt="codeweb interactive report: a force-directed domain graph of the axios codebase" loading="lazy" decoding="async"></a>
+        <p class="figcap">The live report — a real map of axios ({{demoSymbols}} symbols, {{demoDomains}} domains). <a href="demo/">Open the interactive demo →</a></p>
       </div>
     </div>
   </div>
@@ -213,13 +213,13 @@
       <span class="eyebrow">The point of all of it</span>
       <!-- CRO C9: the closing sells the HUMAN's outcome, in plain words. -->
       <h2>Ship bigger changes with fewer surprises</h2>
-      <p class="lead">You and your agents see the same map before any of you edits. You find the right code faster, and you break less of it. Every claim on this site is measured, and the failures are published too.</p>
+      <p class="lead">You and your agents see the same map before any of you edits. You find more of the callers before you edit. Every claim on this site is measured, and the failures are published too.</p>
     </div>
     <div class="btn-row" style="justify-content:center">
       <a class="btn btn-primary btn-lg" href="start.html">Install the plugin</a>
-      <a class="btn btn-lg" href="https://github.com/GhostlyGawd/codeweb" rel="noopener">View source on GitHub</a>
+      <a class="btn btn-lg" href="https://github.com/codeweb-hq/codeweb" rel="noopener">View source on GitHub</a>
     </div>
     <!-- RETENTION R10: stars notify nobody; a release-watch is the one channel that does. -->
-    <p class="muted" style="text-align:center;margin-top:.75rem">To receive release notes, select <a href="https://github.com/GhostlyGawd/codeweb" rel="noopener">Watch&nbsp;→&nbsp;Custom&nbsp;→&nbsp;Releases</a> on GitHub. Release notes are the only announcement channel.</p>
+    <p class="muted" style="text-align:center;margin-top:.75rem">To receive release notes, select <a href="https://github.com/codeweb-hq/codeweb" rel="noopener">Watch&nbsp;→&nbsp;Custom&nbsp;→&nbsp;Releases</a> on GitHub. Release notes are the only announcement channel.</p>
   </div>
 </section>

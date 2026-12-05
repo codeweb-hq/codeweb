@@ -91,6 +91,8 @@ const TEXT_EXT = /\.(md|html|json|mjs|js|css|txt|yml|yaml|svg|xml)$/i;
 const HISTORICAL = {
   // Generated from CHANGELOG.md: every entry sits under its released `[x.y.z] - date` heading.
   'docs/changelog.html': /<h2 class="cl-ver">\[\d+\.\d+\.\d+\] - \d{4}-\d\d-\d\d<\/h2>/,
+  // Released history moved out of CHANGELOG.md (T5.5): every entry sits under a dated version heading.
+  'docs/changelog-archive.md': /^## \[\d+\.\d+\.\d+\] - \d{4}-\d\d-\d\d$/m,
   // An archived discovery report, dated in its own header and excluded from crawling by robots.txt.
   'docs/product-review-2026-07-20.md': /\*\*Date:\*\* 2026-07-20/,
 };

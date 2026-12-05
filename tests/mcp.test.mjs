@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync, readFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, writeTree, runNode, readJSON, PLUGIN_ROOT } from './helpers.mjs';
+import { tmpDir, cleanup, script, writeTree, runNode, readJSON, PLUGIN_ROOT, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 const GRAPH = {
   meta: { target: 'mcp-fixture' },
@@ -41,14 +41,14 @@ const DIFF_AFTER_REG = {
 let WS, GP, DBP, DAP;
 before(() => {
   WS = tmpDir('codeweb-mcp-');
-  GP = join(WS, 'graph.json'); writeFileSync(GP, JSON.stringify(GRAPH));
-  DBP = join(WS, 'before.json'); writeFileSync(DBP, JSON.stringify(DIFF_BEFORE));
-  DAP = join(WS, 'after-reg.json'); writeFileSync(DAP, JSON.stringify(DIFF_AFTER_REG));
+  GP = join(WS, 'graph.json'); writeFileSync(GP, JSON.stringify(GRAPH)); stampGraph(GP);
+  DBP = join(WS, 'before.json'); writeFileSync(DBP, JSON.stringify(DIFF_BEFORE)); stampGraph(DBP);
+  DAP = join(WS, 'after-reg.json'); writeFileSync(DAP, JSON.stringify(DIFF_AFTER_REG)); stampGraph(DAP);
 });
 after(() => { if (WS) cleanup(WS); });
 
 function spawnServer(input, options = {}) {
-  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, ...options });
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, ...options, env: { ...MCP_ALLOW_TMP, ...(options.env || process.env) } });
   if (r.error) throw new Error(`mcp-server.mjs spawn failed: ${r.error.message}`); // makes pre-impl RED explicit, not vacuous
   return r;
 }
@@ -239,7 +239,7 @@ test('MD2b: adding a brand-new uncalled node is reported but NOT a regression (o
 		domains: [], overlaps: [],
 	};
 	const p = join(WS, 'after-clean.json');
-	writeFileSync(p, JSON.stringify(AFTER_CLEAN));
+	writeFileSync(p, JSON.stringify(AFTER_CLEAN)); stampGraph(p);
 	const r = rpc([INIT, callTool(24, 'codeweb_diff', { before: DBP, after: p })]).byId.get(24);
 	assert.ok(!r.result.isError);
 	const payload = JSON.parse(r.result.content[0].text);
@@ -294,7 +294,7 @@ before(() => {
 		],
 		edges: [{ from: 'main.js:main', to: 'util.js:helper', kind: 'call' }],
 	};
-	SRCGP = join(SRCWS, 'graph.json'); writeFileSync(SRCGP, JSON.stringify(G));
+	SRCGP = join(SRCWS, 'graph.json'); writeFileSync(SRCGP, JSON.stringify(G)); stampGraph(SRCGP);
 });
 after(() => { if (SRCWS) cleanup(SRCWS); });
 
@@ -322,8 +322,8 @@ test('M12 / RFS-MCP-PARITY + IDEMPOTENT: codeweb_refresh matches the CLI and is 
 	try {
 		const root = join(SRCWS, 'src').replace(/\\/g, '/');
 		const G = readJSON(SRCGP);
-		const gpCli = join(dir, 'cli.json'); writeFileSync(gpCli, JSON.stringify(G));
-		const gpMcp = join(dir, 'mcp.json'); writeFileSync(gpMcp, JSON.stringify(G));
+		const gpCli = join(dir, 'cli.json'); writeFileSync(gpCli, JSON.stringify(G)); stampGraph(gpCli);
+		const gpMcp = join(dir, 'mcp.json'); writeFileSync(gpMcp, JSON.stringify(G)); stampGraph(gpMcp);
 		const cli = runNode(script('refresh.mjs'), [gpCli, '--json']);
 		const res = rpc([INIT, callTool(41, 'codeweb_refresh', { graph: gpMcp })]).byId.get(41)?.result;
 		assert.ok(res && !res.isError, res?.content?.[0]?.text);
@@ -397,7 +397,7 @@ test('codeweb_annotate records a suppression beside the graph and lists it back'
   const ws = tmpDir('codeweb-mcp-ann-');
   try {
     const gp = join(ws, 'graph.json');
-    writeFileSync(gp, JSON.stringify(GRAPH));
+    writeFileSync(gp, JSON.stringify(GRAPH)); stampGraph(gp);
     const input = [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'codeweb_annotate', arguments: { graph: gp, suppress: 'orphan:a.js:main', note: 'framework-invoked' } } },

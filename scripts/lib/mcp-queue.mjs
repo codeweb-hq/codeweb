@@ -30,7 +30,9 @@ import { dirname, join, resolve } from 'node:path';
 // internal autoRefresh + map; every other spawned tool and fast-path fallback spawn is a reader.
 export const WRITER_TOOLS = new Set(['codeweb_refresh', 'codeweb_annotate', 'codeweb_map']);
 
-// THE queue key: graph tools -> dir of graph.json; map -> resolve(out); keyed-graphless (diff) ->
+// THE queue key: graph tools -> dir of graph.json; map -> resolve(out), defaulting to <target>/.codeweb
+// (the server's handleMap passes its own resolved out, from the session's project, never this
+// process.cwd() fallback, which only serves direct callers); keyed-graphless (diff) ->
 // dir of queueFrom(args). All normalize to one workspace-dir identity (T-30.1). '(graphless)' is a
 // defensive fallback, unreachable today (only diff+map are graphless; diff has queueFrom, map is
 // keyed by out above) — a unit pins that. Pure, so tests import it without a server.
@@ -89,17 +91,26 @@ export function createWorkspaceQueue({ trace, begin, end }) {
         if (!(entry && entry.cancelled)) spec.onSettle({ code, out, errBuf, timedOut }); // cancel suppresses the reply (I5)
         releaseAll(); resolve_();
       };
-      try { child = spawn(process.execPath, [spec.bin, ...spec.argv], { stdio: spec.stdio }); }
+      // SEC-04: CODEWEB_MCP=1 tells every child it runs under the MCP server (codemod refuses --write).
+      try { child = spawn(process.execPath, [spec.bin, ...spec.argv], { stdio: spec.stdio, env: { ...process.env, CODEWEB_MCP: '1' } }); }
       catch (e) { errBuf = (e && e.message) || 'spawn failed'; return finish(null); }
       if (entry) entry.kill = () => { try { child.kill('SIGKILL'); } catch { /* raced exit */ } };
       trace('start', { id, tool, ws: key, pid: child.pid });
       timer = setTimeout(() => { timedOut = true; try { child.kill('SIGKILL'); } catch { /* raced exit */ } }, spec.timeoutMs);
       if (child.stdout) child.stdout.on('data', (d) => { out += d; });
       if (child.stderr) child.stderr.on('data', (d) => { errBuf += d; if (errBuf.length > 65536) errBuf = errBuf.slice(-32768); if (spec.onStderr) spec.onStderr(String(d)); });
-      if (spec.input != null && child.stdin) {
-        // #29: guard the stdin flush (async EPIPE + sync ERR_STREAM_DESTROYED + null stdin).
-        try { child.stdin.on('error', () => {}); child.stdin.end(spec.input); }
-        catch { /* destroyed/absent — the close/error path settles */ }
+      if (child.stdin) {
+        // #29: guard the stdin flush (async EPIPE + sync ERR_STREAM_DESTROYED). MCP-03: stdin is
+        // ALWAYS ended (empty when there is no input), and a write that throws kills the child —
+        // a swallowed throw left stdin open, so a child reading fd 0 blocked until the timeout
+        // while holding a global reader slot.
+        child.stdin.on('error', () => {});
+        try { child.stdin.end(spec.input == null ? '' : spec.input); }
+        catch (e) {
+          errBuf = `could not write tool input: ${(e && e.message) || e}`;
+          try { child.stdin.destroy(); } catch { /* already gone */ }
+          try { child.kill('SIGKILL'); } catch { /* raced exit */ }
+        }
       }
       child.on('error', () => finish(null)); // double-fire guarded by `settled`
       child.on('close', (code) => finish(code));

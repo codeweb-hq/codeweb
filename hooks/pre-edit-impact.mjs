@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// codeweb PreToolUse hook — one line of blast-radius awareness BEFORE an edit lands.
+// codeweb PreToolUse hook — a short blast-radius card BEFORE an edit lands.
 //
 // The post-edit gate catches a regression after the fact; this is the missing other half: when the
 // agent is about to edit a file in a `.codeweb`-mapped target, surface how load-bearing that file
 // is (symbols + in-repo callers + the top symbol) so contract-changing edits get checked with
-// codeweb_impact/codeweb_context FIRST. One line, advisory, never blocks.
+// codeweb_impact/codeweb_context FIRST. At most 6 lines (hooks/README.md states the budget and
+// tests/pre-edit-card-budget.test.mjs holds it), advisory, never blocks.
 //
 // Advisory and non-blocking: unmapped/excluded targets and supported quiet
 // symbols are no-ops. Unavailable mapped evidence gets bounded recovery context.
@@ -23,6 +24,7 @@ import { buildIndex, callersOf } from '../scripts/lib/graph-ops.mjs';
 import { hookFileInScope, readHookGraph, hookIssue, formatHookIssue } from '../scripts/lib/hook-evidence.mjs';
 import { loadStaleStamps } from '../scripts/lib/stale-stamps.mjs'; // RETENTION R3: per-file freshness for the card
 import { loadStamped } from '../scripts/lib/sidecar-stamp.mjs'; // D3a: THE stamp rule, one reader
+import { workspaceIsLocal, agentText, FOREIGN_NOTICE, keyUnavailableProblem } from '../scripts/lib/trust.mjs'; // SEC-02: only a map this machine built; SEC-03: repo strings escaped
 
 // Spec P (docs/specs/fastpath-decision.md): two data sources, ONE format path. The sidecar
 // (index-lite.json, written at map time) serves in ~10ms; the graph path (13.5MB parse + explain
@@ -167,6 +169,8 @@ export async function preview(raw) {
   if (!fp || !(SRC_RE.test(fp) || fp.endsWith('.json'))) return null;
   const t = findTarget(fp);
   if (!t) return null;
+  // SEC-02: a foreign .codeweb/ (committed or copied) gets the rebuild notice and nothing from it.
+  if (!workspaceIsLocal(t.baseline)) { const k = keyUnavailableProblem(); return k ? `[codeweb] ${k}` : FOREIGN_NOTICE; }
   if (!hookFileInScope(fp, t)) return null;
   const rel = relative(t.root, resolve(fp)).replace(/\\/g, '/');
   const edit = input.tool_input;
@@ -191,21 +195,25 @@ export async function preview(raw) {
   // A json file's one node is its <module> — "1 symbol(s), most depended-on: <module>" would read
   // as noise, so the config-file line speaks in importers. Entry data is identical either way
   // (the sidecar/graph byte-parity contract lives in the entry, and both paths format HERE).
+  // SEC-03: every repo-derived value (the path, labels, ids, the card's composed summary) is one
+  // escaped, capped value: a file name holding "\n[codeweb] ..." cannot forge a line.
+  const relText = agentText(rel, { max: 240 });
+  const ids = (list) => list.map((v) => agentText(v)).join(', ');
   let msg = rel.endsWith('.json')
-    ? `[codeweb] editing ${rel}: config file, ${total} in-repo importer(s).` + behind +
-      (entry.importers?.length ? `\n  importers: ${entry.importers.join(', ')}` : '')
-    : `[codeweb] editing ${rel}: ${symbols} symbol(s), ${total} in-repo dependent edge(s)` +
-      (top && top.c > 0 ? ` (most depended-on: ${top.label} ×${top.c})` : '') + '.' + behind;
-  if (entry.selectedId) msg = `[codeweb] editing ${rel}: mapped edit target ${entry.selectedId} (${top.c} in-repo dependent edge(s)).` + behind;
+    ? `[codeweb] editing ${relText}: config file, ${total} in-repo importer(s).` + behind +
+      (entry.importers?.length ? `\n  importers: ${ids(entry.importers)}` : '')
+    : `[codeweb] editing ${relText}: ${symbols} symbol(s), ${total} in-repo dependent edge(s)` +
+      (top && top.c > 0 ? ` (most depended-on: ${agentText(top.label)} ×${top.c})` : '') + '.' + behind;
+  if (entry.selectedId) msg = `[codeweb] editing ${relText}: mapped edit target ${agentText(entry.selectedId, { max: 240 })} (${top.c} in-repo dependent edge(s)).` + behind;
   else if (!rel.endsWith('.json')) msg += `\n  scope: file summary${entry.unresolved ? ' — edit target unresolved/ambiguous; inspect source to select it' : ' — edited symbol unspecified'}.`;
   // AMBIENT context: the ~1KB explain card for the file's most-depended-on symbol, so the blast
   // radius arrives without the agent having to ask. Fail-open either path.
   if (card) {
-    msg += `\n  ${card.summary}`;
-    if (card.topCallers?.length) msg += `\n  top callers: ${card.topCallers.slice(0, 4).join(', ')}`;
+    msg += `\n  ${agentText(card.summary, { quote: false, max: 600 })}`;
+    if (card.topCallers?.length) msg += `\n  top callers: ${ids(card.topCallers.slice(0, 4))}`;
     const omitted = (card.callerCount ?? card.topCallers?.length ?? 0) - Math.min(4, card.topCallers?.length || 0);
     if (omitted > 0) msg += ` (+${omitted} more; expand with codeweb_context/codeweb_impact)`;
-    if (card.tests?.length) msg += `\n  tests: ${card.tests.slice(0, 2).join(', ')}`;
+    if (card.tests?.length) msg += `\n  tests: ${ids(card.tests.slice(0, 2))}`;
     if (cardFiles?.length) lastCardMeta = { baseline: t.baseline, symbol: topId, files: cardFiles };
   }
   msg += `\n  → codeweb_context for a bounded edit window; codeweb_impact for the full blast radius.`;
@@ -222,7 +230,7 @@ if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))
     try {
       const fp = JSON.parse(raw)?.tool_input?.file_path || JSON.parse(raw)?.tool_input?.filePath;
       const t = fp && findTarget(fp);
-      if (t) bump(t.baseline, 'cardsDelivered');
+      if (t && workspaceIsLocal(t.baseline)) bump(t.baseline, 'cardsDelivered');
       if (lastCardMeta) recordPendingCard(lastCardMeta.baseline, lastCardMeta.symbol, lastCardMeta.files);
     } catch { /* receipt only */ }
     try {

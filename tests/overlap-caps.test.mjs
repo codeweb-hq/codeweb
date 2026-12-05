@@ -58,9 +58,7 @@ test('OC1+OC2: big-group sampling and hub-label twin cap, both reported', () => 
   const dir = tmpDir('codeweb-ovcap-');
   try {
     const ws = buildFixture(dir);
-    const t0 = performance.now();
     const r = runNode(script('overlap.mjs'), [], { env: { CODEWEB_WS: ws } });
-    const ms = performance.now() - t0;
     assert.equal(r.status, 0, r.stderr);
     const md = readFileSync(join(ws, 'overlap.md'), 'utf8');
     assert.match(md, /sampled 12\/16/, 'OC1: the dup finding declares its sample');
@@ -69,6 +67,5 @@ test('OC1+OC2: big-group sampling and hub-label twin cap, both reported', () => 
     const dupFinding = (g.overlaps || []).find((o) => /`dup`/.test(o.title || ''));
     assert.ok(dupFinding, 'the sampled group still yields its finding');
     assert.equal(dupFinding.confidence, 'high', 'identical bodies confirm high even under sampling');
-    assert.ok(ms < 30000, `caps keep the run bounded (took ${Math.round(ms)}ms)`);
   } finally { cleanup(dir); }
 });

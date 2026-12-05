@@ -1,3 +1,7 @@
+---
+status: shipped@v0.9.0
+---
+
 # Spec A: lazy AST engine init + published ts-engine perf verdict
 
 ## Problem

@@ -12,17 +12,18 @@
 <meta property="og:description" content="The 28 deterministic MCP tools, the Tier 0–3 feature map, 13-language call/import graph extraction, and the CI gate that fails a PR when an edit makes the structure worse.">
 <meta property="og:url" content="https://codeweb-hq.github.io/codeweb/product.html">
 <meta property="og:image" content="https://codeweb-hq.github.io/codeweb/assets/og.jpg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="1774">
+<meta property="og:image:height" content="887">
 <meta property="og:image:alt" content="codeweb — interactive call-graph map of a codebase">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="google-site-verification" content="XtDZ8jymdrgm7ImH0L2hdtJ9Axy_B-9EnzLZk9pUMkQ">
 <meta name="theme-color" content="#060608">
 <link rel="canonical" href="https://codeweb-hq.github.io/codeweb/product.html">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.1","description":"Deterministic call/import graph of your codebase — 28 MCP tools for coding agents plus a self-contained interactive map. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/GhostlyGawd/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/GhostlyGawd/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.0","description":"See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/codeweb-hq/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/codeweb-hq/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <svg class="cw-grain" width="100%" height="100%" aria-hidden="true"><filter id="cwg"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"/></filter><rect width="100%" height="100%" filter="url(#cwg)"/></svg>
 <i class="cw-fr tl"></i><i class="cw-fr tr"></i><i class="cw-fr bl"></i><i class="cw-fr br"></i>
 <header class="site-nav">
@@ -43,7 +44,7 @@
       </div>
     </details>
     <a class="nav-ghost" href="demo/">Live demo</a>
-    <a class="btn" href="https://github.com/GhostlyGawd/codeweb" rel="noopener">GitHub</a>
+    <a class="btn" href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
   </div>
 </header>
 
@@ -216,8 +217,8 @@
     <div class="split">
       <div>
         <span class="eyebrow">Fast path</span>
-        <h2>Thirteen languages, parse-free</h2>
-        <p>The deterministic extractor emits atomic nodes and edges for these languages without a heavyweight parser. Everything else routes through an agent fallback that returns the same node/edge shape.</p>
+        <h2>Thirteen native languages</h2>
+        <p>The deterministic extractor emits atomic nodes and edges for these languages with a regex fast path plus optional tree-sitter parsers, which npm installs by default. For other languages, your agent can write a map with the same node/edge shape; that map is not deterministic.</p>
         <p><span class="chip">JavaScript</span> <span class="chip">TypeScript</span> <span class="chip">Python</span> <span class="chip">Rust</span> <span class="chip">Go</span> <span class="chip">Java</span> <span class="chip">C#</span> <span class="chip">Ruby</span> <span class="chip">PHP</span> <span class="chip">Kotlin</span> <span class="chip">Swift</span> <span class="chip">C</span> <span class="chip">C++</span></p>
         <p class="muted">Engine modes: <code>hybrid</code> (default — uses ctags/ripgrep when available, falls back to regex), <code>tools</code>, and <code>read</code>. Extraction parity across the original five languages is independently verified.</p>
       </div>
@@ -244,10 +245,10 @@
       <p class="lead">Generated live from the axios codebase — no mockups.</p>
     </div>
     <div class="grid cols-2">
-      <div><a class="shot" href="demo/"><img src="assets/axios-findings.png" alt="Findings view: ranked duplication, hotspots, and dead code" loading="lazy"></a><p class="figcap">Findings — ranked duplication, hotspots, dead code.</p></div>
-      <div><a class="shot" href="demo/"><img src="assets/axios-graph.png" alt="Graph view: force-directed domain map" loading="lazy"></a><p class="figcap">Graph — the force-directed domain web.</p></div>
-      <div><a class="shot" href="demo/"><img src="assets/axios-treemap.png" alt="Treemap view: file size by lines of code with duplication heat" loading="lazy"></a><p class="figcap">Treemap — file LOC × duplication heat.</p></div>
-      <div><a class="shot" href="demo/"><img src="assets/axios-matrix.png" alt="Matrix view: cross-domain coupling heatmap" loading="lazy"></a><p class="figcap">Matrix — cross-domain coupling.</p></div>
+      <div><a class="shot" href="demo/"><img width="1600" height="1000" src="assets/axios-findings-1600.webp" srcset="assets/axios-findings-800.webp 800w, assets/axios-findings-1600.webp 1600w" sizes="(max-width: 620px) 100vw, 50vw" alt="Findings view: ranked duplication, hotspots, and dead code" loading="lazy" decoding="async"></a><p class="figcap">Findings — ranked duplication, hotspots, dead code.</p></div>
+      <div><a class="shot" href="demo/"><img width="1600" height="1032" src="assets/axios-graph-1600.webp" srcset="assets/axios-graph-800.webp 800w, assets/axios-graph-1600.webp 1600w" sizes="(max-width: 620px) 100vw, 50vw" alt="Graph view: force-directed domain map" loading="lazy" decoding="async"></a><p class="figcap">Graph — the force-directed domain web.</p></div>
+      <div><a class="shot" href="demo/"><img width="1600" height="1000" src="assets/axios-treemap-1600.webp" srcset="assets/axios-treemap-800.webp 800w, assets/axios-treemap-1600.webp 1600w" sizes="(max-width: 620px) 100vw, 50vw" alt="Treemap view: file size by lines of code with duplication heat" loading="lazy" decoding="async"></a><p class="figcap">Treemap — file LOC × duplication heat.</p></div>
+      <div><a class="shot" href="demo/"><img width="1600" height="692" src="assets/axios-matrix-1600.webp" srcset="assets/axios-matrix-800.webp 800w, assets/axios-matrix-1600.webp 1600w" sizes="(max-width: 620px) 100vw, 50vw" alt="Matrix view: cross-domain coupling heatmap" loading="lazy" decoding="async"></a><p class="figcap">Matrix — cross-domain coupling.</p></div>
     </div>
     <div class="btn-row" style="margin-top:var(--s-6)"><a class="btn btn-primary" href="demo/">Open the interactive report</a></div>
   </div>
@@ -265,7 +266,7 @@
         <p>Use the package gate with <code>--report-only</code> during rollout. Findings retain their verdict; setup and analysis errors still fail.</p>
       </div>
       <div>
-<pre><code>name: codeweb gate
+<pre tabindex="0"><code>name: codeweb gate
 on: pull_request
 jobs:
   gate:
@@ -274,10 +275,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
+      - uses: codeweb-hq/codeweb/.github/actions/codeweb-gate@v0.16.1
         with:
-          target: src
-          codeweb-ref: v0.16.1</code></pre>
+          target: src</code></pre>
+        <p class="muted">Action releases up to v0.16.1 still clone codeweb <code>main</code> unless you also set <code>codeweb-ref</code> to the same tag.</p>
       </div>
     </div>
   </div>
@@ -309,7 +310,7 @@ jobs:
     <div class="section-head" style="margin-top:2rem">
       <h2>Why it can be trusted in the loop</h2>
     </div>
-    <div class="prose"><ul class="kicker-list"><li><span class="dot"></span><span>Deterministic — no LLM in the analysis loop; the same repo always yields the same graph.</span></li><li><span class="dot"></span><span>Zero required dependencies — the whole pipeline runs on an empty node_modules.</span></li><li><span class="dot"></span><span>Read-only by default — codeweb never executes the code it maps.</span></li><li><span class="dot"></span><span>Evidence with limits — inspect findings and unresolved relationships before acting.</span></li></ul></div>
+    <div class="prose"><ul class="kicker-list"><li><span class="dot"></span><span>Deterministic on the native path — for the native languages there is no LLM in the analysis loop, and the same repo always yields the same graph. A map your agent writes for another language is not deterministic.</span></li><li><span class="dot"></span><span>Zero required dependencies — the whole pipeline runs on an empty node_modules.</span></li><li><span class="dot"></span><span>Read-only by default — codeweb never executes the code it maps.</span></li><li><span class="dot"></span><span>Evidence with limits — inspect findings and unresolved relationships before acting.</span></li></ul></div>
     <div class="btn-row" style="justify-content:center;margin-top:var(--s-6)"><a class="btn btn-primary" href="start.html">Install codeweb</a><a class="btn" href="research.html">See the evidence</a></div>
   </div>
 </section>
@@ -325,32 +326,32 @@ jobs:
         <p>Structural checks for AI code changes.</p>
       </div>
       <div class="footer-col">
-        <h5>Product</h5>
+        <h2>Product</h2>
         <a href="product.html">Features</a>
         <a href="demo/">Live demo</a>
         <a href="start.html">Get started</a>
         <a href="changelog.html">Changelog</a>
       </div>
       <div class="footer-col">
-        <h5>Proof</h5>
+        <h2>Proof</h2>
         <a href="research.html">Research</a>
         <a href="compare.html">Compare with grep</a>
         <a href="lsp.html">Compare with LSP</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench" rel="noopener">Benchmarks</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
+        <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench" rel="noopener">Benchmarks</a>
+        <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
       </div>
       <div class="footer-col">
-        <h5>Project</h5>
-        <a href="https://github.com/GhostlyGawd/codeweb" rel="noopener">GitHub</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/releases" rel="noopener">Releases</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>
+        <h2>Project</h2>
+        <a href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
+        <a href="https://github.com/codeweb-hq/codeweb/releases" rel="noopener">Releases</a>
+        <a href="https://github.com/codeweb-hq/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>
         <a href="support.html">Sponsor</a>
         <a href="boundary.html">Free forever</a>
         <a href="pricing.html">Teams pricing intent</a>
       </div>
     </div>
     <div class="footer-base">
-      <span>codeweb v0.16.1 · MIT · © 2026 <a href="https://github.com/GhostlyGawd">GhostlyGawd</a></span>
+      <span>codeweb v0.16.0 · MIT · © 2026 <a href="https://github.com/GhostlyGawd">GhostlyGawd</a></span>
       <span>Deterministic build · zero third-party requests on this page</span>
     </div>
   </div>

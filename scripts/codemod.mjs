@@ -12,14 +12,16 @@
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve, dirname, join, posix } from 'node:path';
+import { resolve, dirname, join, posix, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeGraph, buildIndex, callersOf, importersOf, impactOf, applyEdit, structuralRegressions, chooseCanonical, resolveSymbol, gateVerdict } from './lib/graph-ops.mjs';
 import { maskAligned } from './lib/masking.mjs';
+import { isJsTs, langOfPath } from './lib/languages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const USAGE = 'usage: codemod.mjs [graph.json] (--opportunity <ovId> | --merge <ids> [--into <id>]) [--json] [--write]   (or set CODEWEB_WS, or run from a mapped repo)'; // F14a: --into is optional (survivor inferred)
-import { die, emitJson, finish, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
+import { confinedSourcePath, realpathOrNull } from './lib/trust.mjs'; // MCP-06/SEC-01: --write stays inside the mapped root
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -34,9 +36,13 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
 });
 const { json, merge, into } = opts, doWrite = opts.write, opp = opts.opportunity;
 if (opp == null && merge == null) die(USAGE, 2);
+// SEC-04 defense in depth: the MCP server runs every child with CODEWEB_MCP=1 and serves codemod
+// as plan-only. Even if a future argv bug smuggles --write through, refuse before touching source.
+if (doWrite && process.env.CODEWEB_MCP === '1') die('codemod: --write is not available through MCP (plan-only there). Run codeweb codemod --write from a terminal to apply the plan.', 2);
 
 // API F7: codemod died on usage before loadGraph could discover — no walk-up. The graph
 // positional is optional now; THE one loader resolves arg -> CODEWEB_WS -> nearest .codeweb.
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const index = buildIndex(graph);
@@ -77,7 +83,44 @@ const rewrites = [...new Set([...callersOf(index, losers), ...importersOf(index,
   .map((cid) => { const n = byId.get(cid); return { callerId: cid, file: n?.file ?? null, line: n?.line ?? null }; });
 const locReclaimed = losers.reduce((s, id) => s + (byId.get(id)?.loc || 0), 0);
 const canonLabel = byId.get(canonical)?.label;
-const plan = { canonical, canonicalLabel: canonLabel, losers, deletions, rewrites, blastRadius: impactOf(index, ids).length, locReclaimed, projectedGate };
+
+// MCP-07 (T3.1): codemod renames tokens and repoints imports — it never ADDS one. A rewrite site
+// outside the canonical's file that holds no import of the canonical or of a loser (it called a
+// same-file loser the merge deletes, or reached one with no import at all) would be left calling
+// a name that is not in scope. Such sites are listed as `requiresImport`, and --write refuses
+// until they are resolved. Package-visible languages need none from the same directory (Go,
+// Java/Kotlin); 'global'-scope languages (C/C++, Ruby, PHP, Swift, C#) need none at all.
+const requiresImport = (() => {
+  const canonFile0 = byId.get(canonical)?.file;
+  if (!canonFile0 || !canonLabel) return [];
+  const labels = [...new Set([canonLabel, ...losers.map((id) => byId.get(id)?.label).filter(Boolean)])];
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const labelRe = new RegExp(`\\b(?:${labels.map(esc).join('|')})\\b`);
+  const importLine = /^\s*(?:import|export|from|use|using|#\s*include)\b|\brequire\s*\(/;
+  const root = graph.meta?.root, realRoot = root && existsSync(root) ? realpathOrNull(root) : null;
+  const sourceOf = (f) => {
+    if (!realRoot || typeof f !== 'string' || isAbsolute(f) || f.split(/[\\/]/).includes('..')) return null;
+    if (!existsSync(join(realRoot, f)) || !confinedSourcePath(realRoot, f, { real: true })) return null;
+    try { return readFileSync(join(realRoot, f), 'utf8'); } catch { return null; }
+  };
+  // Without the source on disk, a mapped import edge from the file is the evidence.
+  const importedInGraph = (f) => (graph.edges || []).some((e) => e.kind === 'import' && e.from.slice(0, e.from.lastIndexOf(':')) === f && (e.to === canonical || losers.includes(e.to)));
+  const dir = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+  const byFile = new Map(), callers = new Set(callersOf(index, losers));
+  for (const r of rewrites) {
+    const f = r.file;
+    if (!f || f === canonFile0 || !callers.has(r.callerId)) continue;
+    const scope = langOfPath(f)?.bareScope;
+    if (scope === 'global' || ((scope === 'package' || scope === 'namespace') && dir(f) === dir(canonFile0))) continue;
+    const src = sourceOf(f);
+    const hasImport = src != null ? src.split(/\r?\n/).some((ln) => importLine.test(ln) && labelRe.test(ln)) : importedInGraph(f);
+    if (hasImport) continue;
+    if (!byFile.has(f)) byFile.set(f, []);
+    byFile.get(f).push(r.callerId);
+  }
+  return [...byFile].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([file, sites]) => ({ file, symbol: canonLabel, from: canonFile0, sites: sites.sort() }));
+})();
+const plan = { canonical, canonicalLabel: canonLabel, losers, deletions, rewrites, requiresImport, blastRadius: impactOf(index, ids).length, locReclaimed, projectedGate };
 
 // ---- --write: conservative, gated, reversible ------------------------------------------------
 let writeResult = null, code = 0;
@@ -85,7 +128,10 @@ if (doWrite) {
   const root = graph.meta?.root;
   if (!root || !existsSync(root)) die(`--write needs graph.meta.root on disk (got ${root || 'none'})`, 2);
   if (!projectedGate.ok) { writeResult = { applied: false, reason: 'the pre-flight predicts a regression (new cycle or lost caller) — refusing to write', projectedGate }; code = 1; }
-  else {
+  else if (requiresImport.length) {
+    writeResult = { applied: false, reason: `${requiresImport.length} file(s) would call ${canonLabel} without importing it (codemod never adds an import) — add the import(s) listed in requiresImport, re-map, then retry`, requiresImport };
+    code = 2;
+  } else {
     // a loser whose label differs from the canonical's must have a GLOBALLY-UNIQUE label to rewrite
     // safely (the token unambiguously refers to it); else refuse (never guess — the extractor's rule).
     const labelCount = (lab) => graph.nodes.filter((n) => n.label === lab).length;
@@ -94,15 +140,25 @@ if (doWrite) {
     if (ambiguous.length) { writeResult = { applied: false, reason: `cannot safely rewrite ambiguous label(s): ${ambiguous.map((id) => byId.get(id).label).join(', ')} — apply by hand`, ambiguous }; code = 2; }
     else {
       const touched = [...new Set([...deletions.map((d) => d.file), ...rewrites.map((r) => r.file).filter(Boolean)])];
+      // MCP-06/SEC-01: node.file is graph data. Every read and write goes through the verified
+      // REAL root, and a file that is absolute, has a `..` segment, or reaches its target through a
+      // symlink is refused before anything is touched. A missing in-root file keeps its old meaning
+      // (skipped below).
+      const realRoot = realpathOrNull(root);
+      if (!realRoot) die(`--write needs graph.meta.root on disk (got ${root})`, 2);
+      const fileAt = (f) => join(realRoot, f);
+      const untrusted = touched.filter((f) => typeof f !== 'string' || isAbsolute(f) || f.split(/[\\/]/).includes('..')
+        || (existsSync(fileAt(f)) && !confinedSourcePath(realRoot, f, { real: true })));
+      if (untrusted.length) die(`--write refuses file paths outside graph.meta.root or through a symlink: ${untrusted.join(', ')}`, 2);
       const backup = new Map();
-      for (const f of touched) { const p = join(root, f); backup.set(f, existsSync(p) ? readFileSync(p, 'utf8') : null); }
-      const restore = () => { for (const [f, txt] of backup) if (txt != null) writeFileSync(join(root, f), txt); };
+      for (const f of touched) { const p = fileAt(f); backup.set(f, existsSync(p) ? readFileSync(p, 'utf8') : null); }
+      const restore = () => { for (const [f, txt] of backup) if (txt != null) writeFileSync(fileAt(f), txt); };
       try {
         // 1) delete loser definition line-ranges (descending per file so indices stay valid)
         const delByFile = new Map();
         for (const d of deletions) { if (!delByFile.has(d.file)) delByFile.set(d.file, []); delByFile.get(d.file).push(d.range); }
         for (const [f, ranges] of delByFile) {
-          const p = join(root, f); const raw = readFileSync(p, 'utf8');
+          const p = fileAt(f); const raw = readFileSync(p, 'utf8');
           const eol = raw.includes('\r\n') ? '\r\n' : '\n'; // preserve the file's line ending (no silent CRLF->LF)
           const lines = raw.split(/\r?\n/);
           for (const [s, e] of ranges.slice().sort((a, b) => b[0] - a[0])) lines.splice(s - 1, e - s + 1);
@@ -118,7 +174,7 @@ if (doWrite) {
         const renameLabels = [...new Set(renameLosers.map((id) => byId.get(id).label))];
         let commentMentions = 0;
         for (const f of touched) {
-          const p = join(root, f); if (!existsSync(p)) continue;
+          const p = fileAt(f); if (!existsSync(p)) continue;
           let txt = readFileSync(p, 'utf8');
           for (const lab of renameLabels) {
             const re = new RegExp(`\\b${lab.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g');
@@ -149,8 +205,8 @@ if (doWrite) {
         const canonRe = new RegExp(`\\b${canonLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
         const specRe = /\bfrom\s+(['"])([^'"]+)\1/;
         for (const f of touched) {
-          if (!/\.(jsx?|mjs|cjs|tsx?|mts|cts)$/.test(f)) continue; // finding #11 (review): .mts/.cts importers repoint too
-          const p = join(root, f); if (!existsSync(p)) continue;
+          if (!isJsTs(f)) continue; // finding #11 (review): .mts/.cts importers repoint too
+          const p = fileAt(f); if (!existsSync(p)) continue;
           const raw = readFileSync(p, 'utf8');
           const eol = raw.includes('\r\n') ? '\r\n' : '\n';
           let changed = false;
@@ -170,7 +226,7 @@ if (doWrite) {
         }
         // 3) re-extract + gate; revert on regression. The gate treats a fully-deleted node as a
         //    non-regression by design, so additionally assert the canonical itself survived.
-        const r = spawnSync(process.execPath, [join(HERE, 'extract-symbols.mjs'), root], { encoding: 'utf8', maxBuffer: 1 << 28 });
+        const r = spawnSync(process.execPath, [join(HERE, 'extract-symbols.mjs'), '--', root], { encoding: 'utf8', maxBuffer: 1 << 28 }); // T1.1: the root rides after `--`
         if (r.status !== 0) { restore(); writeResult = { applied: false, reason: `re-extraction failed; reverted` }; code = 1; }
         else {
           const fresh = normalizeGraph(JSON.parse(r.stdout));
@@ -190,10 +246,14 @@ if (json) { emitJson(payload, code); } else {
 console.log(`codeweb codemod: merge ${ids.length} -> keep ${canonical}`);
 console.log(`  removes ${losers.length} copy(ies) · ${rewrites.length} caller/importer site(s) to re-check · ~${locReclaimed} LOC · blast radius ${plan.blastRadius}`);
 console.log(`  projected: ${projectedGate.ok ? 'PASS — no new cycles; no surviving symbol loses its last caller' : `BLOCK — ${projectedGate.newCycles.length} new cycle(s), ${projectedGate.lostCallers.length} lost caller(s)`}`);
-console.log('  (checks cycles + lost callers — stricter than the diff.mjs/CI gate on exports; does not count duplication)');
+console.log('  (checks cycles + lost callers — stricter than codeweb diff and the CI gate on exports; does not count duplication)');
 console.log('  deletions:'); for (const d of deletions) console.log(`    ${d.file}:${d.range[0]}-${d.range[1]}  (${d.id})`);
 console.log('  caller/importer sites to re-check (codemod renames tokens and repoints imports — it never ADDS an import):');
 for (const r of rewrites) console.log(`    ${r.file}:${r.line}  (${r.callerId})`);
+if (requiresImport.length) {
+  console.log(`  requires an import codemod will not add (--write refuses until resolved):`);
+  for (const q of requiresImport) console.log(`    ${q.file}: import ${q.symbol} from ${q.from}  (${q.sites.join(', ')})`);
+}
 if (writeResult) console.log(`  write: ${writeResult.applied ? `applied — deleted ${losers.length} definition(s) in ${writeResult.filesTouched.length} file(s); re-extract gate ok (0 new cycles, 0 lost callers). Verify imports at the sites above.` : `NOT applied — ${writeResult.reason}`}`);
 else console.log('  (plan-only — --write applies it, and auto-reverts only if the post-edit re-extract regresses; after a successful apply, undo is git\'s job)');
 finish(code);

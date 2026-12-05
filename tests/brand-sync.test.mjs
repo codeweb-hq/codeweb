@@ -117,7 +117,9 @@ test('B7: every "N symbols … M domains" and "N callers" caption matches docs/d
   const nodes = g.nodes.length;
   const domains = (g.domains && g.domains.length) || new Set(g.nodes.map((n) => n.domain)).size;
   const axiosErrorCallers = new Set(g.edges.filter((e) => e.to === 'core/AxiosError.js:AxiosError' && e.kind === 'call').map(e=>e.from)).size;
-  const pages = ['README.md', join('site', 'content', 'index.html'), join('site', 'content', 'start.html'), join('site', 'content', 'case-study.html')];
+  // The homepage source names the counts by placeholder ({{demoSymbols}}, T8.1/UX-19), so the
+  // built page is where its derived numbers are checked.
+  const pages = ['README.md', join('docs', 'index.html'), join('site', 'content', 'start.html'), join('site', 'content', 'case-study.html')];
   let checked = 0;
   for (const rel of pages) {
     const src = read(rel);
@@ -162,14 +164,11 @@ test('B9: terminal replay is evidence-backed, sanitized, and placed in the quick
   assert.doesNotMatch(terminal, /<circle|<ellipse|\brx="/);
 
   const readme = read('README.md');
-  const openingCommand = readme.indexOf('npx -y @ghostlygawd/codeweb .');
-  const downloadChart = readme.indexOf('assets/metrics/npm-downloads.svg');
   const quickstart = readme.indexOf('## Try it on your repo');
   const terminalReplay = readme.indexOf('assets/screens/zod-terminal-run.svg');
   const productDemo = readme.indexOf('## See it in action');
-  assert.ok(openingCommand > -1 && openingCommand < downloadChart, 'copyable npx command must precede the download chart');
   assert.ok(
     quickstart < terminalReplay && terminalReplay < productDemo,
-    'real terminal replay must support the quickstart without displacing the opening download chart',
+    'real terminal replay must support the quickstart',
   );
 });

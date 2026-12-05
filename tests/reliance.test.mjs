@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, readJSON } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, readJSON, stampGraph } from './helpers.mjs';
 import { preview } from '../hooks/pre-edit-impact.mjs';
 
 const FIXTURE = {
@@ -25,7 +25,7 @@ function buildMapped() {
   const r = runNode(script('extract-symbols.mjs'), [dir, '--no-ctags', '--out', join(ws, 'fragment.json')]);
   assert.equal(r.status, 0, r.stderr);
   const frag = readJSON(join(ws, 'fragment.json'));
-  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+  writeFileSync(join(ws, 'graph.json'), JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(join(ws, 'graph.json'));
   return { dir, graph: join(ws, 'graph.json') };
 }
 
@@ -63,7 +63,7 @@ test('no callers or unreadable source -> no reliance claim (absence is honest)',
     const r0 = runNode(script('extract-symbols.mjs'), [dir, '--no-ctags', '--out', join(dir, '.codeweb', 'fragment.json')]);
     assert.equal(r0.status, 0, r0.stderr);
     const frag = readJSON(join(dir, '.codeweb', 'fragment.json'));
-    writeFileSync(graph, JSON.stringify({ ...frag, domains: [], overlaps: [] }));
+    writeFileSync(graph, JSON.stringify({ ...frag, domains: [], overlaps: [] })); stampGraph(graph);
     const r = runNode(script('explain.mjs'), [graph, 'lonely', '--json']);
     const card = JSON.parse(r.stdout).cards[0];
     assert.equal(card.callersRelyOn, undefined, 'zero call sites -> no reliance field at all');

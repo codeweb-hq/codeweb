@@ -31,8 +31,6 @@ const PATH_RE = /\b[\w][\w./-]*\.(?:json|mjs|md|html|xml|js)\b/g;
 // that moves a value fails the page), and the token must be a key here (so a new number cannot
 // appear on either page without naming the artifact it came from).
 function numericReceipts() {
-  const oracle = bench('bench/results/oracle-ab.json');
-  const correctness = bench('bench/results/correctness-query.json');
   const detection = bench('bench/results/detection-accuracy.json');
   const determinism = bench('bench/results/determinism.json');
   const editSafety = bench('bench/results/edit-safety.json');
@@ -41,22 +39,12 @@ function numericReceipts() {
 
   const hyp = (receipt, id) => receipt.perHypothesis.find((h) => h.id === id);
   const detail = (id) => detection.details[id];
-  const totalComparisons = correctness.perHypothesis.reduce((n, h) => n + h.comparisons, 0);
   const det1 = hyp(determinism, 'H1').value;
   const round = (n, dp = 0) => Number(n.toFixed(dp));
 
   return {
-    // oracle-ab.json — the blast-radius cost contrast against a graph-assisted grep loop
-    '21': [oracle.impact.meanImpactSize, 'bench/results/oracle-ab.json -> impact.meanImpactSize'],
-    '1,214': [oracle.impact.codewebMeanBytes, 'bench/results/oracle-ab.json -> impact.codewebMeanBytes'],
-    '153,274': [oracle.impact.grepMeanBytes, 'bench/results/oracle-ab.json -> impact.grepMeanBytes'],
-    '7.2': [oracle.impact.grepMeanRounds, 'bench/results/oracle-ab.json -> impact.grepMeanRounds'],
-    '126': [round(oracle.impact.costRatio), 'bench/results/oracle-ab.json -> impact.costRatio'],
-
-    // correctness-query.json — answers graded against independent implementations
-    '121,913': [hyp(correctness, 'H4').comparisons, 'bench/results/correctness-query.json -> H4 comparisons'],
-    '497,864': [totalComparisons, 'bench/results/correctness-query.json -> sum of perHypothesis[].comparisons'],
-    '0': [hyp(correctness, 'H4').value, 'bench/results/correctness-query.json -> disagreements (0 across every family)'],
+    // oracle-ab.json (the cost contrast) and correctness-query.json (the oracle count) are
+    // withdrawn from both pages until re-measured (CHARTER R4), so neither receipt is quoted here.
 
     // detection-accuracy.json — duplication, renamed clones, dead code
     '1.0': [detail('H9').cw.f1, 'bench/results/detection-accuracy.json -> H9 cw.f1 (and the H13 dead-code precision/recall)'],
@@ -69,13 +57,11 @@ function numericReceipts() {
     // determinism.json — what makes two graph snapshots comparable at all
     '20': [det1.R, 'bench/results/determinism.json -> H1 R (runs per repo)'],
     '6': [det1.perRepo.length, 'bench/results/determinism.json -> H1 perRepo (pinned repositories)'],
-    // Two facts share this token: one structural digest per repo, and the single call the cost
-    // contrast is measured against (oracle-ab's design line: "one codeweb_impact call vs the
-    // recursive grep loop"). Both are 1, both are committed, and both are checked below.
-    '1': [det1.perRepo[0].distinctRawDigests, 'bench/results/determinism.json -> H1 distinctRawDigests; and bench/results/oracle-ab.json -> design (one call vs the grep loop)'],
+    '1': [det1.perRepo[0].distinctRawDigests, 'bench/results/determinism.json -> H1 distinctRawDigests (one digest per repo)'],
 
     // edit-safety.json — the pre-flight that predicts the gate verdict
     '10,000': [editSafety.T.H5, 'bench/results/edit-safety.json -> T.H5 (in-process ops)'],
+    '0': [hyp(editSafety, 'H5').value, 'bench/results/edit-safety.json -> H5 value (pre-flight vs gate violations)'],
     '120': [editSafety.T.H5_cli, 'bench/results/edit-safety.json -> T.H5_cli (and the H13 dead-code CLI runs)'],
 
     // efficiency-pilot — the replicated agent result, and the null published beside it
@@ -84,6 +70,7 @@ function numericReceipts() {
     '0.310': [pilot.headline.pairedDeltaRecall.mean, 'bench/experiments/efficiency-pilot.reps5-v090.json -> headline.pairedDeltaRecall.mean'],
     '0.039': [pilot.headline.pairedDeltaRecall.sd, 'bench/experiments/efficiency-pilot.reps5-v090.json -> headline.pairedDeltaRecall.sd'],
     '5': [pilot.headline.pairedDeltaRecall.n, 'bench/experiments/efficiency-pilot.reps5-v090.json -> headline reps'],
+    '4': [pilot.perTaskAgg.length, 'bench/experiments/efficiency-pilot.reps5-v090.json -> perTaskAgg (pilot tasks)'],
     '0.234': [pilot.headline.pairedDeltaPrecision.mean, 'bench/experiments/efficiency-pilot.reps5-v090.json -> headline.pairedDeltaPrecision.mean'],
     '0.080': [pilot.headline.pairedDeltaPrecision.sd, 'bench/experiments/efficiency-pilot.reps5-v090.json -> headline.pairedDeltaPrecision.sd'],
     '84': [round(Math.abs(usage.headline.pairedDeltaTotalTokens.mean) / 1000), 'bench/experiments/efficiency-pilot.usage-v090.json -> pairedDeltaTotalTokens.mean (thousands)'],
@@ -150,12 +137,16 @@ test('the LSP FAQ says the two compose rather than claiming a replacement', () =
 
 // ---- the comparison page carries the replicated result AND the null beside it ------------------
 
-test('the comparison page leads with the replicated recall result, at equal cost', () => {
+test('the comparison page leads with the replicated recall result, at similar total token cost', () => {
+  // QA-26: the values come from the receipt, so a re-run moves the expectation with it.
+  const pilot = bench('bench/experiments/efficiency-pilot.reps5-v090.json');
   const page = textOf(built('compare'));
-  assert.match(page, /0\.310/, 'the replicated paired recall delta');
-  assert.match(page, /0\.44/, 'and the absolute control recall it moved from');
-  assert.match(page, /0\.74/, 'and the absolute treatment recall it moved to');
-  assert.match(page, /equal (token )?cost|same (token )?(cost|spend)/i, 'the cost framing the receipts support');
+  assert.ok(page.includes(pilot.headline.pairedDeltaRecall.mean.toFixed(3)), 'the replicated paired recall delta');
+  assert.ok(page.includes(pilot.means.control.recall.toFixed(2)), 'and the absolute control recall it moved from');
+  assert.ok(page.includes(pilot.means.treatment.recall.toFixed(2)), 'and the absolute treatment recall it moved to');
+  // UX-36: the receipt's token delta is within noise, which is "similar", not "equal" or "same".
+  assert.match(page, /similar total token cost/i, 'the cost framing the receipts support');
+  assert.doesNotMatch(page, /\b(?:equal|same) (?:token |context )?(?:cost|spend)\b/i, 'a wash is not equality');
 });
 
 test('the comparison page publishes the token null instead of the superseded saving', () => {
@@ -259,12 +250,14 @@ test('the receipted numbers are actually on the pages (the map cannot rot into a
 
 test('both pages are registered in the PAGES table as listed pages', () => {
   const build = read('site/build.mjs');
+  // T8.1 (UX-05): page titles and descriptions are claim strings, so they live in product.json.
+  const pages = JSON.parse(read('site/data/product.json')).pages;
   for (const slug of SLUGS) {
     const row = new RegExp(`\\{ slug: '${slug}',[^\\n]*`).exec(build);
     assert.ok(row, `site/build.mjs PAGES has no ${slug} entry`);
     assert.doesNotMatch(row[0], /unlisted:\s*true/, `${slug} must be a listed page — unlisted drops it from nav and sitemap`);
-    assert.match(row[0], /title: [`'"]/, `${slug} needs a real title`);
-    assert.match(row[0], /description: [`'"]/, `${slug} needs a real description`);
+    assert.ok(pages[slug] && pages[slug].title, `${slug} needs a real title in product.json pages`);
+    assert.ok(pages[slug].description, `${slug} needs a real description in product.json pages`);
   }
 });
 

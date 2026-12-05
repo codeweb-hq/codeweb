@@ -200,6 +200,7 @@ pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height
 .chip-validated { color: var(--validated); border-color: color-mix(in srgb, var(--validated) 45%, var(--line)); }
 .chip-preliminary { color: var(--preliminary); border-color: color-mix(in srgb, var(--preliminary) 45%, var(--line)); }
 .chip-null { color: var(--null); border-color: var(--line); }
+.chip-withdrawn { color: var(--muted); border-color: var(--line); border-style: dashed; }
 
 /* ============================ evidence ledger ============================ */
 .ledger { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
@@ -253,7 +254,8 @@ pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height
 .footer-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: var(--s-6); padding: var(--s-8) 0 var(--s-6); }
 .footer-brand .brand { margin-bottom: var(--s-3); }
 .footer-brand p { font-size: var(--fs-sm); color: var(--muted); max-width: 34ch; }
-.footer-col h5 { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin: 0 0 var(--s-3); }
+/* heading-order: footer column titles are h2 (was h5, which skipped levels); same look as before */
+.footer-col h2 { font-size: var(--fs-xs); font-weight: 700; line-height: normal; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); margin: 0 0 var(--s-3); }
 .footer-col a { display: block; color: var(--muted); font-size: var(--fs-sm); padding: 4px 0; }
 .footer-col a:hover { color: var(--fg); text-decoration: none; }
 .footer-base {
@@ -271,6 +273,13 @@ pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height
 .changelog li { color: var(--muted); margin: var(--s-2) 0; }
 .changelog li strong, .changelog p strong { color: var(--fg); }
 .changelog p { color: var(--muted); }
+/* UX-33: a long identifier in inline code wrapped past 390 px; releases older than the newest
+   three are collapsed <details>, so the page opens on what changed recently. */
+.changelog code { overflow-wrap: anywhere; }
+.changelog .cl-old { border-top: 1px solid var(--line); }
+.changelog .cl-old summary { cursor: pointer; list-style-position: outside; padding: var(--s-3) 0; }
+.changelog .cl-old summary .cl-ver { display: inline; margin: 0; padding: 0; border: 0; font-size: 18px; }
+.changelog .cl-old[open] summary { margin-bottom: var(--s-2); }
 
 /* ============================ injected nav (demo + paper) ============================ */
 .cw-strip {
@@ -294,6 +303,7 @@ pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height
 pre { max-width: 100%; }
 table.ledger { display: block; overflow-x: auto; }
 img, svg, canvas { max-width: 100%; }
+img { height: auto; } /* UX-28: <img> carries width/height for layout; CSS keeps the aspect ratio */
 
 /* ============================ responsive ============================ */
 @media (max-width: 880px) {
@@ -303,7 +313,6 @@ img, svg, canvas { max-width: 100%; }
 }
 @media (max-width: 620px) {
   .cols-2, .cols-3, .cols-4, .stat-strip, .pipeline, .footer-grid { grid-template-columns: 1fr; }
-  .nav-links { display: none; }
   .section + .section { padding-top: 0; }
   /* tighter hero rhythm — the desktop hero is far too tall on a phone */
   .hero-inner { padding: var(--s-7) 0 var(--s-6); gap: var(--s-5); }
@@ -634,9 +643,15 @@ h1, h2, h3, h4 { text-transform: none; letter-spacing: 0; }
 .setup-recipe [role="status"] { min-height: 1.7em; margin-bottom: 0; color: var(--fg); }
 .setup-flow summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* UX-17: links inside running text carry an underline, so they don't rely on color alone
+   (axe link-in-text-block). Buttons and card links keep their own treatment. */
+p a:not(.btn), li a:not(.btn), .lead a, .figcap a, td a { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+/* UX-17: keyboard users skip the header; the link shows only when focused. */
+.skip-link { position: absolute; left: 12px; top: -48px; z-index: 100; padding: 10px 14px; background: var(--accent); color: var(--bg); font-weight: 700; text-decoration: none; }
+.skip-link:focus { top: 12px; }
 @media (max-width: 700px) {
   .site-nav { flex-wrap: wrap; height: auto; min-height: 64px; gap: 10px; padding: 14px 20px; }
-  .nav-links { order: 3; flex-basis: 100%; margin-left: 0; overflow: visible; flex-wrap: wrap; }
+  .nav-links { order: 3; flex-basis: 100%; margin-left: -12px; overflow: visible; flex-wrap: wrap; } /* UX-16: the second row on phones; -12px lines the link text up with the wordmark */
   .nav-right { margin-left: auto; gap: 10px; }
   .setup-recipe { padding: 14px; }
 }

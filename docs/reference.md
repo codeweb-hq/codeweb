@@ -39,7 +39,7 @@ using shipped bins from their own repository.
 ## Query the graph (for agents & humans)
 
 Once `graph.json` exists, `scripts/query.mjs` answers the structural questions agents need
-before they edit — read-only, deterministic, no LLM in the loop:
+before they edit — read-only and deterministic; no LLM answers the queries:
 
 ```
 node scripts/query.mjs <graph.json> --impact  <symbol>   # mapped call/inherit/reference consumers + domains
@@ -112,8 +112,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }   # required — the gate diffs against the PR base
-      - uses: GhostlyGawd/codeweb/.github/actions/codeweb-gate@v0.16.1
-        with: { target: src, comment: true, codeweb-ref: v0.16.1 }   # comment posts the review on the PR
+      - uses: codeweb-hq/codeweb/.github/actions/codeweb-gate@v0.16.1
+        with: { target: src, comment: true }   # comment posts the review on the PR
 ```
 
 Locally: `node scripts/ci-gate.mjs --base <ref> [--target <subdir>]`. Pure removals do not count as structural regressions; a brand-new uncalled function is reported but doesn't fail the build.
@@ -152,6 +152,8 @@ node scripts/trend.mjs a.json b.json c.json [--labels …] [--json]           # 
 
 `--git` maps each of the last N commits in an ephemeral worktree. Your working tree stays
 untouched. Watch duplication trend down as you consolidate — or catch it creeping up in review.
+Git filter drivers, including git-lfs, are disabled when codeweb reads history, so LFS-tracked
+sources map as pointer files.
 
 ## Find the hotspots — where to refactor first (`hotspots.mjs`)
 
@@ -177,7 +179,7 @@ for machine output; also surfaced as the `codeweb_hotspots` MCP tool.
 `campaign.mjs` composes the three advisors — `optimize`, `deadcode`, `break-cycles` — into **one
 ordered, ROI-ranked worklist**. Applying the steps in order never introduces a new cycle.
 
-The plan is read-only. codeweb never writes source; your agents (plus the gate) execute each step.
+The plan is read-only: `campaign` never writes source; your agents (plus the gate) execute each step.
 
 ```
 $ node scripts/campaign.mjs <graph.json>
@@ -256,7 +258,7 @@ property tests against an independent reference implementation
 | `review.mjs <graph> --changed <files> [--before g] [--gate]` | **review** | Maps a change to its changed symbols, blast radius, domains, and a fan-in-ranked review order; structural regression gate. |
 | `fitness.mjs <graph> --rules codeweb.rules.json` | **review** | Checks architectural invariants (forbidden deps, layering, no-cycles, fan-in/loc caps); fails on violation. |
 | `risk.mjs <graph> [--changed] [--churn/--git]` | **review** | Ranks symbols by change-risk (fan-in × fan-out × loc × blast × churn) for triage. |
-| `codemod.mjs <graph> --merge <ids> --into <id> [--write]` | **optimize** | Plans a consolidation merge (deletions + caller rewrites + projected gate); `--write` applies it, gated + reversible. |
+| `codemod.mjs <graph> --merge <ids> --into <id> [--write]` | **optimize** | Plans a consolidation merge (deletions + caller rewrites + `requiresImport` sites + projected gate); `--write` applies it, gated + reversible, and refuses while a rewrite site needs an import codemod does not add. |
 | `break-cycles.mjs <graph>` | **optimize** | For each dependency cycle, the cheapest edge to sever — *verified* to break it. |
 | `deadcode.mjs <graph>` | **optimize** | Tiers orphans into safe-to-delete vs review-first (test-guarded / entrypoint-like). |
 | `annotate.mjs --suppress <fingerprint> [--note …]` | **review** | Records a false-positive suppression in `.codeweb/annotations.json` (never touches source); `overlap`/`deadcode` then hide that finding and report a `suppressedCount`. Fingerprints are identity-based, so a genuinely *new* issue can't hide behind an old suppression. |
@@ -269,7 +271,7 @@ production `--callers` answers exclude tests.
 
 `scripts/mcp-server.mjs` exposes **28** tools over MCP. The September 14 packaged assessment exercised the
 baseline loop with Codex CLI 0.154.0; it did not test Claude runtime compatibility or
-certify all tools across clients. See [assessment scope](../reports/paperclip-pilot/readiness-01/PACKAGED-ACCEPTANCE.md). In the order
+certify all tools across clients. Its record was never committed to this repository. In the order
 your agents meet them:
 
 - **Orient** — `codeweb_map` builds the graph; `codeweb_brief` is the day-one repo page (call it
@@ -282,14 +284,14 @@ your agents meet them:
   [version-specific snapshot workflow](#guard-agent-edits-diff) for verification; use
   `review`, `fitness`, and `risk` for PR time.
 - **Clean up** — `codeweb_hotspots`, `deadcode`, `break_cycles`, `campaign`, `reading_order`,
-  `codemod` (plan-only over MCP — `--write` is not exposed).
+  `codemod` (plan-only over MCP: the server passes caller values after `--` and `codemod` refuses `--write` under MCP; `--write` is CLI-only).
 - **Housekeeping** — `codeweb_annotate` (false-positive suppressions, kept in a sidecar, never in
   source) and `codeweb_stats` (the local value receipt).
 
 Register it from npm (or a clone):
 
 ```
-claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp
+claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp
 claude mcp add codeweb -- node /abs/path/to/codeweb/scripts/mcp-server.mjs   # clone variant
 ```
 
@@ -340,6 +342,8 @@ codeweb/
 │   ├── mcp-server.mjs              # MCP stdio server exposing all queries + the capability suite
 │   └── lib/
 │       ├── graph-ops.mjs           # shared pure graph primitives (index, cycles, orphans, impact, reviewImpact, …)
+│       ├── languages.mjs           # the one extension -> language table every per-language decision reads
+│       ├── extract-*.mjs           # extract-symbols.mjs stages: discover, scan, bind, derive, assemble (+ engines, cache)
 │       ├── shingles.mjs            # F1: shared token-shingle/jaccard (also used by overlap.mjs)
 │       ├── skeleton.mjs            # identifier-normalized skeleton for Type-2 (renamed) clone detection
 │       ├── complexity.mjs          # cyclomatic complexity + nesting depth (the hotspot inputs)
@@ -363,6 +367,6 @@ codeweb/
 ```
 
 
-Known unsupported declarations, unresolved local JSX and ambiguous call targets make gate comparisons inconclusive,
+Known unsupported declarations, unresolved local JSX, and ambiguous or unresolved calls make gate comparisons inconclusive,
 with `ok:false`, diagnostic locations, and CLI exit 2. See [incomplete extraction](cli.md#known-incomplete-extraction).
 An unflagged graph does not prove full extraction coverage.

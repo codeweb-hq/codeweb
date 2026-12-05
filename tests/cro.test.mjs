@@ -24,7 +24,7 @@ test('C3: peak conviction has an ask — demo CTA and report footer', () => {
   assert.match(build, /Map your repo/, 'the demo top bar gets a real CTA');
   assert.match(build, /start\.html/, 'and it lands on the conversion page');
   const tpl = read('scripts/report-template.html');
-  assert.match(tpl, /github\.com\/GhostlyGawd\/codeweb/, 'the shared report finally links home');
+  assert.match(tpl, /github\.com\/codeweb-hq\/codeweb/, 'the shared report finally links home');
   assert.match(tpl, /get it for your repo/i, 'one discreet footer line — harvesting, not persuading');
 });
 
@@ -32,7 +32,7 @@ test('C4: the install chooser is labeled by situation, and the npx form is the c
   const readme = read('README.md');
   assert.match(readme, /Using Claude Code\?/, 'plugin path labeled by who you are');
   assert.match(readme, /Cursor, Windsurf/, 'the MCP path routes the non-Claude agent user');
-  assert.match(readme, /npx -y @ghostlygawd\/codeweb \./, 'the short from-your-project-dir form is the displayed one');
+  assert.match(readme, /npx -y @ghostlygawd\/codeweb@\d+\.\d+\.\d+ \./, 'the short from-your-project-dir form is the displayed one');
   const start = read('site/content/start.html');
   assert.match(start, /Claude Code plugin/);
   assert.match(start, /temporary evaluation/, 'the temporary path is explicit');
@@ -51,7 +51,7 @@ test('C7: MCP is expanded at first use', () => {
 
 test('C8: start.html shows the map and separate local and editor success evidence', () => {
   const start = read('site/content/start.html');
-  assert.match(start, /axios-graph\.png/, 'the reward is visible on the page that asks for work');
+  assert.match(start, /axios-graph-\d+\.webp/, 'the reward is visible on the page that asks for work'); // UX-28: WebP copy of the PNG
   assert.match(start, /Local success/, 'local setup success is named');
   assert.match(start, /does not confirm an editor connection/, 'local check cannot imply editor success');
   assert.match(start, /Connection success/, 'editor success has a separate observable result');

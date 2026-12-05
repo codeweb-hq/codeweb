@@ -8,7 +8,7 @@
     </div>
     <h2>1. Map your project</h2>
     <p>Run this package command from the project directory. It creates <code>.codeweb/graph.json</code> and a supporting <code>.codeweb/report.html</code>.</p>
-<pre><code>npx -y @ghostlygawd/codeweb .</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@{{version}} .</code></pre>
     <p>For a temporary evaluation, use this npx command without a permanent installation.</p>
     <h2 id="other-clients">2. Choose your client</h2>
     <p>Select the client that your agents use. Add the displayed entry to its configuration; preserve your other server entries.</p>
@@ -16,12 +16,12 @@
     <p>You can print the same recipe locally with <code id="setup-command">{{setup_command}}</code>. The setup command does not write or replace configuration.</p>
     <details class="card"><summary>Claude Code plugin alternative</summary>
       <p>The plugin adds the <code>/codeweb</code> command, automatic pre-edit impact cards, and all {{toolCount}} tools.</p>
-<pre><code>/plugin marketplace add GhostlyGawd/codeweb
+<pre><code>/plugin marketplace add codeweb-hq/codeweb
 /plugin install codeweb</code></pre>
       <p>Restart Claude Code, then run <code>/codeweb</code> in the project.</p>
     </details>
     <h2>3. Check local setup</h2>
-<pre><code>npx -y @ghostlygawd/codeweb doctor</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@{{version}} doctor</code></pre>
     <p><strong>Local success:</strong> Node is compatible, the local MCP server initializes, and the graph is present and fresh. The check does not confirm an editor connection.</p>
     <p>For an explicit configuration check, supply the selected client and file. This inspects the entry without running commands from that file.</p>
 <pre><code id="doctor-command">{{doctor_command}}</code></pre>
@@ -36,14 +36,14 @@ Use codeweb_callers to list its callers with source locations.</code></pre>
 export function welcome() { return greet('Ada'); }</code></pre>
     <p>The expected caller is <code>welcome</code>. No target code is executed.</p>
     <figure>
-      <a class="shot" href="demo/"><img src="assets/axios-graph.png" alt="The supporting call graph in the generated CodeWeb report" loading="lazy"></a>
+      <a class="shot" href="demo/"><img src="assets/axios-graph-1600.webp" srcset="assets/axios-graph-800.webp 800w, assets/axios-graph-1600.webp 1600w" sizes="(max-width: 1200px) 100vw, 1200px" alt="The supporting call graph in the generated CodeWeb report" loading="lazy" decoding="async"></a>
       <figcaption>A supporting map of the source relationships. Select the image to inspect the live demo.</figcaption>
     </figure>
     <h2>5. Review your change</h2>
     <p>From your Git project, use the package commands to inspect changed symbols and callers, then run the structural gate against a base ref that exists locally.</p>
-<pre><code>npx -y @ghostlygawd/codeweb .
-npx -y @ghostlygawd/codeweb review .codeweb/graph.json --range origin/main --html .codeweb/review.html
-npx -y @ghostlygawd/codeweb gate --base origin/main --target . --report-only</code></pre>
+<pre><code>npx -y @ghostlygawd/codeweb@{{version}} .
+npx -y @ghostlygawd/codeweb@{{version}} review .codeweb/graph.json --range origin/main --html .codeweb/review.html
+npx -y @ghostlygawd/codeweb@{{version}} gate --base origin/main --target . --report-only</code></pre>
     <p>Open <code>.codeweb/review.html</code> to inspect the result. Without a prior graph supplied with <code>--before</code>, the review marks structural delta analysis as incomplete. The gate builds both snapshots from the Git base and working tree.</p>
     <p>Report-only records the finding verdict without blocking on findings. Setup and analysis errors still fail; remove <code>--report-only</code> to block on structural regressions.</p>
     <p>A passing check does not prove the program works. Inspect analysis limits and run the relevant tests. See <a href="product.html#ci-gate">gate setup</a>.</p>
@@ -69,7 +69,7 @@ This repo is mapped by codeweb (a deterministic call/import graph; {{toolCount}}
     <details class="card source-checkout">
       <summary>Source checkout alternative</summary>
       <p>For contributors who work from this repository, clone CodeWeb and run its engine with an explicit target path.</p>
-<pre><code>git clone https://github.com/GhostlyGawd/codeweb.git
+<pre><code>git clone https://github.com/codeweb-hq/codeweb.git
 node codeweb/scripts/run.mjs /path/to/your/project</code></pre>
       <p>Package users can use the commands above. To map a directory named <code>review</code>, <code>setup</code>, <code>doctor</code>, or <code>gate</code>, use <code>./review</code>, an absolute path, or <code>codeweb -- review</code>.</p>
     </details>

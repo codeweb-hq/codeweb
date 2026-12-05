@@ -1,3 +1,7 @@
+---
+status: done@v0.15.0
+---
+
 # Product clarity task and verification record
 
 Date: 2026-09-05. Baseline: `16d3a9bebbf675ef8ccdad56cde73aa5df40fee7` (0.14.0).
@@ -61,11 +65,11 @@ The existing scheduled comparison remains unchanged. No new accounts, telemetry,
 ## Final review and merge
 
 Independent architecture review approved all code after the source-pin edge case was fixed. Protected harness paths have no changes.
-Draft PR: https://github.com/GhostlyGawd/codeweb/pull/91. Final head checks and merge are recorded in the PR, so this document does not claim a merge before GitHub confirms it.
+Draft PR: https://github.com/codeweb-hq/codeweb/pull/91. Final head checks and merge are recorded in the PR, so this document does not claim a merge before GitHub confirms it.
 
 ## Browser and demo evidence
 
-- Browser run https://github.com/GhostlyGawd/codeweb/actions/runs/33937357302 passed the existing report-scale checks and all 19 UI checks. It tested five client clipboard round trips, copy-failure selection, keyboard navigation, home/setup/review at 1440 and 375 pixels, finding task copying, and five real report captures.
+- Browser run https://github.com/codeweb-hq/codeweb/actions/runs/33937357302 passed the existing report-scale checks and all 19 UI checks. It tested five client clipboard round trips, copy-failure selection, keyboard navigation, home/setup/review at 1440 and 375 pixels, finding task copying, and five real report captures.
 - The orchestrator inspected the five report captures and the desktop/narrow review and finding views. `assets/screens/capture-receipt.json` records the template, source, CI run, and image hashes. The screenshot stamp was written only after inspection.
 - Image review found a selected-client command mismatch on setup. Both setup and doctor examples now follow all five client choices; regression tests cover the exact commands and paths. A final browser run checks that correction.
 - Two pinned-source extractions produced byte-identical graph and standalone HTML, including with conflicting local experiment settings. The helper explicitly disables ctags, clears experiment overrides, validates all untracked source files, and publishes only graph and HTML.

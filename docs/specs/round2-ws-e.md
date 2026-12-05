@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-E — advisors + leftovers (#41 #22 #23 #24 #26 #27 #28 #42) · hardened
 
 Parent: `docs/specs/round2-plan.md` (E bar: reading-order @15.7k < 1 s, first-N byte-identical; break-cycles dense-SCC < 1 s, identical verdicts; overlap Signal-B ≥ 4× with identical candidate pair set; each gains a bench row). Builds only after WS-C lands (#16 shares `overlap.mjs`). Build order: **#41 → #22 → #23 → #24 → #26 → #27 → #28 → #42** — NULs first so `break-cycles.mjs`/`diff.mjs` stop classifying as binary and every later task can grep/review them. One commit (group) per finding; evidence (commands + numbers + sha) appends to `round2-evidence.md`.

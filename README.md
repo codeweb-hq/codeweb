@@ -2,7 +2,7 @@
 
 <img src="assets/brand/banner.png" alt="codeweb — See what your AI edits affect." width="100%">
 
-[![CI](https://github.com/GhostlyGawd/codeweb/actions/workflows/ci.yml/badge.svg)](https://github.com/GhostlyGawd/codeweb/actions/workflows/ci.yml)
+[![CI](https://github.com/codeweb-hq/codeweb/actions/workflows/ci.yml/badge.svg)](https://github.com/codeweb-hq/codeweb/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/%40ghostlygawd%2Fcodeweb?style=flat-square&color=c6f24e)](https://www.npmjs.com/package/@ghostlygawd/codeweb)
 [![license: MIT](https://img.shields.io/npm/l/%40ghostlygawd%2Fcodeweb?style=flat-square&color=8a8794)](LICENSE)
 
@@ -19,13 +19,8 @@
 **See what your AI edits affect.**
 
 ```bash
-npx -y @ghostlygawd/codeweb .
+npx -y @ghostlygawd/codeweb@0.16.0 .
 ```
-
-<div align="center">
-<a href="https://codeweb-hq.github.io/codeweb/downloads.html"><img src="assets/metrics/npm-downloads.svg" alt="Latest seven-day npm download total with a line chart of completed daily downloads for @ghostlygawd/codeweb, generated from the public npm downloads API" width="100%"></a>
-<br><sub>The large number is the latest seven completed days; the line shows daily downloads. Package downloads are retrievals, not a count of users. Select the chart for the live data and reporting cutoff.</sub>
-</div>
 
 **Structural checks for AI code changes.** codeweb's gate builds
 the call graph before and after a change, then fails the pull request on three regressions: a new
@@ -47,14 +42,14 @@ Pure removals do not count as structural regressions.
 The gate needs a map to compare, and that map is worth reading on its own.
 
 codeweb reads your code. It maps supported functions and the calls it can resolve between them. It maps
-3,000 symbols in approximately 3 seconds. Static analysis produces the same map from the
-same code. No LLM is in the mapping loop.
+3,000 symbols in approximately 3 seconds. For the native languages, static analysis produces the
+same map from the same code, and no LLM is in the mapping loop.
 
 Static extraction can omit unsupported layouts,
 ambiguous calls, and runtime dispatch; the map is not a completeness guarantee.
 
-Your coding agents query the map instead of using grep. In measured tests, agents that used grep
-missed more than half of a function's real callers
+Your coding agents query the map instead of using grep. In the v0.9.0 pilot (4 tasks), agents
+that used grep missed more than half of a function's real callers
 ([see the measurements](https://codeweb-hq.github.io/codeweb/research.html)). An incomplete caller
 list can cause an agent to break code that it did not inspect.
 
@@ -68,8 +63,8 @@ The map also shows relationships that are not visible in one file. These relatio
 **duplicated logic, dead code, hotspots, and tangled domains**.
 
 <div align="center">
-<a href="https://codeweb-hq.github.io/codeweb/research.html"><img src="assets/brand/proof-strip.svg" alt="Measured codeweb results: agents found 74% of real callers with codeweb and 44% with grep at the same context spend; impact answers had 126 times smaller context size than a simulated graph-assisted grep loop; more than 490,000 deterministic comparisons had zero disagreements" width="100%"></a>
-<br><sub>Measured against fixed tasks and independent oracles. Select the proof strip for the methodology and receipts.</sub>
+<a href="https://codeweb-hq.github.io/codeweb/research.html"><img src="assets/brand/proof-strip.svg" alt="Measured codeweb results: in the v0.9.0 pilot (4 tasks), agents found 74% of real callers with codeweb and 44% with grep at similar total token cost; 20 runs on each of 6 pinned repositories produced one graph digest per repository; exact-clone detection scored F1 1.0 against 0.67 for name-matching" width="100%"></a>
+<br><sub>Measured against fixed tasks and committed receipts. Select the proof strip for the methodology and receipts.</sub>
 </div>
 
 ---
@@ -78,7 +73,7 @@ The map also shows relationships that are not visible in one file. These relatio
 
 ```
 cd your-project
-npx -y @ghostlygawd/codeweb .
+npx -y @ghostlygawd/codeweb@0.16.0 .
 ```
 
 For a repository with 3,000 symbols, the first map takes approximately 3 seconds. Open
@@ -91,10 +86,10 @@ For a repository with 3,000 symbols, the first map takes approximately 3 seconds
 
 ## Gate every pull request
 
-From a Codeweb source checkout, run the verdict locally; the GitHub Action can run it on every pull request:
+Run the verdict locally; the GitHub Action can run it on every pull request:
 
 ```
-node scripts/ci-gate.mjs --base origin/main --target src   # exit 1 on a structural regression
+npx -y @ghostlygawd/codeweb@0.16.0 gate --base origin/main --target src   # exit 1 on a structural regression
 ```
 
 The gate builds the graph from the pull request base and from its head, then diffs them. It posts
@@ -102,9 +97,11 @@ a sticky structural review comment either way, so reviewers see the blast radius
 installing anything.
 
 **Pin the Action to a release tag**, not a moving branch: a floating ref can change your gate's
-verdict semantics under you. Pin `codeweb-ref` to the same tag so the engine is fixed too. The
-workflow YAML, the monorepo matrix form, and every input live in
+verdict semantics under you. The Action runs the codeweb code from that same tag, so one pin fixes
+the engine too. The workflow YAML, the monorepo matrix form, and every input live in
 [`docs/ci-gate.md`](docs/ci-gate.md).
+
+Action releases up to v0.16.1 still clone codeweb `main` unless you also set `codeweb-ref` to the same tag.
 
 Want the gate hosted — no workflow YAML, cached base graphs, and history across every repo in the
 org? That is the planned scope of [codeweb Teams](https://codeweb-hq.github.io/codeweb/pricing.html), the paid half of
@@ -176,19 +173,24 @@ a merge.
 
 ## Benchmarks
 
-- **Find callers before an edit:** In the v0.9.0 efficiency pilot, agents found **74%** of a
-  function's real callers with codeweb and **44%** with grep at the same context spend. A missed
-  caller can cause an edit to break working code.
-- **Calculate the effect of a change:** One codeweb call returned one small answer. A simulated
-  graph-assisted grep loop used **126 times the context size** in the recorded comparison.
-  This measures context-size differences, not total agent-session token savings.
+- **Find callers before an edit:** In the v0.9.0 efficiency pilot (4 tasks), agents found **74%**
+  of a function's real callers with codeweb and **44%** with grep at similar total token cost. A
+  missed caller can cause an edit to break working code.
+- **Calculate the effect of a change:** One codeweb call returns the transitive blast radius as
+  one bounded answer. The earlier context-size comparison with a simulated grep loop is withdrawn
+  until it is re-measured, because the recorded run cannot be reproduced. It never measured total
+  agent-session token savings.
 - **Detect duplicate code:** codeweb found **every planted duplicate with zero false alarms**,
   including renamed copies. Text search found 0% of the renamed copies.
-- **Check deterministic results:** Tests compared codeweb with the TypeScript compiler and other
-  independent implementations more than **490,000 times, with zero disagreements**.
+- **Check deterministic results:** Across **20 runs** of each of 6 pinned repositories, codeweb
+  produced one graph digest per repository. The earlier independent-oracle comparison count is
+  withdrawn until it is re-measured, because its receipt does not reproduce at the current engine.
 - **Map and query quickly:** The first map takes approximately **3 seconds** for a repository with
-  3,000 symbols. Queries take approximately **0.1 seconds**. A repository with twice as many
-  symbols takes approximately 1.3 times as long to map.
+  3,000 symbols. In the committed receipts, ripgrep (3,215 symbols) maps in 0.7 s warm, and
+  codeweb's own source (1,573 symbols) took 1.2 s cold. Map time grows with file count as well as
+  symbols, so a large repository takes longer: the TypeScript compiler source (16,468 symbols in
+  635 files) took 6.9 s cold in the latest recorded run; an earlier engine version, measured on a
+  different host, took 32 s (`bench/results/scale-typescript.json`). Queries take approximately **0.1 seconds**.
 - **Understand the limits:** A new map after a very large edit can take more time. Agents also
   completed simple tasks successfully without codeweb.
 
@@ -221,31 +223,43 @@ your code; never executes it.**
 **Using Claude Code?** Install the plugin to add the `/codeweb` command, automatic pre-edit
 impact cards, and all 28 tools:
 ```
-/plugin marketplace add GhostlyGawd/codeweb
+/plugin marketplace add codeweb-hq/codeweb
 /plugin install codeweb
 ```
 Restart Claude Code to register the `/codeweb` command, agents, and skill.
 
 **Using Codex?** Install the bundled coding skill and local MCP server:
 ```bash
-codex plugin marketplace add GhostlyGawd/codeweb
+codex plugin marketplace add codeweb-hq/codeweb
 codex plugin add codeweb@codeweb
 ```
 Reload Codex, then use `$codeweb` to inspect callers before an edit, compare existing
 implementations, or review a structural change. The plugin uses your existing tool permissions.
 
-The plugin/MCP workflow is verified with Codex CLI 0.159.2 and 0.160.0. If a client does not expose
-bundled tools, use the standalone MCP recipe below with the coding skill. Manage each configured
-entry when disabling or removing Codeweb. This workflow does not claim automatic hook delivery.
+Codex does not tell plugin servers which project is open, so the first call must name it:
+`codeweb_map` with `target: "<absolute project path>"`. That directory becomes the session's
+project, and later calls can omit `target` and `graph`. The bundled skill tells the agent to do this.
+
+Checked on Codex CLI 0.172.0 (2026-11-28), with the plugin installed from a local copy of the
+npm package: it installs, Codex starts its MCP server and lists both skills, and the server maps
+a project once it is given the absolute project path. A full agent session was not run.
+
+For no first-call step, use the standalone server instead: `npx -y @ghostlygawd/codeweb@0.16.0 setup
+--client codex` prints the `~/.codex/config.toml` entry, and that server starts in your project.
+Manage each configured entry when disabling or removing Codeweb. This workflow does not claim
+automatic hook delivery.
 
 **Choose your MCP client:** [The setup page](https://codeweb-hq.github.io/codeweb/start.html#other-clients)
 provides one recipe for Claude Code, Cursor, Windsurf, Gemini CLI, or Codex. Print a recipe
 and check local setup from your project:
 
 ```bash
-npx -y @ghostlygawd/codeweb setup --client cursor
-npx -y @ghostlygawd/codeweb doctor
+npx -y @ghostlygawd/codeweb@0.16.0 setup --client cursor
+npx -y @ghostlygawd/codeweb@0.16.0 doctor
 ```
+
+Every recipe pins a release, so your client keeps running that version until you change the
+number after `@ghostlygawd/codeweb@`. Doctor warns about an older recipe without a version.
 
 Setup prints configuration without replacing files. Doctor checks the local server and graph;
 a successful local check does not prove an editor connection. Restart your client, ask your
@@ -254,7 +268,7 @@ agents to run `codeweb_callers`, and check a returned source location.
 **Map a repository without an AI agent:** Run one command from your project directory:
 ```
 cd your-project
-npx -y @ghostlygawd/codeweb .    # ~3 s for 3,000 symbols — then open .codeweb/report.html
+npx -y @ghostlygawd/codeweb@0.16.0 .    # ~3 s for 3,000 symbols — then open .codeweb/report.html
 ```
 
 For a temporary evaluation, use the `npx` command. It creates the map without a permanent
@@ -262,7 +276,7 @@ installation.
 
 **Run the engine from a clone:**
 ```
-git clone https://github.com/GhostlyGawd/codeweb.git
+git clone https://github.com/codeweb-hq/codeweb.git
 node codeweb/scripts/run.mjs /path/to/your/project
 ```
 
@@ -315,12 +329,12 @@ check before writing, gate an edit, and plan cleanup.
 The September 14 packaged assessment
 exercised the baseline loop with Codex CLI 0.154.0; it did not certify every tool in every
 client. Claude runtime compatibility and other clients were not tested in that assessment.
-See [the recorded scope](reports/paperclip-pilot/readiness-01/PACKAGED-ACCEPTANCE.md).
+Its record was never committed to this repository.
 
 **The plugin registers the server automatically.** To register the standalone server, run:
 
 ```
-claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp
+claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp
 ```
 
 **Requires Codeweb 0.15.0 or later.** Use the installed MCP server, or register a source
@@ -337,8 +351,11 @@ The loop an agent runs:
    Do not capture another baseline during repair: `baseline:true` replaces the original.
    Ordinary and automatic refreshes preserve it. Start a new baseline for the next task.
 
-Known unsupported same-line JS/TS declarations produce `status: "inconclusive"` and
-`ok:false` instead of a clean gate. Inspect the diagnostic locations and callers in source.
+Known unsupported same-line JS/TS declarations in the files you changed, or in their mapped
+callers and callees, produce `status: "inconclusive"` and `ok:false` instead of a clean gate.
+Inspect the diagnostic locations and callers in source.
+
+Limits elsewhere that predate the edit are listed as pre-existing and do not block.
 The detector covers known layouts; no diagnostic does not prove complete extraction.
 
 Read `analysis.checks`: a skipped check is not a pass. Refresh drops overlap evidence, so
@@ -365,8 +382,8 @@ The server includes these agent-specific features:
 ## How it works
 
 For JavaScript, TypeScript, Python, Rust, Go, Java, C#, Ruby, PHP, Kotlin, Swift, C, and C++,
-codeweb uses a **deterministic Node pipeline** by default. One command creates the map. No LLM is
-in the pipeline, and the same input produces the same bytes.
+codeweb uses a **deterministic Node pipeline** by default. One command creates the map. For these
+native languages no LLM is in the pipeline, and the same input produces the same bytes.
 
 The map pipeline has the four stages in the following diagram. `scripts/run.mjs` also creates
 `optimize.md` after overlap analysis and before report rendering.
@@ -465,11 +482,12 @@ the CLI, the self-hosted gate Action, and every language codeweb learns. MIT, no
 telemetry, no license keys. Nothing here moves behind a payment later.
 
 The planned paid half is a separate hosted service, **codeweb Teams**: the gate run for you, and history
-held across every repo in an org. Billing lives only in that service, so a payment problem
-degrades the hosted tier and **never breaks** your local tooling or your CI.
+held across every repo in an org. Billing will live only in that service, so a payment problem
+would degrade the hosted tier; by the boundary rule it **never breaks** your local tooling or
+your CI.
 
-Hosted availability is not established by this repository’s local checks. The pricing page
-retains the sign-up doorway.
+codeweb Teams is not open for installs yet. To hear when it opens, select
+**Watch → Custom → Releases** on [the GitHub repository](https://github.com/codeweb-hq/codeweb).
 
 Read the full contract on
 [the boundary page](https://codeweb-hq.github.io/codeweb/boundary.html), and the planned Teams

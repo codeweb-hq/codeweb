@@ -5,6 +5,7 @@
 // short-name/closure-local/role/rb-php filters) directly at the seam; the byte-level guarantee that
 // this factory equals the old inline function stays with IE-EQUIVALENCE + the P1 self-map cmp.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createEdgeDeriver, idFile, markPublicApi, resolveTypedIntents } from '../scripts/lib/edge-derive.mjs';
@@ -35,8 +36,9 @@ test('ED-PRECEDENCE: alias > same-file > unique-in-package', () => {
   const ranges = rangesFor([{ id: 'consumer.js:caller', name: 'caller', start: 1, end: 3, kind: 'function' }]);
   // unique-in-package: only a cross-file def exists
   {
+    // T3.1: the fallback needs evidence — here an unresolvable import specifier naming lib.js
     const d = deriver({ byName: byNameOf([['helper', ['lib.js:helper']], ['caller', ['consumer.js:caller']]]) });
-    const { edges } = d('consumer.js', lines, ranges, undefined, undefined, undefined);
+    const { edges } = d('consumer.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { open: [['helper', 'lib']] });
     assert.ok(has(edges, 'consumer.js:caller', 'lib.js:helper', 'call'), 'unique-in-package fallback resolves');
   }
   // same-file beats unique-in-package
@@ -66,9 +68,9 @@ test('ED-PRECEDENCE: alias > same-file > unique-in-package', () => {
 test('ED-AMBIGUOUS: two in-package defs of the same name drop (ambiguous counted)', () => {
   const lines = ['export function caller() {', '  return amb();', '}'];
   const ranges = rangesFor([{ id: 'c.js:caller', name: 'caller', start: 1, end: 3, kind: 'function' }]);
-  const d = deriver({ byName: byNameOf([['amb', ['a.js:amb', 'b.js:amb']], ['caller', ['c.js:caller']]]) });
-  const { edges, ambiguous } = d('c.js', lines, ranges, undefined, undefined, undefined);
-  assert.ok(!edges.some((e) => e.to === 'a.js:amb' || e.to === 'b.js:amb'), 'ambiguous name drops');
+  const d = deriver({ byName: byNameOf([['amb', ['lib/a.js:amb', 'lib/b.js:amb']], ['caller', ['c.js:caller']]]) });
+  const { edges, ambiguous } = d('c.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { open: [['amb', 'lib']] });
+  assert.ok(!edges.some((e) => e.to === 'lib/a.js:amb' || e.to === 'lib/b.js:amb'), 'ambiguous name drops');
   assert.ok(ambiguous >= 1, 'ambiguous counter incremented');
 });
 
@@ -76,7 +78,7 @@ test('ED-KEYWORDS: a language keyword call-shape produces no edge', () => {
   const lines = ['export function caller() {', '  while (cond()) { work(); }', '}'];
   const ranges = rangesFor([{ id: 'c.js:caller', name: 'caller', start: 1, end: 3, kind: 'function' }]);
   const d = deriver({ byName: byNameOf([['while', ['x.js:while']], ['cond', ['lib.js:cond']], ['caller', ['c.js:caller']]]) });
-  const { edges } = d('c.js', lines, ranges, undefined, undefined, undefined);
+  const { edges } = d('c.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { open: [['while', 'x'], ['cond', 'lib']] });
   assert.ok(!edges.some((e) => e.to === 'x.js:while'), 'keyword "while(" is skipped even when byName has it');
   assert.ok(has(edges, 'c.js:caller', 'lib.js:cond', 'call'), 'the real call on the same line still edges');
 });
@@ -85,7 +87,7 @@ test('ED-TESTKIND: a test-file caller of a prod symbol reclassifies to a test ed
   const lines = ['function t() {', '  return bar();', '}'];
   const ranges = rangesFor([{ id: 'foo.test.js:t', name: 't', start: 1, end: 3, kind: 'function' }]);
   const d = deriver({ byName: byNameOf([['bar', ['prod.js:bar']], ['t', ['foo.test.js:t']]]) });
-  const { edges } = d('foo.test.js', lines, ranges, undefined, undefined, undefined);
+  const { edges } = d('foo.test.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { open: [['bar', 'prod']] });
   assert.ok(has(edges, 'foo.test.js:t', 'prod.js:bar', 'test'), 'test-file -> prod symbol becomes kind:test');
   assert.ok(!has(edges, 'foo.test.js:t', 'prod.js:bar', 'call'), 'not also a call edge');
 });
@@ -170,13 +172,33 @@ test('ED-RETURN-SHAPE: return carries edges/hasModule/ambiguous/short/cand', () 
   const lines = ['topLevelCall();'];
   const ranges = []; // no symbols -> module scope
   const d = deriver({ byName: byNameOf([['topLevelCall', ['lib.js:topLevelCall']]]) });
-  const res = d('c.js', lines, ranges, undefined, undefined, undefined);
+  const res = d('c.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { open: [['topLevelCall', 'lib']] });
   assert.ok(Array.isArray(res.edges), 'edges array');
   assert.equal(res.hasModule, true, 'module-scope call sets hasModule');
   assert.ok(has(res.edges, 'c.js:<module>', 'lib.js:topLevelCall', 'call'), 'top-level call attributed to <module>');
   assert.equal(typeof res.ambiguous, 'number');
   assert.equal(typeof res.short, 'number');
   assert.ok(Array.isArray(res.cand) && res.cand.includes('topLevelCall'), 'cand collects the pre-gate name set');
+});
+
+test('ED-EVIDENCE: without import or package evidence a unique cross-file name stays unwired and is diagnosed (T3.1)', () => {
+  const lines = ['export function caller() {', '  return helper();', '}'];
+  const ranges = rangesFor([{ id: 'consumer.js:caller', name: 'caller', start: 1, end: 3, kind: 'function' }]);
+  const byName = byNameOf([['helper', ['lib.js:helper']], ['caller', ['consumer.js:caller']]]);
+  const none = deriver({ byName })('consumer.js', lines, ranges, undefined, undefined, undefined);
+  assert.ok(!has(none.edges, 'consumer.js:caller', 'lib.js:helper'), 'no evidence, no edge');
+  assert.deepEqual(none.analysis.index.map((e) => e[0]), ['unresolved-identifier']);
+  assert.equal(none.unresolved, 1);
+  const broken = deriver({ byName })('consumer.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { broken: ['helper'] });
+  assert.ok(!has(broken.edges, 'consumer.js:caller', 'lib.js:helper'), 'a broken import never falls back');
+  assert.deepEqual(broken.analysis.index.map((e) => e[0]), ['unresolved-import']);
+  const wrongHint = deriver({ byName })('consumer.js', lines, ranges, undefined, undefined, undefined, undefined, undefined, { open: [['helper', 'other']] });
+  assert.ok(!has(wrongHint.edges, 'consumer.js:caller', 'lib.js:helper'), 'an import naming another file is not evidence for lib.js');
+  // a builtin is never diagnosed
+  const goLines = ['func caller() int {', '  return len(xs)', '}'];
+  const go = deriver({ byName: byNameOf([['len', ['util/len.go:len']]]) })('pkg/a.go', goLines, [{ id: 'pkg/a.go:caller', name: 'caller', start: 1, end: 3, kind: 'function' }], undefined, undefined, undefined);
+  assert.deepEqual(go.edges, []);
+  assert.deepEqual(go.analysis.index, []);
 });
 
 // ---- T-40.2: pub-API walk + typed-intent resolution (same cohesive lib) ----

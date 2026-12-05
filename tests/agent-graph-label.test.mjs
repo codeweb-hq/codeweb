@@ -1,7 +1,7 @@
 // AC-12 (ac_12): agent-fallback provenance is labeled and surfaced. The codebase-anatomy skill
 // stamps meta.engine as hybrid|tools|read; the deterministic pipeline stamps ctags|regex. The
 // values existed but nothing downstream read them — an agent-built map answered with
-// deterministic-tier authority (reports/PLAN.md finding 12). The briefing (the day-one surface,
+// deterministic-tier authority (PLAN.md finding 12, see reports/archive/README.md). The briefing (the day-one surface,
 // injected at session start) now carries the provenance.
 
 import { test } from 'node:test';

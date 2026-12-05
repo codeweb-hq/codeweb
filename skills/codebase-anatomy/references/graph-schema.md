@@ -64,6 +64,7 @@ deterministic pipeline.
 | `meta.target` | Display label; extractor or orchestrator | Not a filesystem substitute for `root`. |
 | `meta.engine` | `regex` or `ctags` from deterministic extraction; `hybrid`, `tools` or `read` from agent dissection | Missing provenance must not be inferred. Agent values trigger the brief's unverified-map caveat. |
 | `meta.complexityEngine` | Optional parser-version string, e.g. the actual tree-sitter probe result; extractor | No assertion of tree-sitter complexity support. `meta.engine` can still be `regex` when this field is present. |
+| `meta.astEngine` | Optional `{ runtime, grammars }`: the `web-tree-sitter` version and, for each grammar this map relied on, its source, version, ABI and sha256 prefix; extractor | Present only when the tree-sitter tier ran for part of the map. A grammar or runtime bump changes it, and also starts a cold scan cache. |
 | `meta.languages`, `meta.symbols` | Observed language names and symbol count; extractor | Informational, not proof of full language or runtime coverage. |
 | `meta.sources` | Object keyed by source-relative paths; extractor | Freshness is unknown without usable stamps; a null staleness result alone is not proof of freshness. |
 | `meta.dirs` | Object mapping observed relative directories to rounded modification times; extractor | Consumers using directory stamps lose that change signal. Recorded-file checks alone do not detect every newly added file. |

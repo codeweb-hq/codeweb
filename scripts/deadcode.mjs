@@ -13,6 +13,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { normalizeGraph, buildIndex, orphans, isTestFile, productScope, scopeNote } from './lib/graph-ops.mjs';
+import { JSX_EXTS, extsRe } from './lib/languages.mjs';
 import { fingerprint, loadAnnotations } from './lib/annotations.mjs'; // F7: false-positive suppression memory
 
 // Entrypoint-like names that may be invoked by a framework / CLI / test runner rather than via a
@@ -25,7 +26,7 @@ const DEADCODE_LEGACY = process.env.CODEWEB_DEADCODE_LEGACY === '1';
 // FORMS F10: the usage names EVERY real flag — the parser rejects unknown flags loudly, so a
 // flag missing from --help was undiscoverable except by reading source.
 const USAGE = 'usage: deadcode.mjs <graph.json> [--limit N] [--all] [--show-suppressed] [--annotations <dir>] [--json]   (or set CODEWEB_WS)';
-import { die, emitJson, finish, capList, loadGraph, manifestEntryFiles, parseArgs, sourceReader, checkStaleness } from './lib/cli.mjs';
+import { die, emitJson, finish, capList, loadGraph, manifestEntryFiles, parseArgs, sourceReader, checkStaleness, rejectExtra } from './lib/cli.mjs';
 import { incompleteAnalysis } from './lib/analysis-completeness.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
@@ -40,6 +41,7 @@ const { opts, pos } = parseArgs(process.argv.slice(2), {
   },
 });
 const { json, limit, all } = opts, showSuppressed = opts['show-suppressed'], annDir = opts.annotations;
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const index = buildIndex(graph);
@@ -81,7 +83,7 @@ for (const o of deadScope.kept) {                  // orphans = no call|import|i
   const parent = closureParent(node);
   if (graphIncomplete) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'analysis incomplete — missing or ambiguous uses prevent cleanup classification' });
   else if (graph.meta?.dynamic?.files) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'detected runtime dispatch — absence of mapped users cannot support a deletion proposal' });
-  else if (/\.(jsx|tsx)$/.test(file || '') && /^[A-Z]/.test(label)) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'JSX component-like declaration — framework or external render entrypoints require source review' });
+  else if (extsRe(JSX_EXTS).test(file || '') && /^[A-Z]/.test(label)) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: 'JSX component-like declaration — framework or external render entrypoints require source review' });
   else if (testers > 0) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: `referenced only by ${testers} test(s) — the test may be its only user; remove the test too, or it is genuinely used` });
   else if (!DEADCODE_LEGACY && isTestFile(file)) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: `defined in a test file '${file}' — a test runner may invoke it (helper, mock, or case registration) without a code edge, so deleting it can break tests` });
   else if (manifest) review.push({ id: o.id, file: o.file, domain: o.domain, loc, reason: `'${file}' is a declared entrypoint of ${manifest} — the host invokes it without a code edge (activate/bin/hook), so it is never safe-tier` });
@@ -173,6 +175,6 @@ for (const o of payload.review) console.log(`  ${o.id}  — ${o.reason}`);
 if (payload.moreReview) console.log(`  … +${payload.moreReview.remaining} more`);
 if (!review.length) console.log('  (none)');
 // MICROCOPY A5: the false-positive door, visible where the false positive is staring at you.
-console.log(`\nfalse positive? suppress it: node scripts/annotate.mjs --suppress <fingerprint> --note "why"  (fingerprints: --json)`);
+console.log(`\nfalse positive? suppress it: codeweb annotate --suppress <fingerprint> --note "why"  (fingerprints: --json)`);
 finish();
 }

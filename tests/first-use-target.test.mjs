@@ -1,11 +1,14 @@
 // File-target regression boundaries for CLI and MCP; also runnable on installed packages.
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, existsSync, rmSync, symlinkSync, readFileSync, readdirSync, mkdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-const pkg = resolve(process.env.CODEWEB_TEST_PACKAGE || '.');
+import { fileURLToPath } from 'node:url';
+// The checkout this file lives in, not the cwd (QA-21); CODEWEB_TEST_PACKAGE points at an install.
+const pkg = resolve(process.env.CODEWEB_TEST_PACKAGE || fileURLToPath(new URL('..', import.meta.url)));
 const scratch = process.env.PAPERCLIP_RUN_SCRATCH_DIR || tmpdir();
 const source = 'export function greet() {\n  return "hello";\n}\n';
 function fixture(fn) {
@@ -16,7 +19,8 @@ function fixture(fn) {
 function invoke(bin, args, dir, input, env = {}) {
   const r = spawnSync(process.execPath, [join(pkg, 'bin', bin), ...args], {
     cwd: dir, input, encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, CODEWEB_NO_STATS: '1', CODEWEB_NO_PROMO: '1', CODEWEB_MCP_TRACE: '1', ...env },
+    // T6.2: an ambient CLAUDE_PROJECT_DIR (Claude Code hooks) would override the fixture cwd as the MCP project.
+    env: { ...process.env, CLAUDE_PROJECT_DIR: '', CODEWEB_NO_STATS: '1', CODEWEB_NO_PROMO: '1', CODEWEB_MCP_TRACE: '1', ...env },
   });
   assert.ifError(r.error); return r;
 }

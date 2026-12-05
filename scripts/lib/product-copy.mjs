@@ -36,10 +36,19 @@ export function placementsSuppressed(env = process.env) {
   return env[NO_PROMO_ENV] === '1' || env.CODEWEB_NO_STATS === '1';
 }
 
-/** The gate-comment footer's upgrade line (REVENUE §3 row 1) — muted, below the attribution. */
+/**
+ * Whether a stranger can install codeweb Teams today. CHARTER.md R5 (2026-11-28): until they can,
+ * every surface describes Teams as planned — no present-tense capability verbs, no install button
+ * for a development app. tests/teams-claims.test.mjs sweeps the claim-bearing surfaces against
+ * this switch. Flipping it is a charter decision, made when the service is real.
+ */
+export const TEAMS_PUBLIC = false;
+
+/** The gate-comment footer's upgrade line (REVENUE §3 row 1) — muted, below the attribution, and
+ *  only under a passing verdict (R5; gate-md.mjs enforces it). */
 export const TEAMS_DASHBOARD_LINE =
-  `<sub>Gating more than one repository? codeweb Teams keeps this trajectory for every repo in the org — [org dashboard →](${TEAMS_URL})</sub>`;
+  `<sub>Gating more than one repository? codeweb Teams (planned) will keep this trajectory for every repo in the org — [see the plan →](${TEAMS_URL})</sub>`;
 
 /** The trend rail at 5+ snapshots (REVENUE §3 row 4) — the hosted rollup job, being done by hand. */
 export const TEAMS_TREND_NUDGE =
-  `Tracking this across every repo, continuously, is what codeweb Teams does: ${TEAMS_URL}`;
+  `Tracking this across every repo, continuously, is what codeweb Teams (planned) will do: ${TEAMS_URL}`;

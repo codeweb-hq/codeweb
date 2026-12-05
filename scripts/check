@@ -1,24 +1,57 @@
 #!/bin/sh
 # The one gate. Spec lint -> harness tests -> product tests -> consistency
-# -> evals; any red exits non-zero. The PostToolUse hook, the pre-commit
-# hook, and CI all run exactly this, so passing here means passing
-# everywhere.
+# -> evals; any red exits non-zero. The pre-commit hook and the required
+# `check` workflow run exactly this. It also runs the cheap, deterministic
+# checks from ci.yml: the optional tree-sitter tier is installed, every
+# SPEC-cited test file executed at least one test, and the committed site in
+# docs/ equals a fresh build (built into a temp dir; the tree is never
+# written).
+#
+# Passing here is necessary, not sufficient. CI alone runs (ci.yml,
+# product-ui.yml): the Windows and Node 24 legs, the no-AST leg, the skip
+# ceilings (they depend on what the runner has installed), the bench budgets
+# (load-sensitive), the corpus smoke, the npm version-stamp check and the
+# browser checks.
 #
 #   sh scripts/check              # the gate
 #   sh scripts/check --prove-red  # prove the gate can fail (141 and 144 run this)
 #
 # Instantiated for codeweb from the goal-prompts template — deviations are
-# recorded in ADR-0001 (DECISIONS.md). Deliberately NOT wired in: the bench
-# budgets (load-sensitive; CI-only) and the site build + docs freshness diff
-# (writes the tree; an every-edit gate must never dirty it).
+# recorded in ADR-0001 and ADR-0002 (DECISIONS.md).
 set -e
 cd "$(dirname "$0")/.."
 
 if [ "$1" = "--prove-red" ]; then
-  # Plant a failing canary test, assert the gate goes red, clean up.
-  # A gate that cannot fail is not a gate.
-  canary=tests/test_canary_prove_red.py
-  cat > "$canary" <<'EOF'
+  # A gate that cannot fail is not a gate (QA-06, ADR-0002). The unmodified
+  # gate must be green first, or a red canary proves nothing. Then one canary
+  # per stage must turn the gate red AT THAT STAGE (the last "== n/5" banner)
+  # and on that canary (its marker is in the output). Canaries are removed
+  # on any exit, including an interrupt.
+  pr=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-prove-red.XXXXXX")
+  log="$pr/gate.log"
+  py_canary=tests/test_canary_prove_red.py
+  node_canary=tests/zz-canary-prove-red.test.mjs
+  eval_canary=evals/cases/zz-canary-prove-red.json
+  site_canary=docs/index.html
+  cp SPEC.md "$pr/SPEC.md"
+  if [ -f "$site_canary" ]; then cp "$site_canary" "$pr/site"; fi
+  restore() {
+    rm -f "$py_canary" "$node_canary" "$eval_canary"
+    if ! cmp -s "$pr/SPEC.md" SPEC.md; then cp "$pr/SPEC.md" SPEC.md; fi
+    if [ -f "$pr/site" ] && ! cmp -s "$pr/site" "$site_canary"; then
+      cp "$pr/site" "$site_canary"
+    fi
+  }
+  trap 'restore; rm -rf "$pr"' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  stage_of() { sed -n 's/^== \([0-9]\)\/5 .*/\1/p' "$log" | tail -n 1; }
+  marker() { if [ "$1" = 4 ]; then echo "stale: $site_canary"; else echo "prove-red canary"; fi; }
+  plant() {
+    case $1 in
+      1) printf '\n- **AC-9999** — prove-red canary: this line has no check | status: built\n' >> SPEC.md ;;
+      2) cat > "$py_canary" <<'EOF'
 import unittest
 
 
@@ -26,15 +59,61 @@ class TestCanaryProveRed(unittest.TestCase):
     def test_canary_must_fail(self):
         self.fail("prove-red canary: the gate must catch this")
 EOF
-  if sh scripts/check >/dev/null 2>&1; then
-    rm -f "$canary"
-    echo "PROVE-RED FAILED: the gate passed with a failing test planted — the harness is broken" >&2
+         ;;
+      3) cat > "$node_canary" <<'EOF'
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+test('prove-red canary', () => {
+  assert.fail('prove-red canary: the gate must catch this');
+});
+EOF
+         ;;
+      4) if [ ! -f "$pr/site" ]; then
+           echo "PROVE-RED FAILED: $site_canary is missing, so the site-freshness canary cannot be planted" >&2
+           exit 1
+         fi
+         printf '<!-- prove-red canary -->\n' >> "$site_canary" ;;
+      5) cat > "$eval_canary" <<'EOF'
+{"id": "prove-red canary", "command": "echo prove-red", "expect_equals": "the gate must catch this"}
+EOF
+         ;;
+    esac
+  }
+
+  if ! sh scripts/check >"$log" 2>&1; then
+    echo "PROVE-RED FAILED: baseline red — the unmodified gate fails at stage $(stage_of)/5, so a red canary would prove nothing. Make the gate green first:" >&2
+    tail -n 20 "$log" >&2
     exit 1
   fi
-  rm -f "$canary"
-  echo "PROVE-RED OK: the gate goes red when a test fails"
+  echo "  baseline: the unmodified gate is green"
+  for stage in 1 2 3 4 5; do
+    plant "$stage"
+    if sh scripts/check >"$log" 2>&1; then
+      echo "PROVE-RED FAILED: the gate passed with the stage $stage canary planted — stage $stage cannot fail" >&2
+      exit 1
+    fi
+    restore
+    reached=$(stage_of)
+    if [ "$reached" != "$stage" ]; then
+      echo "PROVE-RED FAILED: the stage $stage canary turned the gate red at stage ${reached:-?} instead, so stage $stage is unproven:" >&2
+      tail -n 20 "$log" >&2
+      exit 1
+    fi
+    if ! grep -qF "$(marker "$stage")" "$log"; then
+      echo "PROVE-RED FAILED: stage $stage went red, but not on its canary ('$(marker "$stage")' is not in its output):" >&2
+      tail -n 20 "$log" >&2
+      exit 1
+    fi
+    echo "  stage $stage/5 proven: its canary turned the gate red at stage $stage"
+  done
+  echo "PROVE-RED OK: 5/5 stages proven — the baseline is green and each stage's canary turns the gate red at that stage"
   exit 0
 fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/codeweb-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+root=$(pwd)
 
 echo "== 1/5 spec lint =="
 python3 scripts/spec_lint.py
@@ -43,10 +122,34 @@ echo "== 2/5 harness tests =="
 python3 -m unittest discover -s tests -t . -q
 
 echo "== 3/5 product tests =="
-npm test
+# ci.yml fails when the optional tier is missing; without it ~50 AST tests
+# skip and the suite goes green on less than it claims.
+if ! node --input-type=module -e "await import('web-tree-sitter')" >/dev/null 2>&1; then
+  echo "FAIL  the optional tree-sitter tier is not installed: run npm ci (CI installs it)"
+  exit 1
+fi
+# The `npm test` suite, plus the census reporter ci.yml uses, so a
+# SPEC-cited test file that executed nothing fails here too.
+node --test --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=./tests/_census-reporter.mjs --test-reporter-destination="$work/census.json" \
+  "tests/**/*.test.mjs"
+node tests/_spec-census.mjs "$work/census.json"
 
 echo "== 4/5 consistency =="
 node scripts/check-consistency.mjs
+# ci.yml's "Committed site is fresh": every file a fresh build writes must
+# equal its committed copy in docs/.
+node site/build.mjs --out "$work/site" >/dev/null
+stale=$(cd "$work/site" && find . -type f | sed 's|^\./||' | sort | while IFS= read -r f; do
+  cmp -s "$f" "$root/docs/$f" || echo "  stale: docs/$f"
+done)
+if [ -n "$stale" ]; then
+  echo "FAIL  docs/ does not match a fresh site build:"
+  echo "$stale"
+  echo "      run: node site/build.mjs, then commit docs/"
+  exit 1
+fi
+echo "site: docs/ matches a fresh build"
 
 echo "== 5/5 evals =="
 python3 evals/run.py

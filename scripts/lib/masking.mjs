@@ -11,6 +11,8 @@
 // on the mask apply to the raw text. maskRuby is line-local and NOT column-preserving (Ruby extents
 // are indentation-based; only line identity matters there).
 
+import { langOfPath } from './languages.mjs'; // ENG-26: which mask a path takes is a language-table column
+
 // Blank Python triple-quoted strings (docstrings) and `#` comments so the symbol/edge scanners never
 // see `def`/`class`/calls that live INSIDE documentation — the root cause of phantom symbols and
 // fabricated edges (e.g. flask helpers.py's make_response docstring fabricates a render_template
@@ -399,9 +401,8 @@ export function maskJs(text, { keepValues = false, hashComment = false, statemen
 // (Ruby's is line-local; unknown extensions have none). Callers that index into the raw text via
 // the mask MUST handle null (fall back to their pre-mask behavior or refuse).
 export function maskAligned(relPath, text, opts = {}) {
-  const r = String(relPath);
-  if (r.endsWith('.py')) return maskPy(text, opts);
-  if (r.endsWith('.php')) return maskJs(text, { ...opts, hashComment: true }); // PHP `#` comments (finding #13)
-  if (/\.(jsx?|mjs|cjs|tsx?|mts|cts|java|cs|kt|kts|swift|c|h|cpp|cc|cxx|hpp|hh|hxx)$/.test(r)) return maskJs(text, opts); // finding #11 (review): .mts/.cts are TS files here too; C/C++ share the //, /* */ and "…" lexis
+  const lang = langOfPath(relPath);
+  if (lang?.mask === 'py') return maskPy(text, opts);
+  if (lang?.mask === 'js') return maskJs(text, lang.hashComment ? { ...opts, hashComment: true } : opts); // PHP `#` comments (finding #13); C/C++ share the //, /* */ and "…" lexis
   return null;
 }

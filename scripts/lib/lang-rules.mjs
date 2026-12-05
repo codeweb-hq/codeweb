@@ -2,43 +2,73 @@
 // discovery. Everything here is a function of its arguments: the regex symbol scan for the 11
 // native languages, body-extent measurement (brace/dedent), single-line signature extraction,
 // and the small shared tables (KEYWORDS, DYNAMIC_RE, langOf). No IO, no process state, no
-// imports beyond node:path — the extractor (scripts/extract-symbols.mjs) is the orchestrator
-// that feeds it file text and a mask accessor. Bodies moved verbatim from the extractor; the
-// per-language behavior is pinned by the A/B fragment equivalence and the language suites.
+// imports beyond node:path and the pure language table (languages.mjs) — the extractor
+// (scripts/extract-symbols.mjs) is the orchestrator that feeds it file text and a mask accessor.
+// Bodies moved verbatim from the extractor; the per-language behavior is pinned by the A/B
+// fragment equivalence and the language suites.
 
 import { extname } from 'node:path';
+import { langOfExt } from './languages.mjs';
 
 /** Leading-whitespace width of a line — shared with lib/complexity.mjs (one truth; the gate flagged the drifted pair). */
 export const indentOf = (s) => s.length - s.replace(/^\s+/, '').length;
 
 export const KEYWORDS = new Set(['if','for','while','switch','catch','return','function','typeof','await','new','super','constructor','else','do','try','finally','class','import','export','const','let','var','async','yield','case','in','of','instanceof','delete','void','throw','with','print']);
 
-/** The C++ extension family (`CPP_RE` in Set form — the scanner keys on extname()). */
-const CPP_EXTS = new Set(['.cpp', '.cc', '.cxx', '.hpp', '.hh', '.hxx']);
-/** The C extension family (`C_RE` in Set form). C reuses the C++ branch — see the rules below. */
-const C_EXTS = new Set(['.c', '.h']);
+// T3.1 (ENG-03): names a language provides without any declaration. A builtin call that finds no
+// visible repo definition is the builtin: it never resolves through the cross-file fallback and is
+// never an `unresolved-identifier` diagnostic. A visible definition (same Go package, an explicit
+// import, a star import) still shadows it. Keyed by language id; JS and TS share the globals and
+// test-runner globals a module may call without importing.
+const GO_BUILTINS = ['append', 'cap', 'clear', 'close', 'complex', 'copy', 'delete', 'imag', 'len', 'make', 'max', 'min', 'new', 'panic',
+  'print', 'println', 'real', 'recover', 'any', 'bool', 'byte', 'comparable', 'complex64', 'complex128', 'error', 'float32', 'float64',
+  'int', 'int8', 'int16', 'int32', 'int64', 'rune', 'string', 'uint', 'uint8', 'uint16', 'uint32', 'uint64', 'uintptr'];
+const PY_BUILTINS = ['abs', 'aiter', 'all', 'anext', 'any', 'ascii', 'bin', 'bool', 'breakpoint', 'bytearray', 'bytes', 'callable', 'chr',
+  'classmethod', 'compile', 'complex', 'delattr', 'dict', 'dir', 'divmod', 'enumerate', 'eval', 'exec', 'filter', 'float', 'format',
+  'frozenset', 'getattr', 'globals', 'hasattr', 'hash', 'help', 'hex', 'id', 'input', 'int', 'isinstance', 'issubclass', 'iter', 'len',
+  'list', 'locals', 'map', 'max', 'memoryview', 'min', 'next', 'object', 'oct', 'open', 'ord', 'pow', 'print', 'property', 'range',
+  'repr', 'reversed', 'round', 'set', 'setattr', 'slice', 'sorted', 'staticmethod', 'str', 'sum', 'super', 'tuple', 'type', 'vars', 'zip',
+  '__import__'];
+const JS_BUILTINS = ['require', 'setTimeout', 'setInterval', 'setImmediate', 'clearTimeout', 'clearInterval', 'clearImmediate',
+  'queueMicrotask', 'structuredClone', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURI', 'encodeURIComponent', 'decodeURI',
+  'decodeURIComponent', 'escape', 'unescape', 'eval', 'fetch', 'atob', 'btoa', 'alert', 'confirm', 'prompt', 'Symbol', 'Number',
+  'String', 'Boolean', 'BigInt', 'Array', 'Object', 'Date', 'Error', 'TypeError', 'RangeError', 'Promise', 'Map', 'Set', 'WeakMap',
+  'WeakSet', 'RegExp', 'Proxy', 'URL', 'WeakRef', 'FinalizationRegistry', 'AggregateError', 'SyntaxError', 'ReferenceError',
+  'EvalError', 'URIError', 'ArrayBuffer', 'SharedArrayBuffer', 'DataView', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray',
+  'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array',
+  // T3.1: web and Node globals — a test's same-named stub (axios: `class FormData`) is not the callee
+  'FormData', 'Blob', 'File', 'FileReader', 'Buffer', 'URLSearchParams', 'Headers', 'Request', 'Response', 'AbortController',
+  'AbortSignal', 'TextEncoder', 'TextDecoder', 'ReadableStream', 'WritableStream', 'TransformStream', 'Event', 'EventTarget',
+  'CustomEvent', 'DOMException', 'XMLHttpRequest', 'WebSocket', 'Worker', 'MessageChannel', 'BroadcastChannel',
+  'MutationObserver', 'IntersectionObserver', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'describe', 'it', 'test', 'expect', 'beforeEach', 'afterEach', 'beforeAll', 'afterAll', 'before', 'after'];
+export const BUILTINS = Object.freeze({
+  go: new Set(GO_BUILTINS), python: new Set(PY_BUILTINS), javascript: new Set(JS_BUILTINS), typescript: new Set(JS_BUILTINS),
+});
 
 // `masked(kind)` returns the masked text for this file (the extractor's per-file memo) — the
 // Python AND Ruby branches need it here (def/class inside docstrings; def/class inside heredoc
 // bodies — round 2, finding #13). maskPy is column-preserving; maskRuby preserves line count only,
 // which is all the line-anchored Ruby rules read.
+// The rule set is the language-table row for the file's extname(), lowercased (lib/languages.mjs).
 export function scanSymbols(file, text, masked) {
-  const ext = extname(file).toLowerCase();
+  const lang = langOfExt(extname(file).toLowerCase().slice(1));
+  const id = lang?.id;
+  const isCFamily = lang?.family === 'c'; // C reuses the C++ branch — see the rules below
   // C++ scans MASKED text: its definition rule matches a bare `name(params) {` shape, which a
   // commented-out definition satisfies exactly — and doc comments carrying example code are
   // idiomatic in headers. maskJs blanks `//`, `/* */` and string interiors while preserving
   // columns and line count, so the line-anchored rules below read the same coordinates.
-  const lines = (ext === '.py' ? masked('py') : ext === '.rb' ? masked('rb') : CPP_EXTS.has(ext) || C_EXTS.has(ext) ? masked('js') : text).split(/\r?\n/); // hide def/class inside docstrings/heredocs/comments
+  const lines = (id === 'python' ? masked('py') : id === 'ruby' ? masked('rb') : isCFamily ? masked('js') : text).split(/\r?\n/); // hide def/class inside docstrings/heredocs/comments
   const syms = [];
   const accessByLine = {}; // C++ only: 1-based line -> the access section governing it
   const push = (name, line, kind, exported, owner) => { if (name && !KEYWORDS.has(name)) syms.push({ name, line: line + 1, kind, exports: !!exported, ...(owner ? { owner } : {}) }); };
-  if (ext === '.py') {
+  if (id === 'python') {
     lines.forEach((ln, i) => {
       let m;
       if ((m = /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/.exec(ln))) push(m[1], i, /^\S/.test(ln) ? 'function' : 'method', true);
       else if ((m = /^\s*class\s+([A-Za-z_]\w*)/.exec(ln))) push(m[1], i, 'class', true);
     });
-  } else if (ext === '.rs') {
+  } else if (id === 'rust') {
     // Rust: fn/struct/enum/trait. A `fn` indented inside an `impl`/`trait` block is a method; at
     // column 0 it's a free function. `pub` (incl. `pub(crate)`) -> exported. The name after the
     // keyword is always a real identifier (you can't write `fn fn`), so push directly rather than
@@ -65,7 +95,7 @@ export function scanSymbols(file, text, masked) {
       const owner = kind === 'method' ? implOwner(i + 1) : undefined;
       syms.push({ name, line: i + 1, kind, exports: exported, ...(owner ? { owner } : {}) });
     });
-  } else if (ext === '.go') {
+  } else if (id === 'go') {
     // Go: `func F(...)` is a function; `func (r R) M(...)` (a receiver in parens before the name)
     // is a method; `type X struct|interface { … }` is a class. Visibility is by initial case — an
     // uppercase first letter is exported. Names after func/type are real identifiers -> push direct.
@@ -82,7 +112,7 @@ export function scanSymbols(file, text, masked) {
       else if ((m = funcRe.exec(ln))) syms.push({ name: m[1], line: i + 1, kind: 'function', exports: exp(m[1]) });
       else if ((m = typeRe.exec(ln))) syms.push({ name: m[1], line: i + 1, kind: 'class', exports: exp(m[1]) });
     });
-  } else if (ext === '.java') {
+  } else if (id === 'java') {
     // Java: class/interface/enum/record -> 'class' (public -> exported); a name(...)-{ line inside a
     // type is a method/constructor. Owner qualification reuses the enclosing-class mechanism (every
     // Java method is inside a type). Annotation lines (@Override) match nothing. Control-flow words
@@ -95,7 +125,7 @@ export function scanSymbols(file, text, masked) {
       if ((m = TYPE.exec(ln))) push(m[2], i, 'class', /\bpublic\b/.test(ln));
       else if ((m = METHOD.exec(ln)) && !CTRL.has(m[1])) push(m[1], i, 'method', /\bpublic\b/.test(ln));
     });
-  } else if (ext === '.cs') {
+  } else if (id === 'csharp') {
     // C#: class/interface/struct/record/enum -> 'class' (public -> exported); methods like Java
     // (expression-bodied `=> …;` members end via the brace-less semicolon rule). Properties
     // (`int X { get; set; }`) are skipped — no param list, and they'd be reference noise.
@@ -110,9 +140,9 @@ export function scanSymbols(file, text, masked) {
       if ((m = TYPE.exec(ln))) push(m[2], i, 'class', /\bpublic\b/.test(ln));
       else if ((m = METHOD.exec(ln)) && !CTRL.has(m[1])) push(m[1], i, 'method', /\bpublic\b/.test(ln));
     });
-  } else if (ext === '.rb') {
+  } else if (id === 'ruby') {
     // Ruby (Spec I): class/module + def (self. = class-level, same owner), everything public by
-    // default. Extents are indentation-based (idiomatic 2-space Ruby) — see isIndentLang below.
+    // default. Extents are indentation-based (idiomatic 2-space Ruby) — see the language table's indentExtents (lib/languages.mjs).
     // Line-anchored patterns are comment-safe (`# def x` can't match ^\s*def).
     const ownerRanges = [];
     const ownerAt = (lineNo) => { let best = null; for (const o of ownerRanges) if (lineNo > o.start && lineNo < o.end && (!best || o.start > best.start)) best = o; return best?.name; };
@@ -131,7 +161,7 @@ export function scanSymbols(file, text, masked) {
         push(m[2], i, owner ? 'method' : 'function', true, owner);
       }
     });
-  } else if (ext === '.php') {
+  } else if (id === 'php') {
     // PHP (Spec I): class/interface/trait + function members (visibility-as-export, public
     // default); top-level functions. Owner qualification rides the enclosing-class ranges.
     const TYPE = /^\s*(?:abstract\s+|final\s+)?(?:class|interface|trait)\s+([A-Za-z_]\w*)/;
@@ -141,7 +171,7 @@ export function scanSymbols(file, text, masked) {
       if ((m = TYPE.exec(ln))) push(m[1], i, 'class', true);
       else if ((m = FN.exec(ln))) push(m[2], i, m[1].length ? 'method' : 'function', !/\b(?:private|protected)\b/.test(ln));
     });
-  } else if (ext === '.kt' || ext === '.kts') {
+  } else if (id === 'kotlin') {
     // Kotlin (Spec I): class/object/interface + fun members (public-by-default; private/internal
     // -> not exported); expression-bodied `fun f() = …` extents collapse to one line via bodyEnd.
     // `fun Type.name(` (extension function) owner-qualifies to the receiver type directly.
@@ -155,13 +185,13 @@ export function scanSymbols(file, text, masked) {
         push(m[3], i, m[1].length || recv ? 'method' : 'function', !/\b(?:private|internal)\b/.test(ln), recv);
       }
     });
-  } else if (CPP_EXTS.has(ext) || C_EXTS.has(ext)) {
+  } else if (isCFamily) {
     // C and C++ share this branch: one lexis, one definition shape, one `#include` rule — so the
     // two languages cannot silently drift apart. What C does NOT share is OWNERSHIP. C has no
     // classes and no member functions; a `struct` is an aggregate whose members are DATA, so a C
     // function is always a bare function and a struct range never qualifies one. `isC` below is
     // exactly that difference, and nothing more.
-    const isC = C_EXTS.has(ext);
+    const isC = id === 'c';
     // C++ (charter non-goal 8 as amended by A2). Two structural facts drive every rule here:
     //   1. A PROTOTYPE IS NOT A SYMBOL. `double area() const;` in a header and
     //      `double Shape::area() const { … }` in the .cpp are ONE function. Minting both would
@@ -229,7 +259,7 @@ export function scanSymbols(file, text, masked) {
       const exported = access ? access === 'public' : !/\bstatic\b/.test(m[2]);
       push(name, i, owner ? 'method' : 'function', exported, owner);
     });
-  } else if (ext === '.swift') {
+  } else if (id === 'swift') {
     // Swift (Spec I): class/struct/enum/protocol/actor/extension + func members. Default access
     // is internal (module-scoped) -> only public/open count as exported. Extension members
     // owner-qualify to the extended type via the extension's range.
@@ -398,13 +428,6 @@ export function parseSignature(line, name, isPy) {
 // emitters) hide call edges no static map can see — recorded per file for answer-time calibration.
 export const DYNAMIC_RE = /\[[A-Za-z_$][\w$]*\]\s*\(|\bgetattr\s*\(|\bimportlib\s*\.\s*import_module\s*\(|require\s*\(\s*[^'"`)\s]|\.emit\s*\(|globalThis\s*\[|window\s*\[/;
 
-/** The C++ extension family — one truth, shared by langOf and the extractor's tier dispatch. */
-export const CPP_RE = /\.(cpp|cc|cxx|hpp|hh|hxx)$/;
-/** The C extension family. `.h` is C's: it is BOTH languages' header extension, and extension is
- *  the only evidence a static reader has, so it goes to the language it unambiguously names. */
-export const C_RE = /\.(c|h)$/;
-/** Either language — they share one scanner branch, one mask lexis, and one include rule. */
-export const C_FAMILY_RE = /\.(c|h|cpp|cc|cxx|hpp|hh|hxx)$/;
-
-/** Language of a repo-relative file path (extension-keyed; the meta.languages vocabulary). */
-export const langOf = (f) => (f.endsWith('.py') ? 'python' : f.endsWith('.rs') ? 'rust' : f.endsWith('.go') ? 'go' : f.endsWith('.java') ? 'java' : f.endsWith('.cs') ? 'csharp' : f.endsWith('.rb') ? 'ruby' : f.endsWith('.php') ? 'php' : /\.kts?$/.test(f) ? 'kotlin' : f.endsWith('.swift') ? 'swift' : CPP_RE.test(f) ? 'cpp' : C_RE.test(f) ? 'c' : f.endsWith('.json') ? 'json' : /\.(tsx?|mts|cts)$/.test(f) ? 'typescript' : 'javascript');
+// The extension-to-language map (and the C/C++ families) live in lib/languages.mjs (ENG-26);
+// langOf stays exported here for existing importers.
+export { langOf } from './languages.mjs';

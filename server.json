@@ -1,5 +1,5 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.codeweb-hq/codeweb",
   "description": "See what your AI edits affect. Structural checks for AI code changes. 28 MCP tools, no LLM.",
   "status": "active",
@@ -22,7 +22,7 @@
       "runtimeArguments": [
         { "type": "positional", "value": "-y", "isRequired": true },
         { "type": "positional", "value": "-p", "isRequired": true },
-        { "type": "positional", "value": "@ghostlygawd/codeweb", "isRequired": true },
+        { "type": "positional", "value": "@ghostlygawd/codeweb@0.16.1", "isRequired": true },
         { "type": "positional", "value": "codeweb-mcp", "isRequired": true }
       ]
     }

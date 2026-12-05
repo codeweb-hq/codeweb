@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { tmpDir, cleanup, script, runNode, writeTree } from './helpers.mjs';
+import { tmpDir, cleanup, script, runNode, writeTree, MCP_ALLOW_TMP, stampGraph } from './helpers.mjs';
 
 const GRAPH = {
   meta: { target: 'forms-fixture' },
@@ -42,19 +42,19 @@ let RWS, RGP;    // fixture WITH a valid codeweb.rules.json beside the graph (F1
 before(() => {
   WS = tmpDir('codeweb-forms-');
   GP = join(WS, 'graph.json');
-  writeFileSync(GP, JSON.stringify(GRAPH));
+  writeFileSync(GP, JSON.stringify(GRAPH)); stampGraph(GP);
   RWS = tmpDir('codeweb-forms-rules-');
   RGP = join(RWS, 'graph.json');
-  writeFileSync(RGP, JSON.stringify(GRAPH));
+  writeFileSync(RGP, JSON.stringify(GRAPH)); stampGraph(RGP);
   writeFileSync(join(RWS, 'codeweb.rules.json'),
-    JSON.stringify({ rules: [{ id: 'fan-in-cap', type: 'max-fan-in', severity: 'error', limit: 100 }] }));
+    JSON.stringify({ rules: [{ id: 'fan-in-cap', type: 'max-fan-in', severity: 'error', limit: 100 }] })); stampGraph(join(RWS, 'codeweb.rules.json'));
 });
 after(() => { if (WS) cleanup(WS); if (RWS) cleanup(RWS); });
 
 // ---- MCP harness (mirrors tests/mcp.test.mjs) ------------------------------------------------
 function rpc(messages) {
   const input = messages.map((m) => JSON.stringify(m)).join('\n') + '\n';
-  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28 });
+  const r = spawnSync(process.execPath, [script('mcp-server.mjs')], { encoding: 'utf8', input, maxBuffer: 1 << 28, env: { ...process.env, ...MCP_ALLOW_TMP } });
   if (r.error) throw new Error(`mcp-server.mjs spawn failed: ${r.error.message}`);
   const responses = (r.stdout || '').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   return { status: r.status, stderr: r.stderr || '', responses, byId: new Map(responses.map((x) => [x.id, x])) };
@@ -128,7 +128,7 @@ test('F4: a misconfigured fitness rule dies at load — the gate never passes wh
   const dir = tmpDir('codeweb-forms-fit-');
   try {
     const gp = join(dir, 'graph.json');
-    writeFileSync(gp, JSON.stringify(GRAPH));
+    writeFileSync(gp, JSON.stringify(GRAPH)); stampGraph(gp);
     const run = (rules) => {
       const p = join(dir, 'rules.json');
       writeFileSync(p, JSON.stringify({ rules }));
@@ -158,7 +158,7 @@ test('F5: a roles-only codeweb.rules.json is "0 rules configured", not a rejecti
   const dir = tmpDir('codeweb-forms-roles-');
   try {
     const gp = join(dir, 'graph.json');
-    writeFileSync(gp, JSON.stringify(GRAPH));
+    writeFileSync(gp, JSON.stringify(GRAPH)); stampGraph(gp);
     writeFileSync(join(dir, 'codeweb.rules.json'), JSON.stringify({ roles: [] }));
     const r = runNode(script('fitness.mjs'), [gp]);
     assert.equal(r.status, 0, `a valid roles-only file must not fail fitness (stderr: ${r.stderr})`);
@@ -311,17 +311,23 @@ test('API F4: an unknown argument key is rejected naming the near-miss, never si
   assert.match(textOf(byId.get(4)), /graph/);
 });
 
-test('API F4: boolean params validate like numerics — full:"false" means FALSE, garbage errors', () => {
+// MCP-18 narrowed API F4: the schema says boolean, so the handler takes exactly true/false. The
+// F4 hazard (full:"false" silently meaning TRUE) stays impossible: every string is now an error
+// naming the param, where it used to be clamped.
+test('API F4 / MCP-18: boolean params take exactly true/false — "false" is an error, never a silent TRUE', () => {
   const { byId } = rpc([INIT,
     callTool(2, 'codeweb_context', { graph: GP, symbol: 'helper', full: 'false' }),
     callTool(3, 'codeweb_callers', { graph: GP, symbol: 'helper', full: 'nope' }),
     callTool(4, 'codeweb_callers', { graph: GP, symbol: 'helper', full: 'true' }),
+    callTool(5, 'codeweb_context', { graph: GP, symbol: 'helper', full: false }),
   ]);
-  const ctx = JSON.parse(textOf(byId.get(2)));
-  assert.match(ctx.mode, /windows/, '"false" (string) is FALSE — it used to be treated as true');
-  assert.equal(byId.get(3).result.isError, true, 'a non-boolean string is an error');
-  assert.match(textOf(byId.get(3)), /full/, 'the error names the param');
-  assert.ok(!byId.get(4).result.isError, '"true" clamps to true like the numeric clamp accepts "5"');
+  for (const id of [2, 3, 4]) {
+    assert.equal(byId.get(id).result.isError, true, `a string boolean (id ${id}) is an error, not a clamp`);
+    assert.match(textOf(byId.get(id)), /full/, 'the error names the param');
+    assert.match(textOf(byId.get(id)), /boolean/, 'the error names the expected type');
+  }
+  const ctx = JSON.parse(textOf(byId.get(5)));
+  assert.match(ctx.mode, /windows/, 'a real false is FALSE');
 });
 
 test('API F4: reading_order scope without value is a correction, not a silent whole-repo answer', () => {

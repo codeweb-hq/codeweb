@@ -17,6 +17,7 @@ test('AC-15 setup prints one canonical recipe for all five clients without writi
       assert.equal(r.status, 0, r.stderr);
       const data = JSON.parse(r.stdout);
       assert.equal(data.recipe.content, recipe.content);
+      assert.match(data.recipe.content, /@ghostlygawd\/codeweb@\d+\.\d+\.\d+/, 'T5.6: the recipe pins a release, not npm latest');
       assert.equal(data.written, false);
     }
     assert.equal(existsSync(join(dir, '.mcp.json')), false);
@@ -71,6 +72,9 @@ test('AC-15 doctor checks only explicit config, never executes or prints its val
     const bad = call('doctor.mjs', ['--json', '--client', 'cursor', '--config', file], dir);
     assert.equal(bad.status, 2); assert.doesNotMatch(bad.stdout + bad.stderr, /SECRET_/);
     assert.equal(check(JSON.parse(bad.stdout), 'configuration').status, 'fail');
+    // T7.3: a failed required check has a matching error issue.
+    assert.equal(JSON.parse(bad.stdout).ok, false);
+    assert.equal(JSON.parse(bad.stdout).issues.find(i => i.code === 'configuration-unverified')?.level, 'error', bad.stdout);
     assert.equal(call('doctor.mjs', ['--client', 'cursor'], dir).status, 2);
     const marker = join(dir, 'executed');
     writeFileSync(file, JSON.stringify({mcpServers:{codeweb:{command:process.execPath,args:['-e',`require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`]}}}));
@@ -101,5 +105,7 @@ require('node:module').syncBuiltinESMExports();`});
     assert.equal(r.status,2,r.stderr);
     assert.equal(check(JSON.parse(r.stdout),'server').status,'fail');
     assert.match(check(JSON.parse(r.stdout),'server').message,/timed out/);
+    // T7.3: a failed required check has a matching error issue.
+    assert.equal(JSON.parse(r.stdout).issues.find(i => i.code === 'server-failed')?.level,'error',r.stdout);
   } finally { cleanup(dir); }
 });

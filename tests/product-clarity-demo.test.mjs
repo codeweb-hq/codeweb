@@ -1,10 +1,12 @@
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { join } from 'node:path';
+import { PLUGIN_ROOT } from './helpers.mjs';
 
-const read = path => readFileSync(resolve(path), 'utf8');
+const read = path => readFileSync(join(PLUGIN_ROOT, path), 'utf8');
 const pin = JSON.parse(read('bench/corpus.manifest.json')).find(item => item.name === 'axios');
 test('AC18 current demo records pinned extraction and renderer provenance', () => {
   const graph = JSON.parse(read('docs/demo/axios.graph.json'));
@@ -22,15 +24,15 @@ test('AC18 current demo records pinned extraction and renderer provenance', () =
   assert.match(html, /source commit:/);
   assert.match(html, /extractor version:/);
   for (const name of ['brief.json', 'index-lite.json', 'stale-stamps.json', 'similar-index.json']) {
-    assert.equal(existsSync(resolve('docs/demo', name)), false, 'public demo must not contain private renderer sidecar ' + name);
+    assert.equal(existsSync(join(PLUGIN_ROOT, 'docs/demo', name)), false, 'public demo must not contain private renderer sidecar ' + name);
   }
 });
 test('AC18 refresh script rejects an unpinned checkout before it can overwrite the demo', () => {
   const original = read('docs/demo/axios.graph.json');
   const originalHtml = read('docs/demo/index.html');
-  const help = spawnSync(process.execPath, ['scripts/refresh-demo.mjs', '--help'], { encoding: 'utf8' });
+  const help = spawnSync(process.execPath, [join(PLUGIN_ROOT, 'scripts/refresh-demo.mjs'), '--help'], { cwd: PLUGIN_ROOT, encoding: 'utf8' });
   assert.equal(help.status, 0, help.stderr);
-  const bad = spawnSync(process.execPath, ['scripts/refresh-demo.mjs', '--source', '.'], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [join(PLUGIN_ROOT, 'scripts/refresh-demo.mjs'), '--source', '.'], { cwd: PLUGIN_ROOT, encoding: 'utf8' });
   assert.equal(bad.status, 2, bad.stderr);
   assert.match(bad.stderr, /pinned Axios commit/);
   assert.equal(read('docs/demo/axios.graph.json'), original);

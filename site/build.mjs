@@ -2,20 +2,21 @@
 /**
  * codeweb static site builder — zero dependencies, native Node modules only.
  *
- * Reads the canonical version from package.json and the canonical product facts
- * from site/data/product.json, renders the data-driven blocks (proof stats, tool
+ * Reads the published version from site/data/published-version.json and the canonical
+ * product facts from site/data/product.json, renders the data-driven blocks (proof stats, tool
  * grid, evidence ledger, tiers …), bundles the design system into one same-origin
  * stylesheet, fills the templates, and writes the static site into docs/.
  *
  * Output is deterministic: same inputs -> byte-identical docs/ (see tests/site-build.test.mjs).
  * Run:  node site/build.mjs [--out <dir>]   (or: npm run build:site)
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mcpToolCount } from '../scripts/release-utils.mjs';
+import { mcpToolCount, readPublishedVersion } from '../scripts/release-utils.mjs';
 import { parseArgs } from '../scripts/lib/cli.mjs';
-import { clientRecipes } from '../scripts/lib/client-setup.mjs';
+import { clientRecipes, npxCommand, packageSpec } from '../scripts/lib/client-setup.mjs';
+import { imageSize } from './image-size.mjs';
 
 const SITE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(SITE, '..');
@@ -32,7 +33,6 @@ const ASSETS = join(DOCS, 'assets');
 const read = (p) => readFileSync(p, 'utf8');
 const readSite = (...p) => read(join(SITE, ...p));
 
-const pkg = JSON.parse(read(join(ROOT, 'package.json')));
 const product = JSON.parse(readSite('data', 'product.json'));
 // COMPREHENSION C1: a tool card without a description once rendered the literal word
 // "undefined" on the live product page. Missing data fails the build, not the visitor.
@@ -41,14 +41,34 @@ for (const phase of product.toolPhases) {
     if (!t.desc) throw new Error(`product.json: tool "${t.name}" has no desc`);
   }
 }
-const VERSION = pkg.version;
-const YEAR = String(new Date().getFullYear());
+// UX-02: the site advertises the version npm serves, not package.json. A version bump lands on
+// main before npm has it (0.16.1 never reached npm, and the start page pinned it anyway). The
+// release job moves this stamp only after `npm view` confirms the publish.
+const VERSION = readPublishedVersion(ROOT);
+// OPS-21: the footer year is the newest RELEASED changelog date, never the build clock. A
+// clock-derived year made every fresh build differ from the committed docs/ on 1 January, so
+// ci.yml's "Committed site is fresh" went red on every PR until someone rebuilt by hand.
+const YEAR = (() => {
+  const md = join(ROOT, 'CHANGELOG.md');
+  const m = existsSync(md) && read(md).match(/^## \[\d[^\]]*\] - (\d{4})-\d{2}-\d{2}/m);
+  if (!m) throw new Error('build: CHANGELOG.md has no dated release heading to take the footer year from');
+  return m[1];
+})();
 const BASE = product.pagesBase.replace(/\/?$/, '/');
 // #3 (IMPROVEMENTS.md): the tool/language counts in site prose derive from the same sources the
 // consistency gate audits — {{toolCount}}/{{langCount}} in content, ${TOOLS}/${LANGS} here —
 // so the homepage physically can't understate the surface again.
 const TOOLS = mcpToolCount(ROOT);
 const LANGS = product.languages.length;
+// UX-19: the demo's symbol and domain counts come from the demo graph itself, so no surface can
+// state a different number than the artifact it describes.
+const DEMO_GRAPH = JSON.parse(read(join(ROOT, 'docs', 'demo', 'axios.graph.json')));
+const DEMO_SYMBOLS = DEMO_GRAPH.nodes.length;
+const DEMO_DOMAINS = new Set(DEMO_GRAPH.nodes.map((n) => n.domain)).size;
+// UX-29: og:image declared 1280x640 while the shipped card is 1774x887. The size comes from the
+// file now, so a re-exported card can't drift from what the page claims.
+const OG_SOURCE = join(ROOT, 'assets', 'brand', 'social-preview.jpg');
+const OG_SIZE = imageSize(readFileSync(OG_SOURCE));
 
 // ---------------------------------------------------------------- helpers
 function fill(tpl, vars) {
@@ -58,10 +78,29 @@ function fill(tpl, vars) {
   return out;
 }
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// T8.5: a value inside a double-quoted attribute also escapes " — otherwise a quote in a
+// product.json description ends the attribute early.
+const escAttr = (s) => esc(s).replace(/"/g, '&quot;');
+// UX-05: claim strings (page metadata, FAQ, JSON-LD, llms.txt, demo metadata) live in
+// product.json, where the consistency gate reads them. They name derived facts by placeholder.
+const copyVars = () => ({
+  version: VERSION, // T5.6: npx recipes in product.json pin @{{version}}, the version npm serves
+  toolCount: String(TOOLS),
+  langCount: String(LANGS),
+  tagline: product.tagline,
+  descriptor: product.descriptor,
+  elevator: product.elevator,
+  repo: product.repo,
+  languages_inline: renderLanguagesInline(),
+  languages_list: product.languages.join(', '),
+  demoSymbols: String(DEMO_SYMBOLS),
+  demoDomains: String(DEMO_DOMAINS),
+});
+const copy = (s) => fill(s, copyVars());
 
 function renderSetupRecipes() {
   return `<label for="setup-client">MCP client</label>
-    <select id="setup-client">${clientRecipes.map(r => `<option value="${esc(r.id)}">${esc(r.label)}</option>`).join('')}</select>
+    <select id="setup-client" data-package="${esc(packageSpec())}">${clientRecipes.map(r => `<option value="${esc(r.id)}">${esc(r.label)}</option>`).join('')}</select>
     ${clientRecipes.map(r => `<div class="setup-recipe" data-setup-client="${esc(r.id)}" data-config-path="${esc(r.configPath).replace(/"/g, '&quot;')}">
       <h3>${esc(r.label)}</h3>
       <p>Add the ${esc(r.format)} entry to <code>${esc(r.configPath)}</code>. Merge it with existing settings.</p>
@@ -136,7 +175,7 @@ function renderModes() {
 }
 
 function renderLedger() {
-  const label = { validated: 'Validated', preliminary: 'Preliminary', null: 'Null (honest)' };
+  const label = { validated: 'Validated', preliminary: 'Preliminary', null: 'Null (honest)', withdrawn: 'Withdrawn' };
   return `<table class="ledger">
     <thead><tr><th>Claim</th><th>Result</th><th>Sample</th><th>Evidence</th><th>Status</th></tr></thead>
     <tbody>
@@ -179,21 +218,45 @@ function renderPipeline() {
 }
 
 // changelog: filled in by the changelog system (CHANGELOG.md). Empty until then.
+// Releases 0.10.0 and earlier live in docs/changelog-archive.md (T5.5 / OPS-30: the shipped
+// CHANGELOG stays short); the page renders the archive's versions after the current file's.
 function renderChangelogBody() {
   const md = join(ROOT, 'CHANGELOG.md');
   if (!existsSync(md)) return '<p class="muted">Changelog coming with the next tagged release.</p>';
-  return changelogToHtml(read(md));
+  const archive = join(ROOT, 'docs', 'changelog-archive.md');
+  const older = existsSync(archive) ? read(archive).replace(/^[\s\S]*?(?=^## )/m, '') : ''; // drop the archive's own preamble
+  return changelogToHtml(read(md) + (older ? '\n' + older : ''));
 }
 
 // minimal, deterministic Keep-a-Changelog -> HTML (no markdown dependency).
-// Skips the document title + preamble (the page has its own intro) and the
-// link-reference definitions at the foot of the file.
+// Skips the document title + preamble (the page has its own intro), the [Unreleased] section and
+// the link-reference definitions at the foot of the file. OPS-21: rendering [Unreleased] meant
+// every PR that added a changelog line also had to rebuild docs/, and each one that forgot went
+// red on "Committed site is fresh". The site documents released versions; release.mjs rolls
+// [Unreleased] into a dated section and rebuilds the site in the same step.
 function changelogToHtml(md) {
   const lines = md.split(/\r?\n/);
   const out = [];
   let inList = false;
   let started = false; // begin only at the first version heading
-  const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+  let skipping = false; // inside [Unreleased]
+  // UX-33: the full history is one 200 KB page. The newest OPEN_RELEASES stay expanded; each older
+  // release is a collapsed <details> whose summary is its version heading.
+  const OPEN_RELEASES = 3;
+  let releases = 0;
+  let inDetails = false;
+  // UX-33: a bullet or paragraph that wraps over several source lines is ONE element. Each wrapped
+  // line used to render as its own <p>, which split most entries in two and broke any `code`,
+  // **bold** or [link](url) span that crossed a line. The block's text is buffered until it ends.
+  let block = null; // { tag: 'li' | 'p', text }
+  const flush = () => {
+    if (!block) return;
+    const text = block.tag === 'p' ? block.text.replace(/^_|_$/g, '') : block.text;
+    out.push(`<${block.tag}>${inline(text)}</${block.tag}>`);
+    block = null;
+  };
+  const closeList = () => { flush(); if (inList) { out.push('</ul>'); inList = false; } };
+  const closeDetails = () => { if (inDetails) { out.push('</details>'); inDetails = false; } };
   const inline = (s) => esc(s)
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" rel="noopener">$1</a>')
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -202,15 +265,24 @@ function changelogToHtml(md) {
     // literal "{{" in an entry would read as an unfilled token and fail the build (it did once).
     .replace(/\{\{/g, '&#123;&#123;');
   for (const ln of lines) {
-    if (/^##\s+/.test(ln)) { started = true; closeList(); out.push(`<h2 class="cl-ver">${inline(ln.replace(/^##\s+/, ''))}</h2>`); continue; }
-    if (!started) continue;
+    if (/^##\s+\[Unreleased\]/i.test(ln)) { started = true; skipping = true; closeList(); continue; }
+    if (/^##\s+/.test(ln)) {
+      started = true; skipping = false; closeList(); closeDetails();
+      const heading = `<h2 class="cl-ver">${inline(ln.replace(/^##\s+/, ''))}</h2>`;
+      if (++releases > OPEN_RELEASES) { out.push(`<details class="cl-old"><summary>${heading}</summary>`); inDetails = true; }
+      else out.push(heading);
+      continue;
+    }
+    if (!started || skipping) continue;
     if (/^\[[^\]]+\]:\s+\S+/.test(ln)) continue; // link-reference definition
     if (/^###\s+/.test(ln)) { closeList(); out.push(`<h3 class="cl-grp">${inline(ln.replace(/^###\s+/, ''))}</h3>`); }
-    else if (/^\s*[-*]\s+/.test(ln)) { if (!inList) { out.push('<ul>'); inList = true; } out.push(`<li>${inline(ln.replace(/^\s*[-*]\s+/, ''))}</li>`); }
+    else if (/^\s*[-*]\s+/.test(ln)) { flush(); if (!inList) { out.push('<ul>'); inList = true; } block = { tag: 'li', text: ln.replace(/^\s*[-*]\s+/, '') }; }
     else if (ln.trim() === '') { closeList(); }
-    else { closeList(); out.push(`<p>${inline(ln.replace(/^_|_$/g, ''))}</p>`); }
+    else if (block && (block.tag === 'p' || /^\s/.test(ln))) block.text += ` ${ln.trim()}`; // a wrapped line
+    else { closeList(); block = { tag: 'p', text: ln }; }
   }
   closeList();
+  closeDetails();
   return out.join('\n');
 }
 
@@ -220,11 +292,13 @@ const blocks = () => ({
   year: YEAR,
   toolCount: String(TOOLS),
   langCount: String(LANGS),
+  demoSymbols: String(DEMO_SYMBOLS),
+  demoDomains: String(DEMO_DOMAINS),
   tagline: product.tagline,
   descriptor: product.descriptor,
   setup_recipes: renderSetupRecipes(),
-  setup_command: `npx -y @ghostlygawd/codeweb setup --client ${clientRecipes[0].id}`,
-  doctor_command: `npx -y @ghostlygawd/codeweb doctor --client ${clientRecipes[0].id} --config ${clientRecipes[0].configPath}`,
+  setup_command: `${npxCommand()} setup --client ${clientRecipes[0].id}`,
+  doctor_command: `${npxCommand()} doctor --client ${clientRecipes[0].id} --config ${clientRecipes[0].configPath}`,
   elevator: product.elevator,
   repo: product.repo,
   headline_stats: renderStats(),
@@ -250,31 +324,37 @@ function nav(active) {
 }
 
 // SEO F7: keep the brand, append the CATEGORY — nobody searches "living map"; they search
-// "codebase map", "call graph", "MCP server". Titles/descriptions carry both vocabularies.
-const PAGES = [
-  { slug: 'index', nav: 'home', title: 'codeweb — structural checks and call graph MCP tools for AI code changes', ogTitle: `codeweb — ${product.tagline}`, description: product.elevator },
-  { slug: 'product', nav: 'product', title: `${TOOLS} MCP tools & the CI structural gate — codeweb`, ogTitle: 'codeweb — one graph, two interfaces', description: `The ${TOOLS} deterministic MCP tools, the Tier 0–3 feature map, ${LANGS}-language call/import graph extraction, and the CI gate that fails a PR when an edit makes the structure worse.` },
-  { slug: 'research', nav: 'research', title: 'Research, benchmarks & the honest claim ledger — codeweb', ogTitle: 'codeweb — the evidence', description: 'A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, and what is a null result.' },
-  { slug: 'start', nav: 'start', title: 'Get started — install the codebase-map plugin, npx, or MCP server — codeweb', ogTitle: 'Get started with codeweb', description: 'Install codeweb as a Claude Code plugin, run the npx one-liner, or register the MCP server for Cursor/Windsurf. Free & MIT; runs entirely on your machine; Node ≥ 22.' },
-  { slug: 'changelog', nav: 'changelog', title: 'Changelog — codeweb', ogTitle: 'codeweb changelog', description: 'Every release, capability, benchmark, and fix — kept in lock-step with the product under Keep a Changelog and Semantic Versioning.' },
+// "codebase map", "call graph", "MCP server". Titles/descriptions carry both vocabularies, and
+// live in product.json `pages` (UX-05) so the claims gate reads them.
+const PAGE_TABLE = [
+  { slug: 'index', nav: 'home' },
+  { slug: 'product', nav: 'product' },
+  { slug: 'research', nav: 'research' },
+  { slug: 'start', nav: 'start' },
+  { slug: 'changelog', nav: 'changelog' },
   // SEO F8: the one genuinely link-worthy story, promoted from stranded raw markdown to a page.
-  { slug: 'case-study', nav: 'research', title: 'Historical technical example: mapping axios — codeweb', ogTitle: 'Case study: codeweb maps axios', description: 'July 2026 technical record of axios v1.18.1: three body-confirmed duplication findings. Historical counts differ from the current demo; no maintainer acceptance is recorded.' },
+  { slug: 'case-study', nav: 'research' },
   // The support page. Free-forever contract first; sponsors get featured placement — no cost
   // claims (CHARTER.md C7 ruled the old "funds the benchmark spend" story fabricated).
-  { slug: 'support', nav: 'support', title: 'Support codeweb — sponsorship & org support — codeweb', ogTitle: 'Support codeweb', description: 'Everything local is free forever. Sponsoring supports the project, and sponsors get featured placement in the README and on the site. Org support by email.' },
+  { slug: 'support', nav: 'support' },
   // The two commercial surfaces, quoting CHARTER.md § "The boundary: free forever / Teams"
   // (ratified 2026-08-17). The boundary page is the contract; pricing states the intent the
   // charter ratified. Both are the receipt for the other — keep them linked, never contradictory.
-  { slug: 'boundary', nav: 'boundary', title: 'Free forever / Teams — where the paid line sits — codeweb', ogTitle: 'codeweb — free forever, and where the paid line sits', description: 'The ratified boundary: anything that runs on one laptop against one repo is free forever (MIT, no accounts, no telemetry, no license keys); money buys hosting, multi-repo aggregation, and human attention.' },
-  { slug: 'pricing', nav: 'pricing', title: 'codeweb Teams pricing — €10 per active author, flat and unlimited — codeweb', ogTitle: 'codeweb Teams — €10 per active author per month', description: 'Planned codeweb Teams pricing: €10 per active author per month, flat — unlimited repos, PRs, and gate runs, with no credits or per-review metering. An active author committed on a gated default branch in the trailing 90 days.' },
+  { slug: 'boundary', nav: 'boundary' },
+  { slug: 'pricing', nav: 'pricing' },
   // The two launch surfaces (COMPETITIVE.md §3.2 stake #2 and §4 Bet 1). Both are claim-dense by
   // design, so both ride PROSE_FILES and are pinned value-by-value in tests/launch-pages.test.mjs.
-  { slug: 'lsp', nav: 'lsp', title: 'codeweb vs a language server (LSP) — why a whole-graph map — codeweb', ogTitle: 'codeweb vs LSP — one hop, or the whole graph', description: 'A language server answers one hop on demand; codeweb builds one deterministic whole-graph artifact. Transitive impact, duplication, dead code, and the diffable snapshot a CI gate needs — each with the committed benchmark that produced its number.' },
-  { slug: 'compare', nav: 'compare', title: 'codeweb vs grep and one-hop lookups — every number regenerable — codeweb', ogTitle: 'codeweb vs the way agents find code today', description: 'A comparison where every number traces to a committed, re-runnable benchmark: +0.31 caller recall at equal token cost, 126x smaller measured context size than a simulated grep loop, 0 disagreements over 497,864 independent checks — and the results that did not replicate, dropped.' },
+  { slug: 'lsp', nav: 'lsp' },
+  { slug: 'compare', nav: 'compare' },
   // Operator dashboard: completed npm download counts, drawn client-side from api.npmjs.org.
   // Built and served for the README chart, but excluded from site navigation and the sitemap.
-  { slug: 'downloads', nav: 'home', unlisted: true, title: 'npm downloads — codeweb', ogTitle: 'codeweb npm downloads', description: 'Completed daily npm downloads of @ghostlygawd/codeweb, with a three-day lag guard for incomplete registry data.' },
+  { slug: 'downloads', nav: 'home', unlisted: true },
 ];
+const PAGES = PAGE_TABLE.map((p) => {
+  const meta = product.pages[p.slug];
+  if (!meta || !meta.title || !meta.description) throw new Error(`product.json: pages.${p.slug} needs a title and a description`);
+  return { ...p, title: copy(meta.title), ogTitle: copy(meta.ogTitle || meta.title), description: copy(meta.description) };
+});
 
 // SEO F10: one SoftwareApplication block, filled from the same derived vars as everything else —
 // the machine-readable tie between the site, the repo, and the npm package.
@@ -285,31 +365,18 @@ const JSONLD = JSON.stringify({
   applicationCategory: 'DeveloperApplication',
   operatingSystem: 'Windows, macOS, Linux (Node.js >= 22)',
   softwareVersion: VERSION,
-  description: `Deterministic call/import graph of your codebase — ${TOOLS} MCP tools for coding agents plus a self-contained interactive map. Runs entirely locally; reads code, never executes it.`,
+  // UX-24: the gate-led positioning (tagline, descriptor, elevator), not the retired map-led one.
+  description: copy(product.jsonld.description),
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   license: 'https://opensource.org/licenses/MIT',
-  codeRepository: 'https://github.com/GhostlyGawd/codeweb',
+  codeRepository: 'https://github.com/codeweb-hq/codeweb',
   url: 'https://codeweb-hq.github.io/codeweb/',
-  sameAs: ['https://github.com/GhostlyGawd/codeweb', 'https://www.npmjs.com/package/@ghostlygawd/codeweb'],
+  sameAs: ['https://github.com/codeweb-hq/codeweb', 'https://www.npmjs.com/package/@ghostlygawd/codeweb'],
 });
 
 // GEO: answer-first content. One FAQ table renders both the homepage section and the FAQPage
-// JSON-LD, so page and schema can't drift. Every answer reuses ratified copy and measured
-// numbers (product.json, CHARTER.md invariants, start-page install commands) — nothing new.
-const FAQ = [
-  { q: 'What is codeweb?',
-    a: `codeweb is an MCP server and Claude Code plugin that reads your code and maps it: every function, and every call between them (~3s for 3,000 symbols). Static analysis, no LLM — the same code always produces the same map. Coding agents query the map over ${TOOLS} deterministic MCP tools; you get a self-contained interactive map. Free &amp; MIT.` },
-  { q: 'What breaks if I change this function?',
-    a: `The question codeweb exists to answer: <code>codeweb_impact</code> returns the blast radius — every function transitively affected by a change — before the edit is written. Measured on 30 vite symbols, one ~1KB codeweb call replaced a ~130KB grep loop: 126× cheaper.` },
-  { q: 'Why do coding agents need a call graph instead of grep?',
-    a: `grep misses more than half of a function's real callers, and agents break the code they can't see. In measured tests, agents found 74% of a function's real callers with the map and 44% with grep, at the same context cost (v0.9.0 pilot, better in all 5 runs).` },
-  { q: 'Does codeweb send my code anywhere or execute it?',
-    a: `No. codeweb runs entirely on your machine: no accounts, no telemetry, zero runtime dependencies — and it reads code, never executes it. No LLM in the analysis loop, so the same repo always yields the same graph.` },
-  { q: 'Which languages does codeweb support?',
-    a: `${LANGS} languages natively — ${renderLanguagesInline()} — with an agent fallback for everything else.` },
-  { q: 'How do I install codeweb?',
-    a: `Three ways: the Claude Code plugin (<code>/plugin marketplace add GhostlyGawd/codeweb</code>, then <code>/plugin install codeweb</code>), a one-shot map of the current repo (<code>npx -y @ghostlygawd/codeweb .</code>), or the MCP server for any MCP client (<code>claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp</code>). Node ≥ 22.` },
-];
+// JSON-LD, so page and schema can't drift. The questions and answers live in product.json (UX-05).
+const FAQ = product.faq.map((f) => ({ q: f.q, a: copy(f.a) }));
 function renderFaq() {
   return `<div class="grid cols-2">${FAQ.map((f) => `
     <div class="card"><h3>${f.q}</h3><p>${f.a}</p></div>`).join('')}</div>`;
@@ -342,8 +409,12 @@ function buildPage(page) {
   const canonical = BASE + (page.slug === 'index' ? '' : `${page.slug}.html`);
   const html = fill(baseTpl, {
     title: esc(page.title),
-    description: esc(page.description),
-    ogTitle: esc(page.ogTitle),
+    description: escAttr(page.description),
+    // UX-22: an unlisted page (the operator's downloads dashboard) stays out of search results.
+    robotsMeta: page.unlisted ? '<meta name="robots" content="noindex">\n' : '',
+    ogImageWidth: String(OG_SIZE.width),
+    ogImageHeight: String(OG_SIZE.height),
+    ogTitle: escAttr(page.ogTitle),
     canonical,
     ogImage: `${BASE}assets/og.jpg`,
     // The homepage carries the FAQ section, so it also carries the FAQPage schema.
@@ -352,20 +423,52 @@ function buildPage(page) {
     footer,
     content,
   });
-  writeFileSync(join(DOCS, `${page.slug}.html`), html);
+  writeFileSync(join(DOCS, `${page.slug}.html`), finishMarkup(html, page.slug));
   return true;
+}
+
+// UX-17 + UX-28: markup rules every page follows, applied once here instead of by hand in each
+// content file. A <pre> or ledger table scrolls sideways on a phone, so a keyboard user must be
+// able to focus it (axe scrollable-region-focusable); a labelled one becomes a named region, because aria-label is
+// prohibited on a bare <pre>. Every <img> gets the intrinsic width and height of its file, so
+// the page doesn't shift as images load.
+function finishMarkup(html, slug) {
+  return html
+    .replace(/<pre\b([^>]*)>/g, (tag, attrs) => {
+      let a = attrs;
+      if (!/\stabindex=/.test(a)) a += ' tabindex="0"';
+      if (/\saria-label=/.test(a) && !/\srole=/.test(a)) a += ' role="region"';
+      return `<pre${a}>`;
+    })
+    // table.ledger is display:block with overflow-x:auto (mobile robustness), so it scrolls too.
+    .replace(/<table\b([^>]*\bclass="[^"]*\bledger\b[^"]*"[^>]*)>/g, (tag, attrs) => (/\stabindex=/.test(attrs) ? tag : `<table${attrs} tabindex="0">`))
+    .replace(/<img\b[^>]*>/g, (tag) => {
+      const src = (tag.match(/\ssrc="assets\/([\w.-]+)"/) || [])[1];
+      if (!src) throw new Error(`build: ${slug}.html has an <img> outside assets/: ${tag}`);
+      if (/\swidth=/.test(tag) || src.endsWith('.svg')) return tag;
+      const file = assetSource(src);
+      if (!file) throw new Error(`build: ${slug}.html references assets/${src}, which no asset source provides`);
+      const { width, height } = imageSize(readFileSync(file));
+      return tag.replace(/^<img\b/, `<img width="${width}" height="${height}"`);
+    });
 }
 
 // SEO F6 + F8: the site's first crawl path in — robots.txt (allow all, exclude the internal
 // working markdown that shares the publish root) + sitemap.xml from the same PAGES table.
 function emitCrawlFiles() {
   const urls = [BASE, ...PAGES.filter((p) => p.slug !== 'index' && !p.unlisted).map((p) => `${BASE}${p.slug}.html`), `${BASE}demo/`];
+  // UX-22: crawlers read robots.txt only at the host root, and this site lives under a project
+  // path, so these rules carry that path: they are right if the file is ever served from the
+  // root. They do nothing at /codeweb/robots.txt; site/publish.mjs is what keeps the working
+  // docs off the deployed site, and the sitemap reaches engines through IndexNow and Search Console.
+  const path = new URL(BASE).pathname;
   writeFileSync(join(DOCS, 'robots.txt'), [
     'User-agent: *',
-    'Allow: /',
-    'Disallow: /*.md$',
-    'Disallow: /decisions/',
-    'Disallow: /specs/',
+    `Allow: ${path}`,
+    `Disallow: ${path}*.md$`,
+    `Disallow: ${path}decisions/`,
+    `Disallow: ${path}specs/`,
+    `Disallow: ${path}proposals/`,
     `Sitemap: ${BASE}sitemap.xml`,
     '',
   ].join('\n'));
@@ -384,10 +487,10 @@ function emitCrawlFiles() {
 }
 
 // GEO: /llms.txt — the machine-readable site guide AI answer engines and their crawlers read
-// (llmstxt.org format: H1, blockquote summary, link sections). Same discipline as every other
-// surface: every number below is lifted from product.json's measured claims, nothing new.
+// (llmstxt.org format: H1, blockquote summary, link sections). Every line comes from product.json
+// `llms` and `pages` (UX-05), where the claims gate reads it; the summary is the elevator (UX-24).
 function emitLlmsTxt() {
-  const langs = product.languages.join(', ');
+  const llms = product.llms;
   const pages = PAGES.filter((p) => !p.unlisted).map((p) => {
     const url = p.slug === 'index' ? BASE : `${BASE}${p.slug}.html`;
     const name = p.slug === 'index' ? 'Home' : p.title.replace(/ — codeweb$/, '');
@@ -396,28 +499,20 @@ function emitLlmsTxt() {
   writeFileSync(join(DOCS, 'llms.txt'), [
     '# codeweb',
     '',
-    `> ${product.tagline} codeweb maps a repository into a deterministic call/import graph — ${TOOLS} MCP tools for coding agents (Claude Code plugin & MCP server) plus a self-contained interactive map for humans. Free & MIT; zero runtime dependencies; Node >= 22; runs entirely locally; reads code, never executes it; no LLM in the analysis loop.`,
+    `> ${copy(llms.summary)}`,
     '',
-    'Key measured facts (each traces to a published result file in the evidence ledger on the Research page):',
-    `- AI agents found 74% of a function's real callers with the map vs 44% with grep, at the same context cost (efficiency-pilot.reps5-v090.json).`,
-    '- "What breaks if I change this" answered at ~1KB per call vs ~130KB for a simulated grep loop — 126x cheaper (oracle-ab.json).',
-    '- ~490,000 query answers checked against independent oracles, 0 disagreements (correctness-query.json).',
-    '- Byte-deterministic: 1 distinct digest per repo across 20 runs on all 6 test repos (determinism.json).',
-    `- ${LANGS} languages extracted natively: ${langs} (auxiliary.json).`,
+    copy(llms.factsIntro),
+    ...llms.facts.map((f) => `- ${copy(f)}`),
     '',
     'Install:',
-    '- Claude Code plugin: `/plugin marketplace add GhostlyGawd/codeweb` then `/plugin install codeweb`',
-    '- One-shot map of the current repo: `npx -y @ghostlygawd/codeweb .`',
-    '- MCP server (any MCP client): `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp`',
+    ...llms.install.map((l) => `- ${copy(l)}`),
     '',
     '## Pages',
     ...pages,
-    `- [Live demo](${BASE}demo/): A real interactive codeweb map of axios — 274 product symbols, 8 domains, body-confirmed duplication findings. No mockups.`,
+    `- [Live demo](${BASE}demo/): ${copy(llms.demo)}`,
     '',
     '## Source & registries',
-    `- [GitHub repository](${product.repo}): MIT source; benchmark harness and raw results in bench/.`,
-    '- [npm package](https://www.npmjs.com/package/@ghostlygawd/codeweb): @ghostlygawd/codeweb',
-    '- [MCP registry entry](https://registry.modelcontextprotocol.io/v0/servers?search=codeweb): io.github.GhostlyGawd/codeweb',
+    ...llms.sources.map((l) => `- ${copy(l)}`),
     '',
   ].join('\n'));
 }
@@ -429,12 +524,12 @@ const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fil
 <rect x="22.9" y="11.4" width="4.2" height="9.2" fill="#c6f24e"/>
 </svg>`;
 
-function copyDir(srcDir, pattern) {
-  if (!existsSync(srcDir)) return;
-  for (const f of readdirSync(srcDir).sort()) {
-    if (pattern.test(f)) copyFileSync(join(srcDir, f), join(ASSETS, f));
-  }
-}
+// UX-28: assets/ used to receive every file in assets/brand and assets/screens, so 1.4 MB that no
+// page loads (banner.png, axios-blast-radius.png, …) deployed with each build. Now the build
+// writes its generated assets, then copies only the files a built page or the stylesheet points
+// at, and removes anything else from assets/.
+const ASSET_SOURCES = [join(SITE, 'assets'), join(ROOT, 'assets', 'brand'), join(ROOT, 'assets', 'screens')];
+const assetSource = (name) => ASSET_SOURCES.map((d) => join(d, name)).find((p) => existsSync(p));
 
 function liveMapData(graph) {
   const degree = new Map(graph.nodes.map(n => [n.id, 0]));
@@ -460,18 +555,46 @@ function liveMapData(graph) {
   return { domains, nodes: selected.map(n => ({id: n.id, l: n.label, f: n.file, d: domains.indexOf(n.domain), loc: n.loc})), edges };
 }
 
+/** Writes the generated assets; returns their names. */
 function buildAssets() {
   // one same-origin stylesheet, cached across pages — design system in one place
   writeFileSync(join(ASSETS, 'site.css'), `${readSite('tokens.css')}\n${readSite('styles.css')}`);
   writeFileSync(join(ASSETS, 'favicon.svg'), FAVICON);
-  copyDir(join(SITE, 'assets'), /\.(js|woff2|ttf)$/);   // interactive engine + self-hosted fonts — same-origin, zero-dep
-  const demoGraph = JSON.parse(read(join(ROOT, 'docs', 'demo', 'axios.graph.json')));
-  const liveScript = readSite('assets', 'livemap.js').replace('/* CODEWEB_LIVE_DATA */ null', JSON.stringify(liveMapData(demoGraph)));
+  const liveScript = readSite('assets', 'livemap.js').replace('/* CODEWEB_LIVE_DATA */ null', JSON.stringify(liveMapData(DEMO_GRAPH)));
   writeFileSync(join(ASSETS, 'livemap.js'), liveScript);
-  copyDir(join(ROOT, 'assets', 'brand'), /\.(svg|png|jpg)$/);
-  copyDir(join(ROOT, 'assets', 'screens'), /\.png$/);
-  const og = join(ROOT, 'assets', 'brand', 'social-preview.jpg');
-  if (existsSync(og)) copyFileSync(og, join(ASSETS, 'og.jpg'));
+  copyFileSync(OG_SOURCE, join(ASSETS, 'og.jpg'));
+  return ['site.css', 'favicon.svg', 'livemap.js', 'og.jpg'];
+}
+
+/** Asset names the built pages, the demo and the stylesheet point at. */
+function referencedAssets() {
+  const names = new Set();
+  const own = (url) => !/^[a-z]+:/i.test(url) || url.startsWith(BASE);
+  const htmlFiles = readdirSync(DOCS).filter((f) => f.endsWith('.html')).map((f) => join(DOCS, f));
+  const demo = join(DOCS, 'demo', 'index.html');
+  if (existsSync(demo)) htmlFiles.push(demo);
+  for (const file of htmlFiles) {
+    for (const [, value] of read(file).matchAll(/\s(?:src|href|srcset|content)="([^"]+)"/g)) {
+      for (const url of value.split(',').map((c) => c.trim().split(/\s+/)[0])) {
+        const m = own(url) && url.match(/(?:^|\/)assets\/([\w.-]+\.[a-z0-9]+)$/i);
+        if (m) names.add(m[1]);
+      }
+    }
+  }
+  for (const [, url] of read(join(ASSETS, 'site.css')).matchAll(/url\("?([\w.-]+\.[a-z0-9]+)"?\)/gi)) names.add(url);
+  return names;
+}
+
+function copyReferencedAssets(generated) {
+  const keep = new Set(generated);
+  for (const name of [...referencedAssets()].sort()) {
+    if (keep.has(name)) continue;
+    const src = assetSource(name);
+    if (!src) throw new Error(`build: a page references assets/${name}, which no asset source provides`);
+    copyFileSync(src, join(ASSETS, name));
+    keep.add(name);
+  }
+  for (const f of readdirSync(ASSETS)) if (!keep.has(f)) rmSync(join(ASSETS, f), { recursive: true });
 }
 
 // ---------------------------------------------------------------- wrap demo
@@ -488,7 +611,7 @@ function injectDemoNav() {
   // regenerated demo carries the template's LINKED wordmark (C3) — normalize that too.
   html = html.replace(/<!--cw-nav-->[\s\S]*?<!--\/cw-nav-->/, '<b>codeweb</b>')
     .replace(/<!--cw-nav-->[\s\S]*?Research<\/a>/, '<b>codeweb</b>') // pre-terminator format
-    .replace(/<b><a href="https:\/\/github\.com\/GhostlyGawd\/codeweb"[^>]*>codeweb<\/a><\/b>/, '<b>codeweb</b>');
+    .replace(/<b><a href="https:\/\/github\.com\/codeweb-hq\/codeweb"[^>]*>codeweb<\/a><\/b>/, '<b>codeweb</b>');
   if (html.includes(MARKER)) return false;
   // weave links into the report's existing 48px top bar — no layout disruption on the full-viewport app.
   // CRO C3: the demo is the property's peak-conviction surface — it finally carries the one ask,
@@ -512,17 +635,17 @@ function injectDemoNav() {
     .replace(/^<meta (property="og:|name="(description|twitter:))[^\n]*\n?/gm, '')
     .replace(/^<link rel="canonical"[^\n]*\n?/gm, '')
     .replace(/<title>[^<]*<\/title>/,
-      `<!--cw-head--><title>Live demo — axios call graph, mapped by codeweb</title>
-<meta name="description" content="Click around a real codeweb map: axios, 278 product symbols across 7 domains — findings, force graph, treemap, and coupling matrix. Built read-only by the deterministic pipeline.">
+      `<!--cw-head--><title>${esc(copy(product.demo.title))}</title>
+<meta name="description" content="${escAttr(copy(product.demo.description))}">
 <link rel="canonical" href="${BASE}demo/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codeweb">
-<meta property="og:title" content="Live demo — axios, mapped by codeweb">
-<meta property="og:description" content="A real interactive codeweb map of axios: 278 product symbols, 7 domains, body-confirmed duplication findings. No mockups.">
+<meta property="og:title" content="${escAttr(copy(product.demo.ogTitle))}">
+<meta property="og:description" content="${escAttr(copy(product.demo.ogDescription))}">
 <meta property="og:url" content="${BASE}demo/">
 <meta property="og:image" content="${BASE}assets/og.jpg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="${escAttr(OG_SIZE.width)}">
+<meta property="og:image:height" content="${escAttr(OG_SIZE.height)}">
 <meta property="og:image:alt" content="codeweb — interactive call-graph map of a codebase">
 <meta name="twitter:card" content="summary_large_image"><!--/cw-head-->`);
   writeFileSync(p, html);
@@ -532,11 +655,12 @@ function injectDemoNav() {
 // ---------------------------------------------------------------- run
 function main() {
   mkdirSync(ASSETS, { recursive: true });
-  buildAssets();
+  const generated = buildAssets();
   let n = 0;
   for (const p of PAGES) if (buildPage(p)) n++;
   emitCrawlFiles(); // F6: robots.txt + sitemap.xml, derived from the same PAGES table
   const wrapped = [injectDemoNav() && 'demo'].filter(Boolean);
+  copyReferencedAssets(generated); // UX-28: after every page exists, so the scan sees them all
   process.stdout.write(`codeweb site: built ${n} page(s) + assets into ${DOCS} (v${VERSION})\n`);
   if (wrapped.length) process.stdout.write(`  wrapped with shared nav: ${wrapped.join(', ')}\n`);
 }

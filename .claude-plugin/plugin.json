@@ -6,14 +6,14 @@
     "name": "GhostlyGawd",
     "email": "141867403+GhostlyGawd@users.noreply.github.com"
   },
-  "homepage": "https://github.com/GhostlyGawd/codeweb",
-  "repository": "https://github.com/GhostlyGawd/codeweb",
+  "homepage": "https://github.com/codeweb-hq/codeweb",
+  "repository": "https://github.com/codeweb-hq/codeweb",
   "hooks": "./hooks/hooks.json",
   "mcpServers": {
     "codeweb": {
       "command": "node",
       "args": [
-        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-server.mjs"
+        "${CLAUDE_PLUGIN_ROOT}/bin/codeweb-mcp.mjs"
       ]
     }
   },

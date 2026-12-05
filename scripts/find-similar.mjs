@@ -24,7 +24,7 @@ import { structuralShingles } from './lib/skeleton.mjs'; // F6: Type-2 (rename-i
 import { loadSimilarIndex } from './lib/similar-index.mjs'; // finding 16: map-time shingle sets — zero source reads on the hot path
 
 const USAGE = 'usage: find-similar.mjs <graph.json> (--body <file> | --stdin | --signature "<text>") [--k N] [--structural] [--json]';
-import { die, emitJson, finish, loadGraph, sourceReader, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, loadGraph, sourceReader, parseArgs, rejectExtra } from './lib/cli.mjs';
 
 // finding 24: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy, --help included.
 const { opts, pos } = parseArgs(process.argv.slice(2), {
@@ -46,6 +46,7 @@ const shg = structural ? (s) => structuralShingles(s, K) : (s) => shingles(s, K)
 const sources = [body != null, stdin, signature != null].filter(Boolean).length;
 if (sources !== 1) die(USAGE, 2);
 
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 const root = graph.meta?.root || null;

@@ -4,25 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Research, benchmarks &amp; the honest claim ledger — codeweb</title>
-<meta name="description" content="A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, and what is a null result.">
+<meta name="description" content="A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, what is a null result, and what is withdrawn until re-measured.">
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codeweb">
 <meta property="og:title" content="codeweb — the evidence">
-<meta property="og:description" content="A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, and what is a null result.">
+<meta property="og:description" content="A pre-registered effectiveness study (32 checks, all 32 passing), an efficiency pilot, and an honest claim ledger: what is validated, what is preliminary, what is a null result, and what is withdrawn until re-measured.">
 <meta property="og:url" content="https://codeweb-hq.github.io/codeweb/research.html">
 <meta property="og:image" content="https://codeweb-hq.github.io/codeweb/assets/og.jpg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="1774">
+<meta property="og:image:height" content="887">
 <meta property="og:image:alt" content="codeweb — interactive call-graph map of a codebase">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="google-site-verification" content="XtDZ8jymdrgm7ImH0L2hdtJ9Axy_B-9EnzLZk9pUMkQ">
 <meta name="theme-color" content="#060608">
 <link rel="canonical" href="https://codeweb-hq.github.io/codeweb/research.html">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.1","description":"Deterministic call/import graph of your codebase — 28 MCP tools for coding agents plus a self-contained interactive map. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/GhostlyGawd/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/GhostlyGawd/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"codeweb","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux (Node.js >= 22)","softwareVersion":"0.16.0","description":"See what your AI edits affect. Structural checks for AI code changes. Trace callers before an edit. Check changes for new dependency cycles, body-confirmed duplication, and lost callers. Local static analysis supplies 28 MCP tools and a supporting report. No LLM in the checks. A passing result does not prove the program works. Runs entirely locally; reads code, never executes it.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","codeRepository":"https://github.com/codeweb-hq/codeweb","url":"https://codeweb-hq.github.io/codeweb/","sameAs":["https://github.com/codeweb-hq/codeweb","https://www.npmjs.com/package/@ghostlygawd/codeweb"]}</script>
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <svg class="cw-grain" width="100%" height="100%" aria-hidden="true"><filter id="cwg"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0"/></filter><rect width="100%" height="100%" filter="url(#cwg)"/></svg>
 <i class="cw-fr tl"></i><i class="cw-fr tr"></i><i class="cw-fr bl"></i><i class="cw-fr br"></i>
 <header class="site-nav">
@@ -43,7 +44,7 @@
       </div>
     </details>
     <a class="nav-ghost" href="demo/">Live demo</a>
-    <a class="btn" href="https://github.com/GhostlyGawd/codeweb" rel="noopener">GitHub</a>
+    <a class="btn" href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
   </div>
 </header>
 
@@ -57,19 +58,19 @@
     </div>
     <div class="stat-strip">
       <div class="stat">
-        <div class="num">126×</div>
-        <div class="label">smaller measured context size than a simulated graph-assisted grep loop; not total session savings</div>
-        <div class="src">oracle-ab.json</div>
-      </div>
-      <div class="stat">
-        <div class="num">~490k</div>
-        <div class="label">answers verified against independent implementations, 0 disagreements</div>
-        <div class="src">correctness-query.json</div>
-      </div>
-      <div class="stat">
         <div class="num">44% → 74%</div>
-        <div class="label">of a function's callers found by AI agents — grep vs codeweb, same context budget (v0.9.0 pilot)</div>
+        <div class="label">of a function's callers found by AI agents — grep vs codeweb, similar total token cost (v0.9.0 pilot, 4 tasks)</div>
         <div class="src">efficiency-pilot.reps5-v090.json</div>
+      </div>
+      <div class="stat">
+        <div class="num">1 digest</div>
+        <div class="label">per repo across 20 runs on all 6 pinned repos — the same input always yields the same graph</div>
+        <div class="src">determinism.json</div>
+      </div>
+      <div class="stat">
+        <div class="num">0 violations</div>
+        <div class="label">edit-safety pre-flight against the real gate verdict, 10,000 ops + 120 CLI trials</div>
+        <div class="src">edit-safety.json</div>
       </div></div>
     <p class="figcap" style="margin-top:var(--s-3)">Receipts are frozen files, not live counters: the ledger below was last re-baselined 2026-07-23, and the efficiency pilot ran on v0.9.0. Every claim links its committed source.</p>
   </div>
@@ -97,7 +98,7 @@
       <h2>Every claim, with its number, sample, and source</h2>
       <p class="lead">Tagged honestly: <span class="chip chip-validated">Validated</span> stands on pre-registered checks against oracles; <span class="chip chip-preliminary">Preliminary</span> is a fresh pilot signal; <span class="chip chip-null">Null</span> is a result that did not move — published anyway.</p>
     </div>
-    <table class="ledger">
+    <table class="ledger" tabindex="0">
     <thead><tr><th>Claim</th><th>Result</th><th>Sample</th><th>Evidence</th><th>Status</th></tr></thead>
     <tbody>
       <tr>
@@ -109,10 +110,10 @@
       </tr>
       <tr>
         <td class="claim">Blast-radius context-size comparison with simulated recursive grep</td>
-        <td class="num">~1KB/call vs ~130KB (126x), grep loop simulated generously (graph-assisted frontier)</td>
-        <td class="muted">30 vite symbols, mean impact 18 symbols</td>
+        <td class="num">Withdrawn until re-measured (CHARTER R4): the recorded run cannot be reproduced</td>
+        <td class="muted">—</td>
         <td class="src">oracle-ab.json</td>
-        <td><span class="chip chip-validated">Validated</span></td>
+        <td><span class="chip chip-withdrawn">Withdrawn</span></td>
       </tr>
       <tr>
         <td class="claim">Byte-deterministic pipeline</td>
@@ -130,10 +131,10 @@
       </tr>
       <tr>
         <td class="claim">Cycles, impact, callers, callees, context match independent oracles</td>
-        <td class="num">0 disagreements</td>
-        <td class="muted">~490k comparisons</td>
+        <td class="num">Withdrawn until re-measured (CHARTER R4): the receipt does not reproduce at HEAD</td>
+        <td class="muted">—</td>
         <td class="src">correctness-query.json</td>
-        <td><span class="chip chip-validated">Validated</span></td>
+        <td><span class="chip chip-withdrawn">Withdrawn</span></td>
       </tr>
       <tr>
         <td class="claim">Edit-safety pre-flight predicts the real gate verdict</td>
@@ -172,7 +173,7 @@
       </tr>
       <tr>
         <td class="claim">Sub-quadratic scaling</td>
-        <td class="num">exponent b=0.34, CI [0.11, 0.57]</td>
+        <td class="num">exponent b=0.34, CI [0.11, 0.57] (fit range 100–3,215 symbols, warm; the small end is startup-dominated, so do not extrapolate — large-repo timings are in scale-typescript.json)</td>
         <td class="muted">100–3,215 symbols</td>
         <td class="src">performance.json</td>
         <td><span class="chip chip-validated">Validated</span></td>
@@ -201,13 +202,13 @@
       <tr>
         <td class="claim">Agent caller-discovery recall on budgeted responses (vs grep) — the current run</td>
         <td class="num">+0.310 ± 0.039 recall (all 5 reps positive), precision +0.234 ± 0.080</td>
-        <td class="muted">5 engine-frozen reps, v0.9.0, budgeted treatment (MCP-parity)</td>
+        <td class="muted">4 tasks × 5 engine-frozen reps, v0.9.0 pilot, budgeted treatment (MCP-parity)</td>
         <td class="src">efficiency-pilot.reps5-v090.json</td>
         <td><span class="chip chip-preliminary">Preliminary</span></td>
       </tr>
       <tr>
         <td class="claim">Agent runtime tokens / tool-calls on budgeted responses (vs grep) — the current run</td>
-        <td class="num">a wash: totalTokens −84k ± 381k, toolCalls +0.95 ± 3.6 — equal cost, reported plainly</td>
+        <td class="num">a wash: totalTokens −84k ± 381k, toolCalls +0.95 ± 3.6 — similar total token cost (difference within noise), reported plainly</td>
         <td class="muted">5 reps, 39/39 agents joined from transcripts</td>
         <td class="src">efficiency-pilot.usage-v090.json</td>
         <td><span class="chip chip-null">Null (honest)</span></td>
@@ -242,7 +243,7 @@
       </tr>
     </tbody>
   </table>
-    <p class="figcap" style="margin-top:var(--s-4)">Sources are files under <code>bench/results/</code> and <code>bench/experiments/</code> in the repository. <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench" rel="noopener">Browse the raw data →</a></p>
+    <p class="figcap" style="margin-top:var(--s-4)">Sources are files under <code>bench/results/</code> and <code>bench/experiments/</code> in the repository. <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench" rel="noopener">Browse the raw data →</a></p>
   </div>
 </section>
 
@@ -251,8 +252,8 @@
     <div class="split">
       <div>
         <span class="eyebrow">The efficiency pilot</span>
-        <h2>Frontier agents find more, at equal cost</h2>
-        <p>On a caller-discovery micro-benchmark against a grep baseline — engine frozen, treatment consuming the <strong>budgeted</strong> responses agents actually receive over MCP — codeweb improved a frontier agent's recall by <strong>+0.310 ± 0.039</strong> (every one of the 5 reps positive) and precision by <strong>+0.234 ± 0.080</strong>, at <strong>equal token cost</strong> (v0.9.0).</p>
+        <h2>Frontier agents find more, at similar total token cost</h2>
+        <p>On a caller-discovery micro-benchmark against a grep baseline — engine frozen, treatment consuming the <strong>budgeted</strong> responses agents actually receive over MCP — codeweb improved a frontier agent's recall by <strong>+0.310 ± 0.039</strong> (every one of the 5 reps positive) and precision by <strong>+0.234 ± 0.080</strong>, at <strong>similar total token cost</strong> (v0.9.0 pilot, 4 tasks; the token difference was within noise).</p>
         <p class="muted">Runtime tokens and tool-calls were a wash — reported plainly, not rounded up. The mechanism is deterministic: fixing import-alias and member-access resolution took axios <code>AxiosError</code>'s recovered callers from 1 to 20 — no model involved. We label the pilot preliminary because grading is strict at the symbol level. One target regressed (flask, a Python import-edge gap) — since bisected to a real extractor regression and fixed (Spec Q, closed): the same pre-flight now finds every truth site.</p>
       </div>
       <div class="callout callout-good">
@@ -295,10 +296,10 @@
       <h2>What we deliberately don't claim</h2>
       <p class="lead">The fastest way to lose trust is to overstate. Here's where we hold back, and the precise claim we make instead.</p>
     </div>
-    <div class="callout honesty"><ul><li><strong>"Finds all clones / 100% recall"</strong> → High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 synthetic, 0.98 on real axios) — it deliberately drops ambiguous edges because a false positive costs more than a miss.</li><li><strong>"Replaces human review"</strong> → It produces candidate lists and shows which merges are cycle-safe to apply — a structural pre-flight, not a semantic verdict.</li><li><strong>"Agents provably edit better"</strong> → It improves caller-discovery recall (+0.31, all reps positive) at equal token cost on the budgeted responses agents receive (v0.9.0). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly.</li><li><strong>"100% deterministic"</strong> → Byte-deterministic, set-valued output — one digest across 20 runs per repo for nodes, edges, domains, and overlaps.</li><li><strong>"Sub-second every time"</strong> → Typical query ~43–50 ms; worst-case p95 51.9 ms on 3,215 symbols, where Node startup (~29 ms) dominates.</li><li><strong>"Beats commercial tools"</strong> → We compare only to stated, reproducible baselines (name-matching, lexical, random, the legacy fallback) — no head-to-head against tools we can't reproduce.</li></ul></div>
+    <div class="callout honesty"><ul><li><strong>"Finds all clones / 100% recall"</strong> → High-precision, body-confirmed overlap on the clones it surfaces (F1 1.0 on synthetic planted clones; on real axios, 3 of 3 reported findings are true duplicates — precision 1.0, 95% CI 0.44–1.0, labeled by an AI agent (Claude), not a human) — it deliberately drops ambiguous edges because a false positive costs more than a miss.</li><li><strong>"Replaces human review"</strong> → It produces candidate lists and shows which merges are cycle-safe to apply — a structural pre-flight, not a semantic verdict.</li><li><strong>"Agents provably edit better"</strong> → It improves caller-discovery recall (+0.31, all reps positive) at similar total token cost (difference within noise) on the budgeted responses agents receive (v0.9.0 pilot, 4 tasks). An earlier run on a different base model also showed ~34% fewer steps; that savings did not replicate, and we say so. The full edit-quality A/B (H18) was a null on clean tasks — a floor effect, reported honestly.</li><li><strong>"100% deterministic"</strong> → Byte-deterministic, set-valued output — one digest across 20 runs per repo for nodes, edges, domains, and overlaps.</li><li><strong>"Sub-second every time"</strong> → Typical query ~43–50 ms; worst-case p95 51.9 ms on 3,215 symbols, where Node startup (~29 ms) dominates.</li><li><strong>"Beats commercial tools"</strong> → We compare only to stated, reproducible baselines (name-matching, lexical, random, the legacy fallback) — no head-to-head against tools we can't reproduce.</li></ul></div>
     <div class="btn-row" style="margin-top:var(--s-6)">
-      <a class="btn btn-primary" href="https://github.com/GhostlyGawd/codeweb/tree/main/bench" rel="noopener">Browse the benchmarks</a>
-      <a class="btn" href="https://github.com/GhostlyGawd/codeweb/tree/main/bench/results" rel="noopener">Inspect the raw results</a>
+      <a class="btn btn-primary" href="https://github.com/codeweb-hq/codeweb/tree/main/bench" rel="noopener">Browse the benchmarks</a>
+      <a class="btn" href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Inspect the raw results</a>
     </div>
   </div>
 </section>
@@ -308,10 +309,10 @@
     <h2>Reproduce the checks</h2>
     <p>The qualitative Graphify comparison is dated and cites primary sources. It makes no measured performance claim.</p>
     <ul>
-      <li><a href="https://github.com/GhostlyGawd/codeweb/blob/main/docs/graphify-comparison.md">Compare CodeWeb and Graphify</a></li>
-      <li><a href="https://github.com/GhostlyGawd/codeweb/blob/main/docs/guides/product-clarity-demo.md">Run the technical demo and recording script</a></li>
-      <li><a href="https://github.com/GhostlyGawd/codeweb/blob/main/docs/guides/product-clarity-pilot.md">Run the five-participant pilot</a></li>
-      <li><a href="https://github.com/GhostlyGawd/codeweb/blob/main/docs/guides/product-clarity-case-study.md">Record a maintainer decision</a></li>
+      <li><a href="https://github.com/codeweb-hq/codeweb/blob/main/docs/graphify-comparison.md">Compare CodeWeb and Graphify</a></li>
+      <li><a href="https://github.com/codeweb-hq/codeweb/blob/main/docs/guides/product-clarity-demo.md">Run the technical demo and recording script</a></li>
+      <li><a href="https://github.com/codeweb-hq/codeweb/blob/main/docs/guides/product-clarity-pilot.md">Run the five-participant pilot</a></li>
+      <li><a href="https://github.com/codeweb-hq/codeweb/blob/main/docs/guides/product-clarity-case-study.md">Record a maintainer decision</a></li>
     </ul>
     <p>These protocols support future research. They do not establish participant results, repeat use, or accepted maintainer findings.</p>
   </div>
@@ -328,32 +329,32 @@
         <p>Structural checks for AI code changes.</p>
       </div>
       <div class="footer-col">
-        <h5>Product</h5>
+        <h2>Product</h2>
         <a href="product.html">Features</a>
         <a href="demo/">Live demo</a>
         <a href="start.html">Get started</a>
         <a href="changelog.html">Changelog</a>
       </div>
       <div class="footer-col">
-        <h5>Proof</h5>
+        <h2>Proof</h2>
         <a href="research.html">Research</a>
         <a href="compare.html">Compare with grep</a>
         <a href="lsp.html">Compare with LSP</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench" rel="noopener">Benchmarks</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
+        <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench" rel="noopener">Benchmarks</a>
+        <a href="https://github.com/codeweb-hq/codeweb/tree/main/bench/results" rel="noopener">Raw results</a>
       </div>
       <div class="footer-col">
-        <h5>Project</h5>
-        <a href="https://github.com/GhostlyGawd/codeweb" rel="noopener">GitHub</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/releases" rel="noopener">Releases</a>
-        <a href="https://github.com/GhostlyGawd/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>
+        <h2>Project</h2>
+        <a href="https://github.com/codeweb-hq/codeweb" rel="noopener">GitHub</a>
+        <a href="https://github.com/codeweb-hq/codeweb/releases" rel="noopener">Releases</a>
+        <a href="https://github.com/codeweb-hq/codeweb/blob/main/LICENSE" rel="noopener">MIT License</a>
         <a href="support.html">Sponsor</a>
         <a href="boundary.html">Free forever</a>
         <a href="pricing.html">Teams pricing intent</a>
       </div>
     </div>
     <div class="footer-base">
-      <span>codeweb v0.16.1 · MIT · © 2026 <a href="https://github.com/GhostlyGawd">GhostlyGawd</a></span>
+      <span>codeweb v0.16.0 · MIT · © 2026 <a href="https://github.com/GhostlyGawd">GhostlyGawd</a></span>
       <span>Deterministic build · zero third-party requests on this page</span>
     </div>
   </div>

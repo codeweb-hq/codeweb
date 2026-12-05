@@ -4,11 +4,12 @@
 // on (a guarantee the subprocess tests cannot give) and locks the iterative-Tarjan + recursion
 // safety the reviewer flagged.
 
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeGraph, buildIndex, resolveSymbol, callersOf, calleesOf, impactOf, impactCountOf,
-  allBlastCounts, fileCycles, orphans, structuralRegressions,
+  allBlastCounts, fileCycles, orphans, structuralRegressions, isTestFile,
 } from '../scripts/lib/graph-ops.mjs';
 import { prng, randomGraph, randomOp, naiveApply } from './_proptest.mjs';
 
@@ -159,4 +160,12 @@ test('finding 9: allBlastCounts / impactCountOf agree with per-node impactOf on 
       assert.equal(impactCountOf(index, [id]), oracle, `case ${c}: impactCountOf(${id})`);
     }
   }
+});
+
+// T3.1: FooTest.<ext> naming covers every extension of a language that uses it, so a Kotlin
+// script test (FooTest.kts) is a test file like FooTest.kt.
+test('isTestFile: FooTest naming covers both Kotlin extensions', () => {
+  assert.equal(isTestFile('src/FooTest.kt'), true);
+  assert.equal(isTestFile('build/FooTest.kts'), true);
+  assert.equal(isTestFile('build/Contest.kts'), false);
 });

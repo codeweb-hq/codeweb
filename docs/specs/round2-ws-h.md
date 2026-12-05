@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-H — deep refactor finale: #40 orchestrator decomposition + #18b in-process hook extraction · hardened
 
 Effort **L**. Runs **last** (per round2-plan build order). Shared-file locks: `scripts/extract-symbols.mjs` may be touched only after WS-D lands; `hooks/post-edit-diff.mjs` only after WS-F lands. Prior art: prior-#25 (docs/perf-quality-review-2026-07-21.md:169) extracted the pure halves — `lib/masking.mjs`, `lib/lang-rules.mjs`, `lib/import-resolve.mjs` (the factory template) with in-process tests (`tests/lang-rules.test.mjs`). #40 is prior-#25's tracked residual; #18b consumes it.

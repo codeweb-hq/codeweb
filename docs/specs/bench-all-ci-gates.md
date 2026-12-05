@@ -1,3 +1,7 @@
+---
+status: done@v0.9.0
+---
+
 # Spec C: bench:all aggregator + CI benchmark gates + session-cost benchmark
 
 ## Problem

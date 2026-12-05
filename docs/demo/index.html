@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jU+EX1iER91VzZRKrzGOjSFh+XV8GWvdz0u1pM0fLNs='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--cw-head--><title>Live demo — axios call graph, mapped by codeweb</title>
-<meta name="description" content="Click around a real codeweb map: axios, 278 product symbols across 7 domains — findings, force graph, treemap, and coupling matrix. Built read-only by the deterministic pipeline.">
+<meta name="description" content="Click around a real codeweb map: axios, 280 symbols across 7 domains — findings, force graph, treemap, and coupling matrix. Built read-only by the deterministic pipeline.">
 <link rel="canonical" href="https://codeweb-hq.github.io/codeweb/demo/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="codeweb">
 <meta property="og:title" content="Live demo — axios, mapped by codeweb">
-<meta property="og:description" content="A real interactive codeweb map of axios: 278 product symbols, 7 domains, body-confirmed duplication findings. No mockups.">
+<meta property="og:description" content="A real interactive codeweb map of axios: 280 symbols, 7 domains, body-confirmed duplication findings. No mockups.">
 <meta property="og:url" content="https://codeweb-hq.github.io/codeweb/demo/">
 <meta property="og:image" content="https://codeweb-hq.github.io/codeweb/assets/og.jpg">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image:width" content="1774">
+<meta property="og:image:height" content="887">
 <meta property="og:image:alt" content="codeweb — interactive call-graph map of a codebase">
 <meta name="twitter:card" content="summary_large_image"><!--/cw-head-->
 <meta name="generator" content="codeweb v0.16.1">
@@ -288,7 +289,7 @@
   // folds to neutral, labels always carry identity. Lightness ordering survives every CVD type
   // by construction. The ramp lives in CSS vars (--n0..--n7): DOM surfaces reference the var,
   // the canvas resolves the same vars once per draw (cvColors) — both flip with the theme.
-  var domSlot = {};
+  var domSlot = Object.create(null);
   var SLOTS = 8;
   function slotOf(nm) { return nm in domSlot ? domSlot[nm] : -1; }
   function colorOf(nm) { var i = slotOf(nm); return i >= 0 ? 'var(--n' + i + ')' : 'var(--nX)'; }
@@ -668,7 +669,7 @@
   // ---------- MATRIX ----------
   function renderMatrix() {
     var v = document.getElementById('view-matrix');
-    var idx = {}; domainNames.forEach(function (d, i) { idx[d] = i; });
+    var idx = Object.create(null); domainNames.forEach(function (d, i) { idx[d] = i; });
     var M = domainNames.map(function () { return domainNames.map(function () { return 0; }); });
     AE.forEach(function (e) {
       var a = nodeById.get(e.from), b = nodeById.get(e.to); if (!a || !b) return;
@@ -834,7 +835,7 @@
     // repulsion could ONLY spread it by flinging nodes ±185k px). Positions are never persisted
     // (lastPos is in-memory), so layout stays a pure function of (graph, interaction sequence): a
     // symbol with its own lastPos replays continuity after a collapse; a genuinely new one hatches.
-    var SP = 38, domK = {};
+    var SP = 38, domK = Object.create(null);
     W.nodes.forEach(function (nd, i) {
       var self = lastPos.get(nd.id);
       if (self) { nd.x = self.x; nd.y = self.y; }                       // continuity: keep last known position
@@ -1331,7 +1332,7 @@
 <!-- CRO C3: the shared report is the warmest lead this product generates — one discreet,
      keyboard-reachable line (no banners, no modals: this artifact gets pasted into PRs). -->
 <div id="brandbar">
-  Mapped by codeweb — free, MIT, runs locally · <a href="https://github.com/GhostlyGawd/codeweb">get it for your repo →</a> · <a class="q" href="https://codeweb-hq.github.io/codeweb/product.html#ci-gate" title="fail a PR when an edit makes the structure worse">gate your PRs</a> · <a class="q" href="https://github.com/sponsors/GhostlyGawd" title="sponsoring supports the project">♥ sponsor</a>
+  Mapped by codeweb — free, MIT, runs locally · <a href="https://github.com/codeweb-hq/codeweb">get it for your repo →</a> · <a class="q" href="https://codeweb-hq.github.io/codeweb/product.html#ci-gate" title="fail a PR when an edit makes the structure worse">gate your PRs</a><span data-promo> · <a class="q" href="https://github.com/sponsors/GhostlyGawd" title="sponsoring supports the project">♥ sponsor</a></span>
 </div>
 </body>
 </html>

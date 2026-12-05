@@ -3,12 +3,12 @@
 The tables the code actually implements. When something here disagrees with `--help`, `--help`
 wins and this file has a bug — please report it.
 
-## Bins (`npm i -g @ghostlygawd/codeweb`, or `npx -y -p @ghostlygawd/codeweb <bin>`)
+## Bins (`npm i -g @ghostlygawd/codeweb`, or `npx -y -p @ghostlygawd/codeweb@0.16.0 <bin>`)
 
 | bin | what it runs | typical call |
 |---|---|---|
-| `codeweb` | map, setup, diagnostics, review, or PR gate | `codeweb .` — map the current repo into `./.codeweb/` |
-| `codeweb-mcp` | the MCP stdio server (28 read-only tools) | `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb codeweb-mcp` |
+| `codeweb` | map a repo, or run any command (`codeweb help` lists them) | `codeweb .` — map the current repo into `./.codeweb/` |
+| `codeweb-mcp` | the MCP stdio server (28 read-only tools) | `claude mcp add codeweb -- npx -y -p @ghostlygawd/codeweb@0.16.0 codeweb-mcp` |
 | `codeweb-query` | graph queries (`scripts/query.mjs`) | `codeweb-query --impact <symbol>` from a mapped repo |
 | `codeweb-diff` | the regression gate (`scripts/diff.mjs`) | `codeweb-diff before.json after.json` — exit 1 on a regression |
 
@@ -23,8 +23,9 @@ for "regression found").
 | `--target <label>` | display label stamped into the map |
 | `--out-dir <dir>` | artifact directory (default `<SRC>/.codeweb` — where MCP + hooks look) |
 | `--open` | open `report.html` when built |
-| `--serve` | after mapping, serve the workspace at `http://127.0.0.1:<port>` (localhost only) |
-| `--json` | one machine-readable result line on stdout (`{ws, symbols, actionable, reused, version}`); progress stays on stderr |
+| `--serve` | after mapping, serve the report at `http://127.0.0.1:<port>/report.html` (localhost only). It serves only `report.html` and `report.md` (404 for every other workspace file), answers only requests addressed to `127.0.0.1`, `localhost` or `[::1]` on that port, and returns 403 for any other `Host` |
+| `--port <n>` | with `--serve`: the port to serve on, a whole number from 0 to 65535 (default: a free port the system picks). Any other value stops the run with exit 2 before mapping. If that port is busy, the server prints one line naming it and the run stops with exit 2 |
+| `--json` | one machine-readable result line on stdout (`{ws, symbols, actionable, reused, version, analysis}`); progress stays on stderr |
 | `--full` | recompute every stage (skip the fragment memo + edge cache) |
 | `--allow-empty` | permit a target with no supported source (writes an empty map) |
 | `--stages through-overlap` | partial pipeline (skip optimize+report) — the trend fast path |
@@ -33,15 +34,45 @@ for "regression found").
 Streams: results (the `done ->` block, or the `--json` line) are **stdout**; stage progress and
 children's output are **stderr** — `codeweb . | grep mapped` and `codeweb . 2>/dev/null` both work.
 
+Every map result reports analysis completeness. The `--json` line always carries
+`analysis: {status, diagnosticCount, recallLimitCount}`. `status` is `incomplete` or
+`no-known-incompleteness`, read from `graph.meta.analysis`. `diagnosticCount` counts every known
+extraction limit, uncapped. `recallLimitCount` counts the dropped-call limits among them
+(`ambiguous-call-target`, `unresolved-identifier`, `unresolved-import`).
+
+An incomplete map appends one note to the stdout `mapped` line:
+` · analysis incomplete (N limits — see graph.meta.analysis.diagnostics; pre-existing limits do not block gates)`.
+With `--json`, the same note prints once on stderr.
+
+Gates block only on limits a change touches (see
+[Known incomplete extraction](#known-incomplete-extraction)). Other tools print their stderr
+notice at most once per run.
+
 ## Package subcommands
 
-Run these commands through an installed `codeweb` bin or replace `codeweb` with `npx -y @ghostlygawd/codeweb`.
+Run these commands through an installed `codeweb` bin or replace `codeweb` with `npx -y @ghostlygawd/codeweb@0.16.0`.
 Each subcommand supports `--help`.
+
+`codeweb help` lists every command. `codeweb help <command>` and `codeweb <command> --help` print
+that command's usage. `codeweb --version` (also `-v` or `version`) prints the package version.
+`codeweb-mcp --help` and `codeweb-mcp --version` print and exit without starting the server.
+
+Besides the commands below, every graph tool runs as `codeweb <tool>`: `query`, `explain`, `find`,
+`context-pack`, `diff`, `refresh`, `brief`, `stats`, `optimize`, `deadcode`, `hotspots`, `risk`,
+`campaign`, `reading-order`, `break-cycles`, `simulate-edit`, `codemod`, `find-similar`,
+`placement`, `fitness`, `annotate`, `coverage`, `trend`, `serve`, and `mcp` (the MCP server).
+
+A graph tool's first argument is an optional graph path. Without one, the tool uses `CODEWEB_WS`
+or the nearest `.codeweb/` above the current directory. `explain`, `context-pack`, and `find` read
+their first word as a graph only when it ends in `.json` or names an existing file.
+
+A tool given more arguments than it takes exits 2 and names the extra ones. A JSON file with
+neither `nodes` nor `meta` is not a map: tools exit 2 with `not a codeweb graph`.
 
 | Command | Required input | Result |
 |---|---|---|
 | `codeweb setup --client cursor` | `claude`, `cursor`, `windsurf`, `gemini`, or `codex` | Prints one client recipe without changing configuration; `--json` returns the recipe and steps |
-| `codeweb doctor --json` | A local map; optional `--graph <file>` | Checks runtime, local MCP initialization, graph presence, and recorded freshness |
+| `codeweb doctor --json` | A local map; optional target directory and `--graph <file>` | Checks runtime, local MCP initialization, graph presence, recorded freshness, version skew, and analysis completeness |
 | `codeweb doctor --client cursor --config .cursor/mcp.json` | Both flags for an explicit configuration check | Inspects only that file; does not execute its command or print its values |
 | `codeweb review .codeweb/graph.json --changed a.js --json --html review.html` | A graph and `--changed <file[:start-end],...>` or `--range <gitref>` | Reports changed symbols, affected callers, findings, coverage, and analysis limits |
 | `codeweb gate --base origin/main --target src` | A base git ref; full local history | Compares the base with the working tree and reports structural regressions |
@@ -49,15 +80,23 @@ Each subcommand supports `--help`.
 `review` accepts `--before <graph.json>` for a baseline and `--gate` to block on findings. Analysis states are `complete`, `incomplete`, or `stale` for the checks named in the report.
 A clean structural verdict does not prove runtime correctness. Unknown coverage stays unknown.
 
-`doctor --json` returns `ok`, named `pass`, `fail`, or `unknown` checks, and an unverified editor connection. Required failures or unknown freshness return exit 2.
+`doctor --json` returns `ok`, named `pass`, `fail`, `warn`, or `unknown` checks, `issues` with repair guidance, and an unverified editor connection. Required failures or unknown freshness return exit 2.
+
+The `version` and `analysis` checks are warnings and never fail doctor:
+
+- `version` warns when a PATH `codeweb` or `codeweb-mcp` belongs to another installed version, or when the graph records a different codeweb or scanner version (`graph.meta.codewebVersion`, `graph.meta.scannerVersion`).
+- `analysis` warns when the map has known extraction limits and gives their count.
+- The same conditions appear in `issues` as `version-skew`, `graph-version-skew`, and `graph-incomplete` warnings.
 Successful local diagnostics return exit 0. Use a caller query inside your client to check its connection.
 
-`gate --report-only` retains the regression verdict but returns exit 0 for a completed, validated finding. Usage errors, failed analysis, missing refs, and interruptions still fail.
+`gate --report-only` retains the regression verdict but returns exit 0 for a completed, validated finding, and for an inconclusive result caused only by pre-existing limits under `--on-incomplete fail`. Usage errors, failed analysis, change-scoped incompleteness, missing refs, and interruptions still fail.
+
+`gate --on-incomplete warn|fail` (env `CODEWEB_ON_INCOMPLETE`; the flag wins) controls pre-existing analysis limits outside the change. `warn`, the default, lists them in the digest without blocking. `fail` makes them block with exit 2. `diff` accepts the same flag.
 Blocking is the default. See [the gate guide](ci-gate.md) for Action inputs and output codes.
 
 ### Directories with a reserved name
 
-Bare `setup`, `doctor`, `review`, and `gate` select subcommands. To map a directory with one of these names, use an explicit path or the `--` delimiter:
+A bare command name (any name `codeweb help` lists, plus `help` and `version`) selects that command. To map a directory with one of these names, use an explicit path or the `--` delimiter:
 
 ```sh
 codeweb ./review
@@ -82,9 +121,10 @@ here (or anywhere else in codeweb) transmits anything.
 |---|---|
 | `CODEWEB_WS` | workspace override: tools read `$CODEWEB_WS/graph.json` instead of walking up to the nearest `.codeweb/` |
 | `CODEWEB_NO_STATS=1` | disable the local outcome ledger (`.codeweb/stats.json`) entirely — the privacy lever (also suppresses the upgrade lines below) |
-| `CODEWEB_NO_PROMO=1` | suppress every upgrade placement: the gate comment's org-dashboard line, the trend nudge at 5+ snapshots, and the sponsor ask. Attribution footers stay |
+| `CODEWEB_NO_PROMO=1` | suppress every upgrade placement and sponsor link: the gate comment's Teams line and sponsor link, the trend nudge at 5+ snapshots, the receipt's sponsor ask, and the report footer's sponsor link. Attribution footers stay |
 | `CODEWEB_ENGINE` | pin the extraction engine (`ts` \| `regex`) instead of auto-detection |
 | `CODEWEB_NO_AUTOREFRESH=1` | MCP server stops auto-refreshing stale graphs before answering |
+| `CODEWEB_ALLOW_PATHS` | extra directories, as absolute paths (separated by `:` on POSIX, `;` on Windows), that the MCP server accepts in path arguments (`graph`, `rules`, `before`, `after`, `target`, `out`). Relative entries are ignored. By default the server accepts only paths inside the roots the client declared; else inside `CLAUDE_PROJECT_DIR`; else inside its working directory when that is outside codeweb's install directory; else inside the directory the first `codeweb_map` target named (it must hold `.git` or a project manifest). A default of `/` or your home directory is never allowed implicitly |
 | `CODEWEB_MCP_TRACE=1` | MCP server logs queue lifecycle events (start/end/kill/skip-autorefresh) as NDJSON to stderr |
 | `CODEWEB_HOOK_INPROC=0` | post-edit hook falls back to the child-process extraction path (rollback lever) |
 | `CODEWEB_VERIFY_FRESHNESS=1` | re-verify stage-memo reuse against the sources instead of trusting stamps |
@@ -189,9 +229,12 @@ relevant tests. The existing exit codes remain 0 for no detected regressions,
 
 ## Setup diagnostics
 
-Run `codeweb --doctor --json` (or `node scripts/doctor.mjs --json`) to inspect the
-running installation without creating a map. An optional target directory checks
-that project's setup. The standalone script also accepts `--graph <path>`.
+`codeweb doctor`, `codeweb doctor <target>`, `codeweb --doctor [<target>]` and
+`node scripts/doctor.mjs [<target>]` run the same check. On the same state they
+return the same exit code, the same `ok` and the same JSON fields.
+
+The target defaults to the current directory. `doctor` also accepts `--graph <path>` and
+`--client <client> --config <file>`. None of them creates a map.
 
 The result includes package root, version, checkout/packaged origin, entrypoint,
 Node executable, and Codeweb executables found on PATH. Compare these paths when
@@ -201,17 +244,19 @@ is a snapshot, even when it shares the checkout's version number.
 Diagnostics report graph discovery, recorded source root, freshness, and optional
 parser availability. Parser probes check availability, not successful grammar
 initialization. Missing optional AST support is a warning; regex extraction
-remains available. Missing or invalid graph/source setup exits 2; stale or
-unstamped graphs produce warnings with repair guidance.
+remains available.
+
+A missing, invalid, empty, stale or unstamped graph, or an unavailable source
+root, exits 2 with repair guidance. Each required check that
+does not pass has a matching `error` issue, so `ok` is false exactly when
+`issues` has an error.
 
 Repair commands use explicit argument arrays in `issues[].command`, avoiding
 ambiguous quoting. Diagnostics never install dependencies, remap code, modify
 workspace artifacts, or contact a package registry.
 
-The package subcommand `codeweb doctor` additionally checks the local MCP handshake
-and optional explicit client configuration. Its required freshness checks can fail when
-source stamps are unavailable. The `codeweb --doctor` flag and explicit-target script
-form provide lightweight installation/map diagnostics; they do not verify a client connection.
+Every spelling also checks the local MCP handshake. A client connection stays
+unverified.
 
 ## Known incomplete extraction
 
@@ -225,6 +270,18 @@ An `incomplete` status includes an exact diagnostic count and at most 20 samples
 file, line, column, and masked-source evidence. Strings and comments are not copied
 into those samples. An unflagged graph does not prove complete syntax coverage.
 
+A bare call reaches another file's definition only with evidence in the calling file: an import or
+`require` binding the name, a star import of the defining file, or the language's package
+visibility. In Go that is the same directory; in Java and Kotlin, the same directory or an import.
+
+Resolution stays within the caller's language family and never reaches another class's method by
+bare name. It skips language builtins such as Go's `len` and Python's `open`. `.d.ts` files make
+no calls.
+
+A call to a repo name with no such evidence is left unwired and recorded as
+`unresolved-identifier`. A name imported from a file with no mapped definition of it is recorded as
+`unresolved-import`, and never falls back to a same-named definition elsewhere.
+
 JSX renders resolve through local declarations and supported imports. Known function values
 in callbacks, containers and handler registration produce `ref` edges; direct callers remain
 call-only. Impact follows call, inheritance and reference users transitively.
@@ -236,14 +293,32 @@ New evidence receipts use relation version 2 for reference-aware impact witnesse
 Version 1 records remain readable; reconciliation across analyzer versions is inconclusive
 and preserves the original receipt.
 
-Diff and review comparisons involving a diagnosed incomplete snapshot return
-`ok:false`, `status:"inconclusive"`, diagnostics in `analysis.completeness`, and exit 2.
+Diff, review and the CI gate scope completeness to the change. Each graph indexes every
+diagnostic in `meta.analysis.files` as `[code, line, key]`. The key hashes the code and masked
+evidence, so a line shift keeps its identity.
+
+A diagnostic blocks when it is new in the after snapshot, sits in a changed file (either
+snapshot), or sits in a changed symbol or one of its mapped callers and callees. A blocking result
+returns `ok:false`, `status:"inconclusive"` and exit 2. `analysis.completeness` lists the blocking
+diagnostics with a `reason`: `new`, `changed-file`, `changed-symbol`, `neighbor` or `removed`.
+
 Inspect the locations and callers in source; this result cannot establish a clean gate.
+`review --gate` is also inconclusive when no changed file is mapped.
+
+Diagnostics present in both snapshots outside the change appear in `analysis.preExistingLimits`
+with their count and samples, and do not block. Diagnostics in generated or vendored files are
+counted as `excluded` and never block.
+
+A dropped call (`ambiguous-call-target`, `unresolved-identifier` or `unresolved-import`) that
+persists outside the changed symbols is a recall limit, counted as `recallLimits`, even in a changed
+file. One that is new, removed, or inside a changed symbol blocks:
+the change added or removed a call the map cannot see.
+
 MCP preserves structured inconclusive results. Existing complete-baseline regressions
-return exit 1; a comparison with no detected regression or incompleteness returns 0.
+return exit 1; a comparison with no detected regression or change-scoped incompleteness returns 0.
 
 Diagnostics survive caches and refreshes. Both comparison snapshots matter: repairing
-the current source does not validate an incomplete baseline. Recover and inspect the
+a changed file does not validate its incomplete baseline. Recover and inspect the
 pre-edit source before starting a new baseline; never replace it merely to turn a
 failed comparison green. Skipped duplication checks and behavioral limits still apply.
 

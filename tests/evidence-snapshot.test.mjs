@@ -1,3 +1,4 @@
+import './helpers.mjs'; // T1.6 R7: the suite's shared temp HOME (never the real ~/.codeweb)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, statSync, utimesSync, symlinkSync, readdirSync, cpSync, appendFileSync } from 'node:fs';

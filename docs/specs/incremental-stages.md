@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Spec O: incremental downstream stages — recompute only what an edit touched
 
 ## Problem

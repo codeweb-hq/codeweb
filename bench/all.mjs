@@ -21,7 +21,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, rmSync, mkdirSync, mkdtempSync } from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve, dirname, delimiter } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 
@@ -63,24 +63,14 @@ const graph = JSON.parse(readFileSync(join(ws, 'graph.json'), 'utf8'));
 // (a CI runner measured 2.17x on a two-file fixture). Below the floor it reports null with the
 // reason, and the gate skips it — explicitly, never silently.
 //
-// The floor is applied to the baseline's WORK component (wall time minus this machine's own
-// process-startup cost), not to its raw wall time. A raw-ms floor conflates "the target is big
-// enough to measure" with "this machine is slow": on a shared windows runner a node spawn alone
-// costs ~300ms, so a two-file fixture cleared a raw 300ms floor on startup overhead alone and
-// repo-scale stage budgets were then applied to a 3-symbol graph — reporting jitter as
-// `stage optimize: 1.29x regex baseline > 1.2x`. Subtracting the measured spawn cost makes the
-// predicate mean what its comment always said, and cancels machine speed instead of encoding it.
-const BASELINE_FLOOR_MS = 300;
-// Median of a few bare `node -e ''` spawns: the irreducible cost every timed sample here pays.
-const spawnFloorMs = (() => {
-  const s = [];
-  for (let i = 0; i < 5; i++) {
-    const t0 = performance.now();
-    spawnSync(NODE, ['-e', ''], { encoding: 'utf8', env: ENV });
-    s.push(performance.now() - t0);
-  }
-  return Math.round(s.sort((a, b) => a - b)[Math.floor(s.length / 2)]);
-})();
+// The floor is a deterministic SIZE (symbols in the mapped graph), never a wall-clock quantity.
+// It was first a raw-ms floor on the baseline's wall time, then the same floor on wall time minus
+// a spawn median. Both read a slow moment as a big target: one preempted baseline sample on a
+// loaded machine turned a 3-symbol fixture "measurable", repo-scale budgets were applied to it,
+// and the contributor gate went red on jitter (QA-07, CLI-32). The self-map clears the floor on
+// every machine (1,573 symbols in the committed receipt, 1,933 at this change); a toy fixture
+// (3 symbols in tests/bench-all.test.mjs) clears it on none.
+const MEASURABLE_MIN_SYMBOLS = 1000;
 // finding 13(a): per-stage wall times from run.mjs's own `[run] <stage> done in Xms` stderr lines,
 // each gated as a factor of the regex-extract baseline. The previous only-timing-gate measured the
 // stage-REUSE path (which skips overlap/optimize entirely) — a 10x regression in any post-graph
@@ -91,20 +81,19 @@ const stageTimesOf = (stderr) => {
   return out;
 };
 const coldStages = stageTimesOf(cold.stderr);
-const baselineWorkMs = Math.max(0, regexBase.ms - spawnFloorMs);
-const measurable = baselineWorkMs >= BASELINE_FLOOR_MS;
+const measurable = graph.nodes.length >= MEASURABLE_MIN_SYMBOLS;
+const floorNote = `${graph.nodes.length} symbols < ${MEASURABLE_MIN_SYMBOLS}-symbol floor`;
 const factorOf = (ms) => (measurable && ms != null ? +(ms / regexBase.ms).toFixed(2) : null);
 const pipeline = {
   target: opt.target === ROOT ? 'codeweb (self)' : opt.target,
   symbols: graph.nodes.length, edges: graph.edges.length,
   coldMs: cold.ms, warmMs: warm.ms, stagesReused,
   regexExtractBaselineMs: regexBase.ms,
-  spawnFloorMs,
-  baselineWorkMs,
+  measurable,
   stageMs: coldStages,
   stageFactorsVsRegexBaseline: Object.fromEntries(Object.entries(coldStages).map(([k, v]) => [k, factorOf(v)])),
   warmFactorVsRegexBaseline: measurable ? +(warm.ms / regexBase.ms).toFixed(2) : null,
-  ...(measurable ? {} : { warmFactorNote: `target too small to measure (baseline ${regexBase.ms}ms − ${spawnFloorMs}ms spawn = ${baselineWorkMs}ms work < ${BASELINE_FLOOR_MS}ms floor) — the factor gates only at repo scale` }),
+  ...(measurable ? {} : { warmFactorNote: `target too small to measure (${floorNote}) — the factor gates only at repo scale` }),
 };
 
 // ---------------------------------------------------------------- advisors (finding 13(c))
@@ -147,7 +136,8 @@ const reqs = [
   // `graph` rides only the graph-taking tools; codeweb_diff is graphless (before/after only).
   ...CALLS.map(([name, args], i) => ({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name, arguments: name === 'codeweb_diff' ? args : { graph: gp, ...args } } })),
 ];
-const srv = spawnSync(NODE, [S('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, env: ENV, input: reqs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
+// MCP-09: the bench workspace and target can sit outside the server cwd — opt them in, as a user would.
+const srv = spawnSync(NODE, [S('mcp-server.mjs')], { encoding: 'utf8', maxBuffer: 1 << 28, env: { ...ENV, CODEWEB_ALLOW_PATHS: [ws, opt.target].join(delimiter) }, input: reqs.map((m) => JSON.stringify(m)).join('\n') + '\n' });
 const lines = (srv.stdout || '').split('\n').filter(Boolean);
 const byId = new Map();
 for (const l of lines) { try { const m = JSON.parse(l); if (m.id != null) byId.set(m.id, { m, bytes: Buffer.byteLength(l) }); } catch { /* counted below */ } }
@@ -247,7 +237,7 @@ else {
     breakCyclesMs: bc.ms,
     breakCyclesFactorVsRegexBaseline: factorOf(bc.ms),
     campaignMs: camp.status === 0 ? camp.ms : null,
-    ...(measurable ? {} : { factorNote: `baseline ${regexBase.ms}ms − ${spawnFloorMs}ms spawn = ${baselineWorkMs}ms work < ${BASELINE_FLOOR_MS}ms floor — factor gates only at repo scale` }),
+    ...(measurable ? {} : { factorNote: `${floorNote} — factor gates only at repo scale` }),
   };
 }
 
@@ -267,7 +257,7 @@ if (opt.gate) {
   // A skipped promise is not a kept one. The factor gates go quiet below the measurement floor by
   // design, so say which target was too small to judge — otherwise "all promises hold" reads
   // identically whether the factor budgets were enforced or silently inapplicable.
-  if (!measurable) console.log(`[bench:all] factor budgets NOT enforced: ${pipeline.target} baseline ${regexBase.ms}ms − ${spawnFloorMs}ms spawn = ${baselineWorkMs}ms work < ${BASELINE_FLOOR_MS}ms floor`);
+  if (!measurable) console.log(`[bench:all] factor budgets NOT enforced: ${pipeline.target} has ${floorNote}`);
   if (!session.allValidJson) violations.push('session: a response failed to parse or errored');
   if (session.totalTokensApprox > budgets.sessionTokensMax) violations.push(`session: ${session.totalTokensApprox} tokens > sessionTokensMax ${budgets.sessionTokensMax}`);
   for (const [tool, bytes] of Object.entries(perTool)) if (bytes > budgets.perToolBytesMax) violations.push(`tool ${tool}: ${bytes}B > perToolBytesMax ${budgets.perToolBytesMax}`);
@@ -294,7 +284,7 @@ if (opt.gate) {
   }
   // round 2, #23: the cyclic corpus must engage the cut machinery (cycles >= 1 — the acyclic-
   // corpus lesson) and break-cycles holds a factor promise there (skip-with-note below the
-  // BASELINE_FLOOR_MS rule, like every other factor).
+  // MEASURABLE_MIN_SYMBOLS rule, like every other factor).
   if (!cyclic.ok) violations.push(`cyclic corpus: ${cyclic.error || 'break-cycles failed'}`);
   else {
     if (!(cyclic.cycles >= 1)) violations.push(`cyclic corpus: ${cyclic.cycles} cycle(s) — the cut machinery did not engage`);

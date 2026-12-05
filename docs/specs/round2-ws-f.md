@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-F — MCP server & hooks (#29 #30 #31 #34 #25 #32 #33) · hardened
 
 Status: hardened (adversarial review pass done; spec frozen). Process: round2-plan.md §Per-finding; evidence → round2-evidence.md.

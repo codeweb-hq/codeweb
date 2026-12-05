@@ -1,0 +1,33 @@
+# ENG-29 (T5.5): the offline provenance test proves each vendored grammar matches the table and the
+# loader's pins, but a swapped grammar committed together with a matching row and pin would pass
+# it. This job downloads every upstream artifact (the @vscode/tree-sitter-wasm npm tarball, checked
+# against its registry integrity, and the tree-sitter org release assets) and compares digests.
+# It needs the network, so it runs weekly and on any change to the grammars or their pins rather
+# than in the default gate.
+name: grammar upstream
+on:
+  schedule:
+    - cron: '0 7 * * 1'   # Mondays 07:00 UTC
+  pull_request:
+    paths:
+      - 'scripts/grammars/**'
+      - 'scripts/lib/ts-engine.mjs'
+      - 'tests/grammar-provenance.test.mjs'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      # web-tree-sitter (optional) is needed for the ABI and embedded-name assertions
+      - run: npm ci
+      - name: Grammars match their upstream artifacts
+        env:
+          CODEWEB_NETWORK_TESTS: '1'
+        run: node --test tests/grammar-provenance.test.mjs

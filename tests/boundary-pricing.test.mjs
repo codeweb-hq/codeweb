@@ -15,8 +15,9 @@ import { join } from 'node:path';
 import { PLUGIN_ROOT } from './helpers.mjs';
 
 const read = (p) => readFileSync(join(PLUGIN_ROOT, p), 'utf8');
-/** The registered GitHub App's install flow — the one destination every Teams CTA must reach. */
-const INSTALL_URL = 'https://github.com/apps/codeweb-teams-dev/installations/new';
+/** The waitlist (CHARTER R5): watching the repo's releases. Release notes are the announcement
+ *  channel, so "Watch → Custom → Releases" is how a reader hears when Teams opens. */
+const WAITLIST_URL = 'https://github.com/codeweb-hq/codeweb';
 const src = { boundary: () => read('site/content/boundary.html'), pricing: () => read('site/content/pricing.html') };
 const built = { boundary: () => read('docs/boundary.html'), pricing: () => read('docs/pricing.html') };
 // Authored copy with markup and comments removed — what a reader actually sees.
@@ -74,34 +75,28 @@ test('the price is published as ratified INTENT, not as a live offer', () => {
   assert.match(page, /not (a live offer|for sale)|nothing is for sale/i, 'and says nothing is on sale yet');
 });
 
-test('the pricing page carries a Teams sign-up rail pointing at the real App install flow', () => {
-  // M1 shipped this as a labelled "coming soon" placeholder because the App did not exist yet.
-  // It does now (`codeweb-teams-dev`), so the rail is the live acquisition path: every CTA must
-  // reach GitHub's own install flow, and none may still advertise itself as unavailable.
+test('the pricing page carries a Teams waitlist, not an install button for a private app', () => {
+  // UX-08 / PRD-03: both CTAs once installed `codeweb-teams-dev`, a private development app that
+  // dead-ends a stranger at a login wall. Until Teams is public (R5) the rail is a waitlist: watch
+  // the repository's releases, where availability will be announced.
   const page = built.pricing();
-  const ctas = [...page.matchAll(/<a[^>]*data-cta="teams-install"[^>]*>([\s\S]*?)<\/a>/g)];
-  assert.ok(ctas.length >= 1, 'the sign-up/install CTA element must exist and be identifiable by data-cta="teams-install"');
-
+  const ctas = [...page.matchAll(/<a[^>]*data-cta="teams-waitlist"[^>]*>([\s\S]*?)<\/a>/g)];
+  assert.ok(ctas.length >= 1, 'the waitlist CTA must exist and be identifiable by data-cta="teams-waitlist"');
   for (const cta of ctas) {
     const href = /href="([^"]*)"/.exec(cta[0])?.[1] ?? '';
-    assert.equal(
-      href,
-      INSTALL_URL,
-      'a Teams CTA must land on the App install flow — a fragment or placeholder href is a dead end',
-    );
-    // The anchors are live and focusable, so aria-disabled would lie to assistive technology.
-    assert.doesNotMatch(cta[0], /aria-disabled/, 'a live CTA must not claim to be disabled');
-    assert.doesNotMatch(cta[1], /coming soon/i, 'the install is open — the placeholder wording must go');
+    assert.ok(href.startsWith(WAITLIST_URL), `a Teams CTA leads to the repository to watch, got ${href}`);
+    assert.match(cta[1], /waitlist|watch/i, 'the button says what it does');
   }
-  assert.match(page, /github app/i, 'the rail says what installing will mean');
+  assert.match(textOf(page).replace(/&nbsp;/g, ' '), /Watch\s*→\s*Custom\s*→\s*Releases/, 'the page says how to join: Watch → Custom → Releases');
+  assert.doesNotMatch(page, /data-cta="teams-install"|installations\/new/, 'no install CTA while Teams is not public');
+  assert.doesNotMatch(textOf(page), /install the (GitHub )?App/i, 'no copy invites an install that cannot complete');
 });
 
-test('the pricing page still separates the live install from the not-yet-live price', () => {
-  // The honesty risk of opening the CTA: a reader could take an installable App as a live offer.
-  // The price stays intent (VAL-GOV-007's ratified framing) even though the App is installable.
+test('the pricing page keeps the price as intent', () => {
   const page = textOf(built.pricing());
   assert.match(page, /not a live offer|nothing (on this page )?is for sale/i, 'the price is still not an offer');
   assert.doesNotMatch(page, /Installation opens when the service does/i, 'the pre-launch rail heading is superseded');
+  assert.doesNotMatch(page, /Early access/i, 'there is no early access to a service that is not public');
 });
 
 // ---- no fabricated rival claims -------------------------------------------------------------
@@ -147,12 +142,14 @@ test('no unreceipted number appears in the authored boundary/pricing copy', () =
 
 test('both pages are registered in the PAGES table as listed pages', () => {
   const build = read('site/build.mjs');
+  // T8.1 (UX-05): page titles and descriptions are claim strings, so they live in product.json.
+  const pages = JSON.parse(read('site/data/product.json')).pages;
   for (const slug of ['pricing', 'boundary']) {
     const row = new RegExp(`\\{ slug: '${slug}',[^\\n]*`).exec(build);
     assert.ok(row, `site/build.mjs PAGES has no ${slug} entry`);
     assert.doesNotMatch(row[0], /unlisted:\s*true/, `${slug} must be a listed page — unlisted drops it from nav and sitemap`);
-    assert.match(row[0], /title: [`'"]/, `${slug} needs a real title`);
-    assert.match(row[0], /description: [`'"]/, `${slug} needs a real description`);
+    assert.ok(pages[slug] && pages[slug].title, `${slug} needs a real title in product.json pages`);
+    assert.ok(pages[slug].description, `${slug} needs a real description in product.json pages`);
   }
 });
 

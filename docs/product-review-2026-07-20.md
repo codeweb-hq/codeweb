@@ -1,7 +1,7 @@
 # codeweb — Product Improvement Discovery
 
 > Historical review. For current implementation status, see the
-> [audit inventory](../reports/AUDIT-STATUS.md); for current guides, use the
+> [archived audit inventory](../reports/archive/README.md); for current guides, use the
 > [documentation index](README.md).
 
 > **Implementation addendum (2026-07-21):** all 15 findings below were built, in order, on this

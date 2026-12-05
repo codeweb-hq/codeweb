@@ -65,8 +65,8 @@ test('rollChangelog moves Unreleased into a dated version section', () => {
   const md = [
     '# Changelog', '', '## [Unreleased]', '', '### Added', '- a shiny new thing', '',
     '## [0.1.0] - 2026-01-01', '### Added', '- initial', '',
-    '[Unreleased]: https://github.com/GhostlyGawd/codeweb/compare/v0.1.0...HEAD',
-    '[0.1.0]: https://github.com/GhostlyGawd/codeweb/releases/tag/v0.1.0', '',
+    '[Unreleased]: https://github.com/codeweb-hq/codeweb/compare/v0.1.0...HEAD',
+    '[0.1.0]: https://github.com/codeweb-hq/codeweb/releases/tag/v0.1.0', '',
   ].join('\n');
   const out = rollChangelog(md, '0.2.0', '2026-02-02');
   assert.match(out, /## \[0\.2\.0\] - 2026-02-02/);
@@ -75,8 +75,8 @@ test('rollChangelog moves Unreleased into a dated version section', () => {
   const unreleasedBlock = out.split('## [0.2.0]')[0];
   assert.ok(!unreleasedBlock.includes('a shiny new thing'), 'item should leave Unreleased');
   assert.match(out, /## \[Unreleased\]\s*\n\s*_Nothing yet/, 'Unreleased is reset');
-  assert.match(out, /\[0\.2\.0\]: https:\/\/github\.com\/GhostlyGawd\/codeweb\/compare\/v0\.1\.0\.\.\.v0\.2\.0/);
-  assert.match(out, /\[Unreleased\]: https:\/\/github\.com\/GhostlyGawd\/codeweb\/compare\/v0\.2\.0\.\.\.HEAD/);
+  assert.match(out, /\[0\.2\.0\]: https:\/\/github\.com\/codeweb-hq\/codeweb\/compare\/v0\.1\.0\.\.\.v0\.2\.0/);
+  assert.match(out, /\[Unreleased\]: https:\/\/github\.com\/codeweb-hq\/codeweb\/compare\/v0\.2\.0\.\.\.HEAD/);
 });
 
 test('rollChangelog refuses an empty Unreleased', () => {
@@ -90,6 +90,24 @@ test('syncTargets rewrites version + tool count via backref-preserving subs', ()
   for (const [re, rep] of plugin.subs) s = s.replace(re, rep);
   assert.match(s, /"version": "9\.9\.9"/);
   assert.match(s, /42 MCP tools/);
+});
+
+test('version-sync sets marketplace metadata.version and never touches the plugin npm pin (T5.5)', () => {
+  // The pin is the version npm serves and only release-steps stamp-site moves it. Key order must
+  // not matter: here the plugin entry, with its pinned source.version, comes before metadata.
+  const target = syncTargets('9.9.9', 42).find((t) => t.file === '.claude-plugin/marketplace.json');
+  assert.ok(target, 'syncTargets owns marketplace.json');
+  const before = JSON.stringify({
+    name: 'codeweb',
+    plugins: [{ name: 'codeweb', source: { source: 'npm', package: '@ghostlygawd/codeweb', version: '0.16.0' } }],
+    metadata: { description: 'x', version: '0.1.0' },
+  }, null, 2) + '\n';
+  let after = before;
+  for (const [re, rep] of target.subs) after = after.replace(re, rep);
+  const m = JSON.parse(after);
+  assert.equal(m.metadata.version, '9.9.9');
+  assert.equal(m.plugins[0].source.version, '0.16.0', 'the npm pin is left alone');
+  assert.equal(after, before.replace('"version": "0.1.0"', '"version": "9.9.9"'), 'formatting and every other byte are preserved');
 });
 
 test('checkConsistency catches drift, applySync repairs it (round-trip)', () => {

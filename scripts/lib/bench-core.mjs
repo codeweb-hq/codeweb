@@ -13,6 +13,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
+import { confinedSourcePath } from './trust.mjs';
 import { createRequire } from 'node:module';
 import { runQuery } from './query-core.mjs';
 
@@ -84,6 +85,9 @@ export function makeTsOracle(ts, { srcRoot, graphRoot }) {
   };
   const ls = ts.createLanguageService(host, ts.createDocumentRegistry());
   const oracleFiles = (node) => {
+    // MCP-06/SEC-01: node.file is graph data — the confined rule (no absolute, `..` or symlinked
+    // path) decides whether it is read at all; the plain join stays the language-service file name.
+    if (!confinedSourcePath(graphRoot, node.file)) return null;
     const abs = join(graphRoot, node.file);
     const text = host.readFile(abs);
     if (!text) return null;

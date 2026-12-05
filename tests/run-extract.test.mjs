@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, PLUGIN_ROOT } from './helpers.mjs';
 
 const EXTRACT = script('extract-symbols.mjs');
 
@@ -89,6 +89,6 @@ test('RE-ERRORS: guard paths throw ExtractError, never exit the host process', a
     'missing path -> ExtractError(2)');
   await assert.rejects(() => runExtract({ path: '/no/such/tree/xyzzy' }), (e) => e.name === 'ExtractError' && e.code === 1 && /not found/.test(e.message),
     'missing tree -> ExtractError(1) not found');
-  await assert.rejects(() => runExtract({ path: process.cwd(), engine: 'bogus' }), (e) => e.name === 'ExtractError' && e.code === 2 && /unknown --engine/.test(e.message),
+  await assert.rejects(() => runExtract({ path: PLUGIN_ROOT, engine: 'bogus' }), (e) => e.name === 'ExtractError' && e.code === 2 && /unknown --engine/.test(e.message),
     'bad engine -> ExtractError(2)');
 });

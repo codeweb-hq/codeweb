@@ -20,7 +20,7 @@ import { runNode, tmpDir, cleanup, writeTree, script, PLUGIN_ROOT } from './help
 // N6 exercises Signal C (Type-3 near-miss clones), which only the AST tier produces — without the
 // optional web-tree-sitter the finding cannot exist on EITHER path, so the test must skip exactly
 // like the type3-clones suite does (IMPROVEMENTS.md #4: a fresh zero-dep clone ran red here).
-const hasEngine = existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm')) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
+const hasEngine = existsSync(join(PLUGIN_ROOT, 'scripts', 'grammars', 'tree-sitter-typescript.wasm.br')) && existsSync(join(PLUGIN_ROOT, 'node_modules', 'web-tree-sitter'));
 
 const RUN = script('run.mjs');
 

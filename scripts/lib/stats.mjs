@@ -8,10 +8,11 @@
 // concurrent writers are last-write-wins (counters may undercount under races — acceptable
 // for a receipt, documented here).
 
-import { readFileSync, unlinkSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { atomicWrite } from './cli.mjs'; // finding #42: crash-safe writes for the local receipts (bytes unchanged)
+import { safeWritePath, safeRemove } from './trust.mjs'; // SEC-06 (no symlink is followed); finding #42: crash-safe writes for the local receipts (bytes unchanged)
 import { placementsSuppressed } from './product-copy.mjs'; // D6: the placement levers live with the claim strings
+import { isStatsWorkspace } from './trust.mjs'; // MCP-05: the ledger lives only in a .codeweb workspace
 
 const statsPathOf = (graphPath) => join(dirname(graphPath), 'stats.json');
 const monthNow = () => new Date().toISOString().slice(0, 7);
@@ -29,7 +30,55 @@ function isoWeekNow() {
 
 /** Read the ledger beside a graph.json, or null. Never throws. */
 export function readStats(graphPath) {
-  try { return JSON.parse(readFileSync(statsPathOf(graphPath), 'utf8')); } catch { return null; }
+  try { return cleanLedger(JSON.parse(readFileSync(statsPathOf(graphPath), 'utf8'))); } catch { return null; }
+}
+
+// SEC-02: stats.json is local by contract, but `git add -f` can commit one, so what is read is
+// typed before anything renders it: months and weeks keyed by their date forms, counter names
+// codeweb itself writes (knownCounter), counts that are finite non-negative numbers, timestamps in
+// ISO form. Anything else is dropped (the writers read the raw file and keep what they find).
+const MONTH_KEY = /^\d{4}-\d{2}$/;
+const WEEK_KEY = /^\d{4}-W\d{2}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const isCount = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const isPlain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+function cleanLedger(s) {
+  if (!isPlain(s)) return null;
+  const out = {};
+  if (typeof s.since === 'string' && MONTH_KEY.test(s.since)) out.since = s.since;
+  out.months = {};
+  if (isPlain(s.months)) {
+    for (const [m, counters] of Object.entries(s.months)) {
+      if (!MONTH_KEY.test(m) || !isPlain(counters)) continue;
+      const c = {};
+      for (const [k, v] of Object.entries(counters)) if (knownCounter(k) && isCount(v)) c[k] = v;
+      out.months[m] = c;
+    }
+  }
+  if (isPlain(s.weeks)) {
+    out.weeks = {};
+    for (const [w, v] of Object.entries(s.weeks)) if (WEEK_KEY.test(w) && isCount(v)) out.weeks[w] = v;
+  }
+  for (const k of ['firstMapAt', 'lastMapAt', 'lastSessionAt', 'lastSponsorAskAt']) if (typeof s[k] === 'string' && ISO_TIME.test(s[k])) out[k] = s[k];
+  if (isCount(s.mapCount)) out.mapCount = s.mapCount;
+  return out;
+}
+
+/**
+ * MCP-05: the ledger to update, or null when nothing may be written. stats.json is written only
+ * beside a graph.json inside a .codeweb workspace, and never over a file that is not a ledger
+ * (unparseable, null, an array): a receipt must not destroy what it finds. create:false also
+ * refuses when no ledger exists yet.
+ */
+function ledgerForWrite(graphPath, { create = true } = {}) {
+  if (!isStatsWorkspace(graphPath)) return null;
+  let text;
+  try { text = readFileSync(statsPathOf(graphPath), 'utf8'); }
+  catch (e) { return e.code === 'ENOENT' && create ? { since: monthNow(), months: {} } : null; }
+  try {
+    const s = JSON.parse(text);
+    return s && typeof s === 'object' && !Array.isArray(s) && s.months && typeof s.months === 'object' && !Array.isArray(s.months) ? s : null;
+  } catch { return null; }
 }
 
 /** The JSON receipt payload: the ledger, or the empty-note shape. THE one place the empty note lives
@@ -42,7 +91,8 @@ export function receiptPayload(graphPath) {
 export function bump(graphPath, counter, n = 1) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath || !counter) return;
   try {
-    const s = readStats(graphPath) || { since: monthNow(), months: {} };
+    const s = ledgerForWrite(graphPath);
+    if (!s) return;
     const m = monthNow();
     if (!s.months[m]) s.months[m] = {};
     s.months[m][counter] = (s.months[m][counter] || 0) + n;
@@ -54,7 +104,7 @@ export function bump(graphPath, counter, n = 1) {
       const w = isoWeekNow();
       s.weeks[w] = (s.weeks[w] || 0) + n;
     }
-    atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
+    safeWritePath(statsPathOf(graphPath), JSON.stringify(s));
   } catch { /* a receipt must never break the tool */ }
 }
 
@@ -77,10 +127,10 @@ export function sponsorAskDue(graphPath) {
 export function recordSponsorAsk(graphPath) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath) return;
   try {
-    const s = readStats(graphPath);
+    const s = ledgerForWrite(graphPath, { create: false });
     if (!s) return;
     s.lastSponsorAskAt = new Date().toISOString();
-    atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
+    safeWritePath(statsPathOf(graphPath), JSON.stringify(s));
   } catch { /* a receipt must never break the tool */ }
 }
 
@@ -91,7 +141,8 @@ export function recordSponsorAsk(graphPath) {
 export function recordMap(graphPath) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath) return;
   try {
-    const s = readStats(graphPath) || { since: monthNow(), months: {} };
+    const s = ledgerForWrite(graphPath);
+    if (!s) return;
     const now = new Date().toISOString();
     if (!s.firstMapAt) s.firstMapAt = now;
     s.lastMapAt = now;
@@ -99,7 +150,7 @@ export function recordMap(graphPath) {
     const m = monthNow();
     if (!s.months[m]) s.months[m] = {};
     s.months[m].fullMaps = (s.months[m].fullMaps || 0) + 1;
-    atomicWrite(statsPathOf(graphPath), JSON.stringify(s));
+    safeWritePath(statsPathOf(graphPath), JSON.stringify(s));
   } catch { /* a receipt must never break the tool */ }
 }
 
@@ -119,12 +170,14 @@ const LABELS = [
 // card replaces it), 30-minute expiry, each file counts once. Same rules as the ledger it feeds:
 // local-only, fail-open, CODEWEB_NO_STATS=1 disables.
 const PENDING_TTL_MS = 30 * 60 * 1000;
-const pendingPathOf = (graphPath) => join(dirname(graphPath), 'pending-card.json');
+const PENDING_NAME = 'pending-card.json';
+const pendingPathOf = (graphPath) => join(dirname(graphPath), PENDING_NAME);
+const dropPending = (graphPath) => { try { safeRemove(dirname(graphPath), PENDING_NAME); } catch { /* receipt only */ } };
 
 /** Record the card's named caller files as the active pending set (replaces any previous). */
 export function recordPendingCard(graphPath, symbol, files) {
   if (process.env.CODEWEB_NO_STATS === '1' || !graphPath || !files || !files.length) return;
-  try { atomicWrite(pendingPathOf(graphPath), JSON.stringify({ t: Date.now(), symbol, files })); }
+  try { safeWritePath(pendingPathOf(graphPath), JSON.stringify({ t: Date.now(), symbol, files })); }
   catch { /* receipt only */ }
 }
 
@@ -137,13 +190,13 @@ export function correlateEdit(graphPath, editedRel) {
   try {
     const p = pendingPathOf(graphPath);
     const card = JSON.parse(readFileSync(p, 'utf8'));
-    if (Date.now() - card.t > PENDING_TTL_MS) { try { unlinkSync(p); } catch {} return; }
+    if (Date.now() - card.t > PENDING_TTL_MS) { dropPending(graphPath); return; }
     const ix = (card.files || []).indexOf(editedRel);
     if (ix === -1) return;
     card.files.splice(ix, 1);
     bump(graphPath, 'cardCallersFollowed');
-    if (card.files.length) atomicWrite(p, JSON.stringify(card));
-    else { try { unlinkSync(p); } catch {} }
+    if (card.files.length) safeWritePath(p, JSON.stringify(card));
+    else dropPending(graphPath);
   } catch { /* no pending card / unreadable — fine */ }
 }
 
@@ -151,10 +204,15 @@ export function correlateEdit(graphPath, editedRel) {
 // Bookkeeping counters that are NOT delivered value — the receipt line must stay a value
 // receipt (and run.mjs's first-contact `next:` block keys off the receipt being empty).
 const RECEIPT_SILENT = new Set(['fullMaps']);
+// Counters with no receipt label that still print by name (post-edit-diff's in-process fallback).
+const BOOKKEEPING = new Set(['hookInprocFallbacks']);
+// SEC-02: a counter NAME read from stats.json is repository text when the file is committed, so
+// the ledger keeps, and the receipt names, only the counters codeweb writes.
+const knownCounter = (k) => RECEIPT_SILENT.has(k) || BOOKKEEPING.has(k) || LABELS.some(([l]) => l === k);
 export function monthLine(counters) {
   if (!counters) return null;
   const parts = LABELS.filter(([k]) => counters[k] > 0).map(([k, f]) => f(counters[k]));
-  for (const k of Object.keys(counters)) if (!RECEIPT_SILENT.has(k) && !LABELS.some(([l]) => l === k) && counters[k] > 0) parts.push(`${counters[k]} ${k}`);
+  for (const k of BOOKKEEPING) if (counters[k] > 0) parts.push(`${counters[k]} ${k}`);
   return parts.length ? parts.join(' · ') : null;
 }
 

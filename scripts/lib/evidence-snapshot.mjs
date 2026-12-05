@@ -40,7 +40,7 @@ function readRegular(path) {
 }
 
 function inventory(root) {
-  const files = new Map(), directories = new Map(), entries = [], sourceHashes = {};
+  const files = new Map(), directories = new Map(), entries = [], sourceHashes = Object.create(null);
   function walk(rel) {
     const dir = join(root, rel);
     if (lstatSync(dir).isSymbolicLink()) throw failure('unsupported-source-layout');

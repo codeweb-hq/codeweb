@@ -10,7 +10,9 @@ product behavior, public copy, or claims (`CLAUDE.md`).
 ## Problem  *(ratified)*
 Coding agents edit code they can't see: they miss real callers and break working code, and they
 burn outsized tokens grepping toward an understanding the repo could hand them directly.
-Receipts: 44%→74% caller recall vs grep; impact answers at a fraction of grep's tokens.
+Receipts: 44%→74% caller recall vs grep in the v0.9.0 pilot (4 tasks; a held-out re-run is
+pending), at similar total token cost. *(Amended 2026-11-28 under ruling R4: the line no longer
+claims "a fraction of grep's tokens"; that rested on the withdrawn 126× context ratio.)*
 
 ## User  *(ratified)*
 The agent-heavy individual developer working their own repo. The whole surface is theirs —
@@ -143,13 +145,98 @@ science (H22) stay parked, still gated on an explicit operator go per non-goal 7
 after the identity milestone lands. Candidates on the table: the measurement batch (P1+P3) ·
 edit-quality science (H22) · the next language (C/C++ is the loudest gap) · publish the
 free-forever/Teams boundary statement.~~)*
+*(**Dated 2026-11-28 (delegated owner, under ruling R1 of the 2026-11-28 owner delegation).**
+Next ends on **2027-02-28**. Its measurable exit is the Market kill criteria section below: if
+both thresholds are met on that date, Next closes as succeeded and the owner picks the following
+milestone; if either is unmet, Next closes as failed, feature work stops, and the pivot review
+runs. Until then the work follows R1's remediation order.)*
 
 **Not-now:** ~~Teams build~~ *(green-lit 2026-08-17 — non-goal 5)* · VS Code Marketplace
 *(reaffirmed 2026-08-17 — non-goal 6)* · daemon · embeddings · paper packaging ·
 new languages until their grammars clear provenance *(the bar itself is unchanged; its trusted
 sources gained the tree-sitter org releases, 2026-08-18 — non-goal 8)*.
 
+## Market kill criteria  *(ruled 2026-11-28, delegated owner)*
+Ruling R1 of the 2026-11-28 owner delegation (see Amendments) requires a dated market kill
+criterion before any new feature work. This is it. `SPEC.md`'s kill criteria are engineering
+tripwires; this one is about the market. It replaces nothing: the trigger struck from non-goal 5
+stays struck, and this criterion does not gate the Teams build. It decides whether feature work
+continues at all.
+
+**Deadline: 2027-02-28.** By that date codeweb must show both:
+1. **At least 25 external repos with the gate or MCP configured** (ledger field `externalConfigRefs`).
+2. **At least 5 external issue authors** (ledger field `externalIssueAuthors`).
+
+**If either is unmet on the deadline, feature work stops** and the owner runs a pivot review. Fixes
+to false claims, security and the trust boundary continue during the review; new features do not.
+The review ends in a dated ruling in this charter: continue under a new dated criterion, narrow
+the product, or wind it down.
+
+**How the numbers are measured.** Public, read-only signals only: no telemetry, and invariant 1
+is untouched. `.github/workflows/acquisition-ledger.yml` appends one row a week to
+`bench/acquisition-ledger.jsonl`, built by `buildLedgerRow` in `scripts/render-acquisition.mjs`:
+- `externalConfigRefs` counts distinct public repos, other than this one under either of its
+  names, that name `@ghostlygawd/codeweb` in an MCP config (`.mcp.json`, `mcp.json`,
+  `claude_desktop_config.json`), `.claude/settings.json`, `.claude/settings.local.json`,
+  `.codex/config.toml`, `package.json` or a GitHub workflow, plus repos whose workflows reference
+  `codeweb-gate`. The source is GitHub code search. Forks, and directory and scraper pages that
+  only mention the package, do not count. One page of 100 results is read, so above 100 the count
+  is a lower bound.
+- `externalIssueAuthors` counts distinct authors of issues (not pull requests) in this repo,
+  cumulative. Maintainers, bots, members and collaborators are excluded, and so are issues closed
+  as not planned or labelled spam or invalid. The count errs low on purpose.
+- `npmNonReleaseWeek` is context, not a criterion. It holds the npm weekly downloads when no
+  version was published in that week's window, and null otherwise, because release weeks are
+  registry mirrors pulling the new version, not demand.
+
+Baseline, measured 2026-11-28 with these rules against the public APIs: 0 external repos
+configured, 1 external issue author.
+
+`.github/workflows/weekly-vitals.yml` prints progress against both numbers and the last eight
+ledger rows every Monday, and fails once the deadline passes with either unmet. A null in any of
+the demand fields for two weeks running fails the ledger job, so "not measured" cannot pass for
+"no adoption".
+
 ## Amendments
+
+### 2026-11-28 — owner delegation and the remediation rulings *(operator-delegated)*
+On 2026-11-28 the operator delegated ownership: "You are the owner and long term maintainer of this
+codebase. You don't have to stop to ask for my approval." The rulings below follow from the
+2026-11-27 audit (269 findings, 216 distinct; working copy outside this repo) and replace the
+stop-and-ask step for this program only. Each is dated and attributed to the delegated owner.
+
+- **R1. Recommit, bounded.** Work resumes as a remediation program in this order: distribution and
+  false claims, then the trust boundary, then a gate that passes on real repositories, then engine
+  accuracy. A dated market kill criterion lands in this charter before any new feature work.
+- **R2. Completeness is scoped to the change.** SPEC AC-27 is amended. A diagnostic that exists in
+  both snapshots and lies outside the change is advisory. Only new diagnostics, or diagnostics in
+  changed files and their mapped neighbors, make a verdict inconclusive.
+- **R3. Harness changes are authorized** for this program: per-stage `--prove-red`, wall-clock
+  assertions out of the default suite, a targeted per-edit hook with the full gate at pre-commit
+  and CI, `hook-protect` hardening, and `spec_lint` running each AC's own check. The harness stays
+  owner-reviewed; ADR-0002 in `DECISIONS.md` records the deviations.
+- **R4. Unreproducible numbers are withdrawn from public copy until re-measured.** The 126× context
+  ratio and the "~490,000 comparisons, 0 disagreements" receipt leave every surface. The 44%→74%
+  caller-recall result stays only with the framing "v0.9.0 pilot, 4 tasks" until a held-out re-run
+  replaces it.
+- **R5. Teams is described as planned.** No surface uses present-tense capability verbs for a
+  service a stranger cannot install, no production page links a development app, and no upgrade
+  line appears on a gate verdict other than a pass. The boundary and the price intent stand.
+  Sponsor links count as asks, not attribution: they answer `CODEWEB_NO_PROMO`, the report footer may
+  carry one, and the gate footer drops its sponsor link on any verdict other than a pass, because a
+  failing or inconclusive gate is an error path. Attribution ("Mapped by codeweb" and the link home)
+  stays unconditional.
+- **R6. Account actions wait for the account holder.** npm trusted publishing, branch rulesets,
+  private vulnerability reporting, the old Pages redirect, closing PRs and the history rewrite need
+  credentials this session lacks. They are prepared as code and listed in `OPERATOR-ACTIONS.md`.
+- **R7. No surface is removed before the base-rate study.** Cuts are decided from measured gate
+  firing rates, not from the audit's opinion.
+
+**Untouched by the 2026-11-28 rulings:** the problem, user and job lines, the headline, the
+invariants, the free-forever boundary, and non-goals 1 to 4 and 6 to 10.
+
+**R1's kill criterion landed 2026-11-28** (delegated owner): see Market kill criteria, and the
+dated exit added under Next.
 
 ### 2026-09-05 — product clarity implementation *(user-authorized)*
 The user requested a specification, task list, independent validation, implementation,

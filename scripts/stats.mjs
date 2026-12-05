@@ -5,7 +5,7 @@
 //
 //   node scripts/stats.mjs <graph.json> [--json]
 
-import { emitJson, emitText, loadGraph, parseArgs } from './lib/cli.mjs';
+import { emitJson, emitText, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { readStats, monthLine, receiptPayload } from './lib/stats.mjs';
 
 const USAGE = 'usage: stats.mjs <graph.json> [--json]';
@@ -15,6 +15,7 @@ const { opts: { json }, pos } = parseArgs(process.argv.slice(2), {
   flags: { json: { type: 'bool', default: false } },
 });
 
+rejectExtra(pos.slice(1), USAGE); // CLI-20: one graph at most; extras are errors, not ignored
 const { graph, abs } = loadGraph(pos[0], { usage: USAGE });
 
 if (json) { emitJson(receiptPayload(abs)); } // #33: THE one receipt payload (MCP fast path serves the same)

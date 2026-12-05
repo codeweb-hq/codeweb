@@ -1,0 +1,70 @@
+name: pages
+
+# UX-22: deploy the website from a build artifact instead of the whole docs/ tree. Pages serving
+# main:/docs also published the working documents that share that directory (ROADMAP.md, dated
+# reviews, specs/, decisions/, proposals/), so retired claims stayed live and indexable.
+# site/publish.mjs copies only the built pages, crawl files, assets and demo.
+#
+# Inert until the operator switches the Pages source: Settings -> Pages -> Build and deployment ->
+# Source: "GitHub Actions" (OPERATOR-ACTIONS.md section 3). While Pages still builds from a branch,
+# the job only prints a notice. After the switch, every push that changes docs/ deploys here, and
+# the working docs return 404 on the live site.
+#
+# A release also deploys here when it completes. release.yml's site job pushes the stamped docs/
+# with GITHUB_TOKEN and "[skip ci]", and neither starts a push workflow; workflow_run does. Its
+# checkout is the default branch's newest commit, which includes that push.
+on:
+  push:
+    branches: [main]
+    paths: ['docs/**', 'site/publish.mjs', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # A failed or cancelled release has nothing new to publish.
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write      # read the Pages build type, then deploy
+      id-token: write   # deploy-pages proves the run's identity with OIDC
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Does Pages deploy from GitHub Actions?
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh prints an API error body on stdout, so a failed call must not leak into TYPE.
+          TYPE="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" || TYPE=unknown
+          echo "build_type=$TYPE" >> "$GITHUB_OUTPUT"
+          if [ "$TYPE" != "workflow" ]; then
+            echo "::notice::Pages build_type is '$TYPE', not 'workflow' — nothing deployed. Set Settings -> Pages -> Source to GitHub Actions (OPERATOR-ACTIONS.md section 3) to publish only the built site."
+          fi
+      - if: steps.mode.outputs.build_type == 'workflow'
+        uses: actions/checkout@v4
+      - if: steps.mode.outputs.build_type == 'workflow'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Assemble the public site (built pages only, no working docs)
+        if: steps.mode.outputs.build_type == 'workflow'
+        run: node site/publish.mjs --out "$RUNNER_TEMP/site"
+      - if: steps.mode.outputs.build_type == 'workflow'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+      - id: deploy
+        if: steps.mode.outputs.build_type == 'workflow'
+        uses: actions/deploy-pages@v4

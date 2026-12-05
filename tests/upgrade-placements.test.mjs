@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNode, script, tmpDir, cleanup, writeTree, PLUGIN_ROOT } from './helpers.mjs';
+import { runNode, script, tmpDir, cleanup, writeTree, PLUGIN_ROOT, fixtureGitIdentity } from './helpers.mjs';
 import {
   TEAMS_URL,
   TEAMS_DASHBOARD_LINE,
@@ -57,21 +57,19 @@ function withEnv(vars, body) {
 
 // ---- placement 1: the gate-comment footer (REVENUE §3 row 1) ---------------------------------
 
-test('the gate comment carries the org-dashboard line in its footer, beside the attribution', () => {
+test('a passing gate comment carries the Teams line in its footer, beside the attribution', () => {
   const body = gateComment(payload({
-    ok: false,
-    regressions: ['1 new dependency cycle(s)'],
-    cycles: { added: [['a.js', 'b.js', 'a.js']], removed: [] },
+    cycles: { added: [], removed: [['a.js', 'b.js', 'a.js']] },
   }));
 
-  assert.equal((body.match(/org dashboard →/g) || []).length, 1, 'exactly one upgrade line — one line is the budget');
+  assert.equal(body.split('\n').filter((l) => l.includes(TEAMS_URL)).length, 1, 'exactly one upgrade line — one line is the budget');
   assert.ok(body.includes(TEAMS_DASHBOARD_LINE), 'the line is the single-sourced constant, not a fork of it');
   assert.ok(body.includes(TEAMS_URL), 'and it points at the Teams surface');
 
   // Footer region only: after the attribution line, and the last thing in the comment. A reader
   // scanning the verdict or the findings must never meet it.
   const lines = body.trimEnd().split('\n');
-  const upgradeAt = lines.findIndex((l) => l.includes('org dashboard →'));
+  const upgradeAt = lines.findIndex((l) => l.includes(TEAMS_URL));
   const attributionAt = lines.findIndex((l) => l.startsWith(ATTRIBUTION));
   assert.ok(attributionAt !== -1, 'the attribution footer is retained');
   assert.ok(upgradeAt > attributionAt, 'the upgrade line sits below the attribution, not above the review');
@@ -79,19 +77,45 @@ test('the gate comment carries the org-dashboard line in its footer, beside the 
 
   const review = lines.slice(0, attributionAt).join('\n');
   assert.doesNotMatch(review, /org dashboard|codeweb Teams/i, 'the verdict and finding sections stay placement-free');
-  assert.match(review, /❌ 1 regression type/, 'sanity: the verdict this comment carries');
+  assert.match(review, /✅ no structural regressions/, 'sanity: the verdict this comment carries');
 });
 
-test('the gate comment keeps its attribution footer when the upgrade line is suppressed', () => {
-  // REVENUE §3 row 1: the footer is attribution, not solicitation — it is unconditional. Only the
-  // upgrade line answers the lever.
-  const suppressed = withEnv({ [NO_PROMO_ENV]: '1' }, () => gateComment(payload()));
-  assert.doesNotMatch(suppressed, /org dashboard →/, `${NO_PROMO_ENV}=1 removes the upgrade line`);
-  assert.ok(suppressed.includes(SPONSOR_URL), 'attribution survives suppression');
-  assert.ok(suppressed.includes('https://github.com/GhostlyGawd/codeweb'), 'and so does the link home');
+// CHARTER R5 (2026-11-28): "no upgrade line appears on a gate verdict other than a pass". A red X
+// with a sales pitch under it reads as ransom, and inconclusive is the common failure shape.
+test('a failing or inconclusive gate comment carries no Teams line', () => {
+  const failing = gateComment(payload({
+    ok: false,
+    regressions: ['1 new dependency cycle(s)'],
+    cycles: { added: [['a.js', 'b.js', 'a.js']], removed: [] },
+  }));
+  const inconclusive = gateComment(payload({
+    ok: false,
+    status: 'inconclusive',
+    regressions: [],
+    analysis: { completeness: { status: 'incomplete', diagnostics: [] } },
+  }));
+  for (const [name, body] of [['failing', failing], ['inconclusive', inconclusive]]) {
+    assert.ok(body.includes(ATTRIBUTION), `${name}: the attribution footer stays`);
+    assert.ok(!body.includes(TEAMS_DASHBOARD_LINE), `${name}: no upgrade line under a non-pass verdict`);
+    assert.ok(!body.includes(TEAMS_URL), `${name}: no Teams link either`);
+    assert.doesNotMatch(body, /codeweb Teams/, `${name}: Teams is not mentioned at all`);
+  }
+});
 
-  const optedOut = withEnv({ CODEWEB_NO_STATS: '1' }, () => gateComment(payload()));
-  assert.doesNotMatch(optedOut, /org dashboard →/, 'the existing privacy lever suppresses placements too');
+test('the gate comment keeps its attribution footer when the asks are suppressed', () => {
+  // The attribution (what produced this comment, and the link home) is unconditional. The asks —
+  // the Teams line and the sponsor link — answer the lever (CLI-21, OPS-31): someone who set
+  // CODEWEB_NO_PROMO=1 asked for a comment with no solicitation in it.
+  const shown = gateComment(payload());
+  assert.ok(shown.includes(SPONSOR_URL), 'sanity: the sponsor link renders by default');
+  for (const env of [{ [NO_PROMO_ENV]: '1' }, { CODEWEB_NO_STATS: '1' }]) {
+    const lever = Object.keys(env)[0];
+    const suppressed = withEnv(env, () => gateComment(payload()));
+    assert.ok(!suppressed.includes(TEAMS_URL), `${lever}=1 removes the upgrade line`);
+    assert.ok(!suppressed.includes(SPONSOR_URL), `${lever}=1 removes the sponsor link`);
+    assert.ok(suppressed.includes(ATTRIBUTION), 'attribution survives suppression');
+    assert.ok(suppressed.includes('https://github.com/codeweb-hq/codeweb'), 'and so does the link home');
+  }
 });
 
 test('a caller rendering its own dashboard link can turn the upgrade line off', () => {
@@ -99,8 +123,68 @@ test('a caller rendering its own dashboard link can turn the upgrade line off', 
   // dashboard; two dashboard links in one comment, one of them pointing at marketing copy, is a
   // worse comment than either alone.
   const off = gateComment(payload(), { upgrade: false });
-  assert.doesNotMatch(off, /org dashboard →/);
+  assert.ok(!off.includes(TEAMS_URL));
   assert.ok(off.includes(SPONSOR_URL), 'the attribution footer is not what the flag controls');
+});
+
+const hasGit = spawnSync('git', ['--version'], { encoding: 'utf8' }).status === 0;
+const COMPUTE = `export function compute(x) {
+  let total = 0;
+  for (let i = 0; i < x; i++) {
+    if (i % 2 === 0) total += i * 3;
+    else total -= i;
+  }
+  const scaled = total * 2 + 7;
+  return scaled > 100 ? scaled - 100 : scaled;
+}
+`;
+
+test('behavioral: `ci-gate` on a failing change prints no Teams line, and a pass prints one', { skip: hasGit ? false : 'git not available' }, () => {
+  // CLI-05: the dashboard line printed on the inconclusive, exit-2 run of the gate. This drives
+  // the real entry point, so a caller that forgets to pass the verdict through is caught too.
+  const repo = tmpDir('codeweb-placement-gate-');
+  try {
+    const git = (...args) => {
+      const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const identity = fixtureGitIdentity();
+    git('init', '-q');
+    git('config', 'user.email', identity.email);
+    git('config', 'user.name', identity.name);
+    git('config', 'commit.gpgsign', 'false');
+    writeTree(repo, { 'src/a.js': COMPUTE });
+    git('add', '-A'); git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    const env = { [NO_PROMO_ENV]: '', CODEWEB_NO_STATS: '' };
+
+    const pass = runNode(script('ci-gate.mjs'), ['--base', base, '--repo', repo, '--target', 'src'], { env });
+    assert.equal(pass.status, 0, pass.stderr);
+    assert.ok(pass.stdout.includes(TEAMS_DASHBOARD_LINE), 'a pass may carry the one footer line');
+
+    writeTree(repo, { 'src/b.js': COMPUTE }); // a byte-identical copy: a new duplication finding
+    const fail = runNode(script('ci-gate.mjs'), ['--base', base, '--repo', repo, '--target', 'src'], { env });
+    assert.notEqual(fail.status, 0, `sanity: the gate must not pass; stdout:\n${fail.stdout}`);
+    for (const stream of [fail.stdout, fail.stderr]) {
+      assert.ok(!stream.includes(TEAMS_URL), 'no Teams link under a non-pass verdict');
+      assert.doesNotMatch(stream, /codeweb Teams/, 'no Teams line under a non-pass verdict');
+    }
+  } finally { cleanup(repo); }
+});
+
+test('the gate Action exposes a `promo` input that silences the footer asks, and the docs name it', () => {
+  // OPS-31: Action users had to discover the job-level env var by themselves.
+  const action = read('.github/actions/codeweb-gate/action.yml');
+  const input = /^  promo:\n([\s\S]*?)(?=^  \S|^\S)/m.exec(action);
+  assert.ok(input, 'action.yml has a `promo` input');
+  assert.match(input[1], /default: 'true'/, 'asks stay on unless the consumer opts out');
+  const gateStep = /- name: Run regression gate[\s\S]*?(?=\n    - name:)/.exec(action)?.[0] ?? '';
+  assert.match(gateStep, /CODEWEB_PROMO: \$\{\{ inputs\.promo \}\}/, 'the input reaches the gate step through env, never inline');
+  assert.match(gateStep, /"\$CODEWEB_PROMO" = "false"[\s\S]{0,120}CODEWEB_NO_PROMO=1/, '`promo: false` sets CODEWEB_NO_PROMO=1 for ci-gate');
+  const docs = read('docs/ci-gate.md');
+  assert.match(docs, /`promo: false`/, 'docs/ci-gate.md documents the input');
+  assert.match(docs, new RegExp(NO_PROMO_ENV), 'and the env var it maps to');
 });
 
 // ---- placement 2: the trend rail at 5+ snapshots (REVENUE §3 row 4) --------------------------
@@ -186,6 +270,31 @@ test('placementsSuppressed reads the environment at call time, and only on "1"',
 });
 
 // ---- placement 3: the report footer keeps its attribution (REVENUE §3 row 3) ------------------
+
+test('a built report drops its sponsor link under either lever and keeps the attribution', () => {
+  // CLI-21: `CODEWEB_NO_PROMO=1 codeweb` still shipped "♥ sponsor" in report.html.
+  const dir = tmpDir('codeweb-placement-');
+  try {
+    const graphPath = join(dir, 'graph.json');
+    writeFileSync(graphPath, JSON.stringify({
+      meta: { target: 'fx', languages: ['javascript'], symbols: 1 },
+      nodes: [{ id: 'a.js:foo', label: 'foo', kind: 'function', file: 'a.js', line: 1, loc: 3, domain: 'core' }],
+      edges: [], domains: [{ name: 'core', nodes: 1, summary: '' }], overlaps: [],
+    }));
+    const render = (env) => {
+      const r = runNode(script('build-report.mjs'), [graphPath, '--no-md'], { env: { [NO_PROMO_ENV]: '', CODEWEB_NO_STATS: '', ...env } });
+      assert.equal(r.status, 0, r.stderr);
+      return readFileSync(join(dir, 'report.html'), 'utf8');
+    };
+    assert.ok(render({}).includes(SPONSOR_URL), 'sanity: the sponsor link renders by default');
+    for (const env of [{ [NO_PROMO_ENV]: '1' }, { CODEWEB_NO_STATS: '1' }]) {
+      const html = render(env);
+      assert.ok(!html.includes(SPONSOR_URL), `${Object.keys(env)[0]}=1 removes the report's sponsor link`);
+      assert.match(html, /Mapped by codeweb/, 'the attribution line stays');
+      assert.ok(html.includes('https://github.com/codeweb-hq/codeweb'), 'and so does the link home');
+    }
+  } finally { cleanup(dir); }
+});
 
 test('the shared report artifact keeps its attribution footer', () => {
   for (const file of ['scripts/report-template.html', 'docs/demo/index.html']) {

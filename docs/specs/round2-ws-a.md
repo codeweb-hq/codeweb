@@ -1,3 +1,7 @@
+---
+status: shipped@v0.10.0
+---
+
 # Round-2 WS-A spec — gates & delivery (findings #2 #3 #4 #5 #6 #7, closer #1)
 
 Process/bar: `docs/specs/round2-plan.md` (§Per-finding process, §A bar). Build order below = landing order; #1's closer lands last (it documents the others). Evidence → `round2-evidence.md` per task. Workflows are not unit-testable: their "failing test first" is a text-invariant test (`tests/workflows.test.mjs`, RED before the YAML edit) plus scripted verification commands. YAML well-formedness check (evidence, works in this container): `python3 -c "import yaml,glob;[yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"`. Behavior proof: ci.yml/codeweb-gate.yml run on the PR itself; release.yml fires only on tag/dispatch — its behavioral proof is deferred to the next real release (say so in the evidence entry, don't claim it early).

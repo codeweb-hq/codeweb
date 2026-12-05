@@ -46,7 +46,16 @@ test('FR1: marketplace.json exists and satisfies the marketplace-add contract', 
   assert.ok(Array.isArray(m.plugins) && m.plugins.length >= 1, 'plugins array present');
   const entry = m.plugins.find((x) => x.name === plugin.name);
   assert.ok(entry, `an entry named "${plugin.name}" matching plugin.json`);
-  assert.equal(entry.source, './', 'the plugin is this repo root');
+  // PLG-10 (T5.5): the plugin installs from the npm package, the same curated `files` bundle npx
+  // users get, instead of copying this whole repository (.git, CLAUDE.md, tests, reports) into
+  // every plugin cache. Claude Code and Codex both resolve an npm source. The pin is the version
+  // npm really serves (site/data/published-version.json), which only the release workflow's site
+  // job moves, after `npm view` confirms the publish; so a failed publish can never point the
+  // plugin at a version npm does not have (0.16.1 was that case).
+  const pkg = readJSON(join(PLUGIN_ROOT, 'package.json'));
+  const published = readJSON(join(PLUGIN_ROOT, 'site', 'data', 'published-version.json')).version;
+  assert.deepEqual(entry.source, { source: 'npm', package: pkg.name, version: published },
+    'the plugin is the published npm package, pinned to the version npm serves');
 });
 
 test('FR2: bare run maps the current directory into ./.codeweb; usage states both defaults', () => {
@@ -171,7 +180,7 @@ test('FR7: the result block rides stdout (2>/dev/null-surviving); stage progress
   } finally { cleanup(dir); }
 });
 
-test('FR8: --json emits exactly one parseable line on stdout with the five keys — no text block', () => {
+test('FR8: --json emits exactly one parseable line on stdout with the six keys — no text block', () => {
   const dir = tmpDir('codeweb-firstrun-');
   try {
     writeTree(dir, DUP_FIXTURE);
@@ -181,7 +190,7 @@ test('FR8: --json emits exactly one parseable line on stdout with the five keys 
     const lines = r.stdout.split('\n').filter((l) => l.trim());
     assert.equal(lines.length, 1, `exactly one stdout line (got ${lines.length}: ${r.stdout})`);
     const j = JSON.parse(lines[0]);
-    assert.deepEqual(Object.keys(j).sort(), ['actionable', 'reused', 'symbols', 'version', 'ws'], 'the five keys, nothing else');
+    assert.deepEqual(Object.keys(j).sort(), ['actionable', 'analysis', 'reused', 'symbols', 'version', 'ws'], 'the six keys, nothing else (T2.5 added analysis)');
     assert.equal(j.ws, ws, 'ws is the workspace path');
     assert.ok(typeof j.symbols === 'number' && j.symbols > 0, 'symbols from the banner');
     assert.ok(typeof j.actionable === 'number', 'actionable from the banner');

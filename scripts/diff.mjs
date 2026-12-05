@@ -5,7 +5,12 @@
 // codeweb_diff fast path serves them IN-PROCESS from the cached graph; this CLI is load → diffGraphs
 // → emit, exit codes unchanged.
 //
-// Usage: node diff.mjs <before.json> <after.json> [--json]
+// Usage: node diff.mjs <before.json> <after.json> [--json] [--on-incomplete warn|fail]
+//
+// Completeness is scoped to the change (AC-41): only diagnostics new in AFTER, or in the changed
+// files and the changed symbols' mapped callers/callees, make the result inconclusive (exit 2).
+// Diagnostics present in both snapshots outside that scope are reported as pre-existing limits;
+// --on-incomplete fail makes them block too.
 //
 // Regression (exit 1) = a NEW dependency cycle, a NEW confirmed duplication, or an EXISTING
 // non-exported symbol newly orphaned (exported symbols are exempt HERE — the edit-time preflights
@@ -24,23 +29,25 @@ import { existsSync, realpathSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { die, emitJson, finish, sign, loadGraph, parseArgs } from './lib/cli.mjs';
+import { die, emitJson, finish, sign, loadGraph, parseArgs, rejectExtra } from './lib/cli.mjs';
 import { diffGraphs } from './lib/diff-core.mjs';
 import { normalizeGraph } from './lib/graph-ops.mjs';
 
-const USAGE = 'usage: diff.mjs <before.json|baseline|prev> <after.json> [--refresh] [--json]';
+const USAGE = 'usage: diff.mjs <before.json|baseline|prev> <after.json> [--refresh] [--json] [--on-incomplete warn|fail]';
 
 // finding #39: THE flag loop (lib/cli.mjs parseArgs) — one unknown-flag policy (reject with usage,
 // exit 2; --help prints usage, exit 0). Replaces a no-else hand-roll that silently ignored typos.
-const { opts: { json, refresh }, pos: paths } = parseArgs(process.argv.slice(2), {
+const { opts: { json, refresh, 'on-incomplete': onIncomplete }, pos: paths } = parseArgs(process.argv.slice(2), {
   usage: USAGE,
-  flags: { json: { type: 'bool', default: false }, refresh: { type: 'bool', default: false } },
+  flags: { json: { type: 'bool', default: false }, refresh: { type: 'bool', default: false }, 'on-incomplete': { type: 'string', default: 'warn' } },
 });
 if (paths.length < 2) die(USAGE, 2);
+rejectExtra(paths.slice(2), USAGE); // CLI-20: exactly two graphs
+if (!['warn', 'fail'].includes(onIncomplete)) die(`--on-incomplete must be warn or fail (got "${onIncomplete}")\n${USAGE}`, 2);
 
 const beforeArg = paths[0];
 if (['baseline', 'prev'].includes(beforeArg)) paths[0] = join(dirname(resolve(paths[1])), `graph.${beforeArg}.json`);
-if (beforeArg === 'baseline' && !existsSync(paths[0])) die('no pre-edit baseline — run refresh.mjs <graph.json> --baseline BEFORE editing (MCP: codeweb_refresh {baseline:true}); edited source cannot reconstruct a lost baseline', 2);
+if (beforeArg === 'baseline' && !existsSync(paths[0])) die('no pre-edit baseline — run codeweb refresh <graph.json> --baseline BEFORE editing (MCP: codeweb_refresh {baseline:true}); edited source cannot reconstruct a lost baseline', 2);
 // Load BEFORE any mutation. Failure must not replace the live graph or the baseline.
 let before;
 let verification;
@@ -71,7 +78,7 @@ if (refresh) {
   verification = { before: resolve(paths[0]), beforeSha256: beforeHash, after: current.abs, refreshed: true };
 } else before = loadGraph(paths[0]).graph;
 const after = loadGraph(paths[1]).graph;
-const { payload, code } = diffGraphs(before, after, { names: { before: basename(paths[0]), after: basename(paths[1]) } });
+const { payload, code } = diffGraphs(before, after, { names: { before: basename(paths[0]), after: basename(paths[1]) }, onIncomplete });
 if (verification) payload.verification = verification;
 
 if (json) { emitJson(payload, code); } else {
@@ -84,6 +91,9 @@ if (json) { emitJson(payload, code); } else {
   if (payload.regressions.length) { console.log('REGRESSIONS (a gate would block):'); for (const r of payload.regressions) console.log(`  x ${r}`); }
   else if (payload.status === 'inconclusive') console.log('  INCONCLUSIVE — analysis incomplete; a clean gate cannot be established');
   else console.log('  ok — no structural regressions');
+  const pre = payload.analysis.preExistingLimits;
+  if (pre?.diagnosticCount) console.log(`  pre-existing limits (not blocking): ${pre.diagnosticCount} in ${pre.files} file(s) outside this change`);
+  if (pre?.recallLimits) console.log(`  recall limit: ${pre.recallLimits} call(s) dropped from the map: no unique target with import or package evidence`);
   for (const step of payload.analysis.nextSteps) console.log(`  analysis: ${step}`);
   finish(code);
 }

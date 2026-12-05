@@ -1,3 +1,7 @@
+---
+status: shipped@v0.16.0
+---
+
 # Static usage correctness
 
 Work: P-05. Baseline: `95bf6178f1c3979d3ed169329002daa9a41fb73d`.
@@ -28,7 +32,7 @@ Personal setup, raw correspondence and client source stay outside public publica
 References establish mapped use, not an actual runtime invocation. Computed dispatch, component factories and unresolved runtime bindings remain bounded analysis.
 The shipped apply command currently executes ready-tier merges; campaign deletion proposals are separate advisory output.
 
-## Inversion repairs (AC-37/38, unreleased source)
+## Inversion repairs (AC-37/38, shipped in 0.16.0)
 
 Declaration and usage discovery share executable JSX masking. Block-local bindings end with their block; `var` retains function scope. Parameters, callback parameters and catch bindings suppress unrelated same-named calls. ES namespace members resolve through exported surfaces, while default objects/classes and CommonJS imports retain their distinct handling.
 
